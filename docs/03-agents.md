@@ -276,6 +276,13 @@ forbid storing its data, so nothing is kept: the agent shows results as Mouser's
 you choose (MPN, manufacturer, Mouser part number, links), and *Live prices (Mouser)* in the Parts panel's
 BOM prices the BOM for that view only. Mouser allows 30 calls a minute and 1,000 a day per key.
 
+`find_candidates` (in the same plugin) proposes parts for one block of the design: the agent gives the
+block ("3.3 V LDO regulator"), its needs from the requirements (output voltage = 3.3 V, output current ≥
+300 mA, temperature covering −20…70 °C …), the quantity and the project's limits. Parts failing a hard need,
+inactive ones and packages the project avoids are dropped; the rest are ranked by price, availability, size
+and reuse. Each candidate shows every need as met, with the value and where it was read, or as unchecked
+(not in Mouser's data), to be checked in the datasheet.
+
 ### Autonomy and gates
 
 The Agent tab sets the project's autonomy (*Ask every time*, *Automatic within limits*, *Full*) and how many

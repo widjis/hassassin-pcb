@@ -533,6 +533,33 @@ can be checked; an item is done only when all of them pass.
   - Acceptance: for three example blocks (3.3 V regulator for 300 mA, USB-C ESD protection, I²C humidity
     sensor) the candidates meet the given hard needs on every listed value, and changing a need (for
     example input voltage 24 V) changes the list accordingly.
+  - *Built (2026-11-26); the live check waits for the owner's Mouser key, as A4.*
+    - **The engine** (`packages/core/src/candidates.ts`, no dependencies so a distributor plugin can use
+      it): a need is a parameter, a check (at least, at most, equals, includes, covers a range) and a value
+      in base units, hard by default. Values are read from the distributor's parameters by name (output
+      and input voltage, output current, supply range, working voltage, capacitance, channels,
+      temperature range, humidity accuracy, interface, package), and from the description only where it
+      is unambiguous (one current, the package, the interface names; never voltages, since input and
+      output look alike). A value not stated is *unchecked*: the part stays, marked, never assumed. Parts
+      that fail a hard need, have an inactive lifecycle (obsolete, end of life, NRND …), too little stock
+      (when asked) or a package the project avoids or smaller than its smallest size are dropped and
+      counted per reason. The rest are ranked by price at the quantity, availability, size and reuse of
+      parts and manufacturers already in the design (weights tunable), preferred manufacturers, with
+      unchecked needs and a missing datasheet counting against.
+    - **The tool** `find_candidates` in the Mouser plugin (the configured source; others add theirs the
+      same way): the agent gives the block, its needs from the project's requirements, the quantity and
+      the project's limits; search words are built from them when not given (and widened when they find
+      nothing). Each candidate lists every need as met (the value and where it was read, e.g. Mouser
+      parameter "Output Voltage") or unchecked, with its price at the quantity, stock, lifecycle, links and
+      why it ranks where it does; the result says how many parts each reason dropped. The agent is told to
+      check unchecked needs in the datasheet and never to present them as met.
+    - **What Mouser's data holds** is not known until the live check: if its search results carry few
+      parameters, more needs come back unchecked and the datasheet (A3, A8) does the checking.
+    - Tests: `apps/server/test/candidates.test.ts`: the three example blocks against a made-up Mouser
+      (3.3 V regulator for 300 mA; USB-C ESD protection with avoided packages and stock; I²C humidity
+      sensor), every listed value meeting the hard needs, unchecked needs marked; a 24 V input leaving
+      only the 40 V part; soft needs, reuse and the smallest package size; reading quantities, "±",
+      ranges and ambiguous descriptions.
 - [ ] **A6. Proposal and choice.**
   - The agent shows candidates as a comparison table in the Agent tab (MPN, key values, package, price at
     the project quantity, stock, lifecycle, datasheet with its trust level) with its recommendation and the

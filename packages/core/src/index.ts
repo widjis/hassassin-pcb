@@ -62,3 +62,4 @@ export * from './strokeFont.ts';
 export * from './teardrops.ts';
 export * from './stitch.ts';
 export * from './sourceTrust.ts';
+export * from './candidates.ts';

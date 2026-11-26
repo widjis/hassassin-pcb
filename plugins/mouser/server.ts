@@ -5,6 +5,10 @@
  *   search_parts  keyword search (for example "LDO 3.3 V 500 mA SOT-23-5"), up to 50 parts
  *   get_offers    live price breaks, stock, lifecycle and links for up to 10 part numbers (manufacturer's or
  *                 Mouser's), as `bom` needs them
+ *   find_candidates  candidates for one block of the design (A5): searches, drops parts that fail a hard
+ *                 need or the project's limits, ranks the rest by the user's priorities; every candidate
+ *                 lists the needs it meets with the value and where it was read, and the needs Mouser's
+ *                 data does not state (to check in the datasheet)
  *
  * Mouser's Search API terms (checked 2026-11-25) forbid caching, recording or storing its data and building
  * a database from it, and ask for clear attribution: this plugin keeps nothing (no files, no memory between
@@ -20,6 +24,7 @@
  */
 import { createInterface } from 'node:readline';
 import { pathToFileURL } from 'node:url';
+import { describeNeed, keywordFor, PARAMS, rankCandidates, type CandidateOptions, type Need, type NeedOp } from '../../packages/core/src/candidates.ts';
 
 const env = process.env;
 const ENDPOINT = (env.MOUSER_ENDPOINT || 'https://api.mouser.com').replace(/\/+$/, '');
@@ -29,6 +34,7 @@ const SOURCE = 'Mouser Electronics';
 const ATTRIBUTION = 'Data from Mouser Electronics (mouser.com), retrieved live. Name Mouser as the source when you show it and keep its links as given. Do not store its prices, stock or other data in the project (no import_offers, no copies into properties): only the part the user chooses (MPN, manufacturer, Mouser part number, links).';
 
 const INSTRUCTIONS = `Mouser catalogue (live, through the user's Mouser Search API key).
+- find_candidates for one block of the design (a regulator, ESD protection, a sensor …): give the block, its needs from the project's requirements (numbers in base units: 3.3 for 3.3 V, 0.3 for 300 mA, -20 for −20 °C), the quantity (per board × boards) and the project's limits (packages to avoid, smallest passive size, preferred manufacturers). Use its candidates and say for each need whether it was checked (value and where it was read) or must still be checked in the datasheet; never present an unchecked need as met.
 - search_parts for a keyword (function, key values, package); get_offers for the current price breaks and stock of part numbers you already have (up to 10 per call).
 - Results are live data from Mouser Electronics: say so when you show them ("Mouser, <time>"). Mouser's terms forbid storing them: never put Mouser prices or stock into the project (no import_offers, no properties with prices). When a part is chosen, set_part_info with its mpn, manufacturer, datasheet link and mouser part number is fine.
 - Parameters are as Mouser gives them; a value Mouser does not give is unknown, never assumed. Check key values in the datasheet.
@@ -197,7 +203,105 @@ export async function getOffers(args: Record<string, unknown>): Promise<unknown>
   return { source: SOURCE, attribution: ATTRIBUTION, retrievedAt: at, results: found, notFound: found.filter((f) => !f.parts.length).map((f) => f.partNumber) };
 }
 
+const OPS = new Set<NeedOp>(['at_least', 'at_most', 'equals', 'includes', 'covers']);
+
+/** The needs as the agent gives them, checked. */
+function needsOf(raw: unknown): Need[] {
+  if (raw === undefined) return [];
+  if (!Array.isArray(raw)) throw new ToolError('"needs" is a list of {param, op, value, hard?}.');
+  return raw.map((x, i) => {
+    const n = (x ?? {}) as Record<string, unknown>;
+    const param = String(n.param ?? '').trim().toLowerCase().replace(/[\s-]+/g, '_');
+    const op = String(n.op ?? '') as NeedOp;
+    if (!param) throw new ToolError(`needs[${i}]: give "param" (${Object.keys(PARAMS).join(', ')}, temperature, supply_voltage).`);
+    if (!OPS.has(op)) throw new ToolError(`needs[${i}]: "op" is one of at_least, at_most, equals, includes, covers.`);
+    const v = n.value;
+    const value = Array.isArray(v) && v.length === 2 && v.every((y) => typeof y === 'number') ? ([v[0], v[1]] as [number, number]) : typeof v === 'number' || typeof v === 'string' ? v : null;
+    if (value === null) throw new ToolError(`needs[${i}]: "value" is a number (base units), a text, or [min, max] for covers.`);
+    if (op === 'covers' && !Array.isArray(value)) throw new ToolError(`needs[${i}]: "covers" takes [min, max].`);
+    return { param, op, value, ...(n.hard === false ? { hard: false } : {}), ...(typeof n.tolerance === 'number' ? { tolerance: n.tolerance } : {}) };
+  });
+}
+
+export async function findCandidates(args: Record<string, unknown>): Promise<unknown> {
+  const block = String(args.block ?? '').trim();
+  if (!block) throw new ToolError('Give "block": what the part is for, e.g. "3.3 V LDO regulator".');
+  const needs = needsOf(args.needs);
+  const strs = (v: unknown) => (Array.isArray(v) ? v.map(String).filter(Boolean) : typeof v === 'string' && v ? v.split(/,\s*/) : []);
+  const opts: CandidateOptions = {
+    quantity: Math.max(1, Number(args.quantity) || 1),
+    needStock: args.need_stock === true,
+    priorities: (args.priorities ?? undefined) as CandidateOptions['priorities'],
+    preferManufacturers: strs(args.prefer_manufacturers),
+    avoidPackages: strs(args.avoid_packages),
+    ...(typeof args.smallest_package === 'string' && args.smallest_package ? { smallestPackage: args.smallest_package } : {}),
+    inDesign: { mpns: strs((args.in_design as { mpns?: unknown } | undefined)?.mpns), manufacturers: strs((args.in_design as { manufacturers?: unknown } | undefined)?.manufacturers) },
+    limit: Math.max(1, Math.min(20, Number(args.limit) || 8)),
+  };
+  const given = String(args.keyword ?? '').trim();
+  let keyword = given || keywordFor(block, needs);
+  let found = (await searchParts({ keyword, limit: 50, in_stock: opts.needStock })) as { parts: Parameters<typeof rankCandidates>[0]; retrievedAt: string };
+  // Words built here can be too narrow for Mouser's keyword search: try the block's words alone.
+  if (!found.parts.length && !given) {
+    const plain = keywordFor(block, []);
+    if (plain !== keyword) {
+      keyword = plain;
+      found = (await searchParts({ keyword, limit: 50, in_stock: opts.needStock })) as typeof found;
+    }
+  }
+  const r = rankCandidates(found.parts, needs, opts);
+  return {
+    source: SOURCE,
+    attribution: ATTRIBUTION,
+    retrievedAt: found.retrievedAt,
+    block,
+    keyword,
+    needs: needs.map((n) => `${describeNeed(n)}${n.hard === false ? ' (soft)' : ''}`),
+    quantity: opts.quantity,
+    considered: r.considered,
+    dropped: r.rejected.length,
+    droppedBy: r.rejectedBy,
+    droppedExamples: r.rejected.slice(0, 5),
+    candidates: r.candidates,
+    note: r.candidates.some((c) => c.unchecked.length) ? 'Needs listed under "unchecked" are not stated in Mouser\'s data: check them in the datasheet before choosing, and say so to the user.' : undefined,
+  };
+}
+
 const TOOLS = [
+  {
+    name: 'find_candidates',
+    description: 'Candidates for one block of the design from Mouser: searches, drops parts that fail a hard need, an inactive lifecycle, too little stock (need_stock) or the project\'s package limits, and ranks the rest by price at the quantity, availability, size and reuse. Each candidate lists every need as met (with the value and where it was read) or unchecked (not in Mouser\'s data: check the datasheet).',
+    inputSchema: {
+      type: 'object',
+      properties: {
+        block: { type: 'string', description: 'What the part is for, e.g. "3.3 V LDO regulator", "USB-C ESD protection", "I2C humidity sensor"' },
+        needs: {
+          type: 'array',
+          description: 'From the project\'s requirements. Numbers in base units (V, A, °C, F): 3.3, 0.3 for 300 mA, 1e-12 for 1 pF.',
+          items: {
+            type: 'object',
+            properties: {
+              param: { type: 'string', description: `One of ${Object.keys(PARAMS).join(', ')}, temperature (with covers), supply_voltage (with covers)` },
+              op: { type: 'string', enum: ['at_least', 'at_most', 'equals', 'includes', 'covers'] },
+              value: { description: 'Number, text (includes, package) or [min, max] (covers)' },
+              hard: { type: 'boolean', description: 'Default true: a part that fails it is dropped' },
+            },
+            required: ['param', 'op', 'value'],
+          },
+        },
+        keyword: { type: 'string', description: 'Search words; built from the block and needs when left out' },
+        quantity: { type: 'number', description: 'Parts in all (per board × boards); prices are at this quantity' },
+        need_stock: { type: 'boolean', description: 'Drop parts with less stock than the quantity' },
+        priorities: { type: 'object', description: 'Weights 0…3 of price, availability, size, reuse (default 1, 1, 0.5, 0.5)', properties: { price: { type: 'number' }, availability: { type: 'number' }, size: { type: 'number' }, reuse: { type: 'number' } } },
+        prefer_manufacturers: { type: 'array', items: { type: 'string' } },
+        avoid_packages: { type: 'array', items: { type: 'string' }, description: 'The project\'s limits, e.g. ["BGA"]' },
+        smallest_package: { type: 'string', description: 'Smallest passive size allowed, e.g. "0402"' },
+        in_design: { type: 'object', description: 'Part numbers and manufacturers already in the design', properties: { mpns: { type: 'array', items: { type: 'string' } }, manufacturers: { type: 'array', items: { type: 'string' } } } },
+        limit: { type: 'number', description: 'Candidates to return, 1–20 (default 8)' },
+      },
+      required: ['block'],
+    },
+  },
   {
     name: 'search_parts',
     description: 'Search Mouser\'s catalogue by keyword (function, key values, package, manufacturer or part number). Each part: MPN, manufacturer, description, parameters, package, lifecycle, stock, price breaks with currency, datasheet and product links, retrieval time. Live data from Mouser Electronics: show it as such and never store it in the project.',
@@ -220,7 +324,7 @@ async function handle(m: { id?: number | string; method?: string; params?: { nam
     const args = m.params?.arguments ?? {};
     try {
       const name = m.params?.name;
-      const out = name === 'search_parts' ? await searchParts(args) : name === 'get_offers' ? await getOffers(args) : null;
+      const out = name === 'search_parts' ? await searchParts(args) : name === 'get_offers' ? await getOffers(args) : name === 'find_candidates' ? await findCandidates(args) : null;
       if (out === null) throw new ToolError(`Unknown tool ${name}`);
       return void reply({ content: [{ type: 'text', text: JSON.stringify(out, null, 1) }], structuredContent: out, isError: false });
     } catch (e) {
