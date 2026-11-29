@@ -4,7 +4,7 @@
 |---|---|
 | Document | `docs/06-agent-plugins.md` |
 | Version | 0.6 |
-| Status | **Approved on 2026-11-25 (0.6); AM1 done (A1, A2, A14, A3, A12, A13); AM2: A4–A6 built, their live check deferred (no Mouser key); A7 next** |
+| Status | **Approved on 2026-11-25 (0.6); AM1 done (A1, A2, A14, A3, A12, A13); AM2: A4–A6 built, their live check deferred (no Mouser key); A7 done; AM3 next (A8)** |
 | Owner | Repository owner (widjis) |
 | Implementer | AI coding agent working in this repository |
 | Based on | Hassassin PCB 0.4.0 (tag `v0.4.0`) |
@@ -609,7 +609,7 @@ can be checked; an item is done only when all of them pass.
       proposed under *Ask every time*, over the budget or with an unchecked need; reasons required; the
       limits; the user's pick on the server, editors only, kept in the project; the agent's choice among
       its decisions).
-- [ ] **A7. From choice to placed part.**
+- [x] **A7. From choice to placed part.**
   - For a chosen MPN, the agent looks for a matching library symbol and footprint (installed KiCad
     libraries, team library, project), checks that its pins and package match the datasheet, and uses it;
     when there is none, it goes through AM3.
@@ -618,6 +618,34 @@ can be checked; an item is done only when all of them pass.
     the user agrees.
   - Acceptance: an LDO and a sensor taken from choice to a placed, connected part with their recommended
     capacitors; ERC clean; each recommended value cites its datasheet page.
+  - *Done (2026-11-29).*
+    - **`find_library_part`** (mpn, package): searches the project, team and installed KiCad libraries with
+      the MPN and shorter heads of it, and keeps the symbols whose name matches it exactly or by family (a
+      KiCad name with x for the varying characters, e.g. TLV755xxPDBV for TLV75533PDBVR, or a prefix of at
+      least six characters, e.g. AP2112K-3.3), with their footprint and whether it fits the package
+      (SOT-23-5 fits Package_TO_SOT_SMD:SOT-23-5, SOT-23 does not); when no footprint fits, the library's
+      footprints for the package. No match: the agent builds the symbol from the datasheet (AM3).
+    - **`check_part_pins`** (a library id or a placed ref, the datasheet pin table and its page): same
+      numbers and names, with the usual synonyms (VIN = IN, VOUT = OUT, EP = PAD = EPAD, VSS = GND, NC);
+      lists pins that differ, are missing or extra. A placed part that agrees gets `PinCheck`
+      ("datasheet p.3: 5 pins match"). The agent is told to use a symbol only when its pins agree.
+    - **`propose_recommended`** (ref, datasheet, parts): the typical application's parts, each with role,
+      kind, value, its two ends (a pin of the part by name or number, or a net) and the datasheet page
+      (required); kept in the project (`recommended:<ref>`) and shown on a card (*Place these* / *Not now*,
+      editors; `POST /api/agent/:id/parts/recommended`). **`place_recommended`** runs only once the user
+      agreed, on the card or in words (quoted in `user_agreed`): each part beside the pin it belongs to,
+      wired to it (a label when no clean wire path exists), its other end to a power symbol (GND, rails)
+      or a label, and `Recommended` set to "U1 datasheet p.18: input capacitor (…)".
+    - Every message tells the agent the flow after a choice: find_library_part → check_part_pins →
+      place (or build the symbol) → propose_recommended → place_recommended once agreed.
+    - Browser check: the LDO with its input and output capacitors and the sensor with its decoupling
+      capacitor and I²C pull-ups, placed and wired beside their pins.
+    - Tests: `apps/server/test/partPlacement.test.ts` (MPN ↔ names, packages, pins with synonyms; the LDO
+      from a family symbol through a refused and an agreeing pin table to placed with its capacitors, ERC
+      without errors, the capacitors on the right nets with their page; the humidity sensor with its
+      capacitor and pull-ups, ERC without errors; ends and pages checked; the card's agreement on the
+      server, editors only, then placing). The family symbols are project parts in the tests (as a team
+      library holds them); KiCad library names are covered by the matching tests.
 
 ### Milestone AM3 — datasheet reading with verification
 

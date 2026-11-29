@@ -193,6 +193,7 @@ import { buildFab, fabZip, zip } from '@hassassin/fab';
 import { computeGates, SPEC_FIELDS, type Spec } from './gates.ts';
 import { aiFlowOf, limitsOf, nextStage, STAGE_TITLES, type AiFlow } from './aiFlow.ts';
 import { choiceKey, chooseOps, limitBreaks, type ChoiceCandidate, type ChoiceOffer, type PartChoice } from './partChoice.ts';
+import { comparePins, familyQueries, isPowerNet, mpnMatch, packageFits, pinKey, recommendedKey, type Recommended, type RecommendedPart } from './partPlacement.ts';
 import { checkGate, GateError } from './agentGate.ts';
 import type { Project } from './project.ts';
 import { Library } from './library.ts';
@@ -608,6 +609,28 @@ function pinOf(p: Project, ref: string): { pin: DocNode; at: Vec2; sheet: DocNod
   const sheet = sheetOf(p.doc, pin);
   if (!at || !sheet) throw new ToolError(`Pin ${ref} has no position`);
   return { pin, at, sheet };
+}
+
+/** "U1.IN" → "U1.1" (a pin given by name), "U1.3" as it is; throws when the part has no such pin. */
+function pinByName(p: Project, end: string): string {
+  const [ref, pin] = [end.slice(0, end.indexOf('.')), end.slice(end.indexOf('.') + 1)];
+  const syms = [...p.doc.nodes.values()].filter((n) => n.type === 'symbol' && String(n.props.ref ?? n.name) === ref);
+  if (!syms.length) throw new ToolError(`No part ${ref}`);
+  const pins = syms.flatMap((s) => s.children.map((c) => p.doc.nodes.get(c)!).filter((n) => n?.type === 'pin'));
+  if (pins.some((n) => String(n.props.number ?? n.name) === pin)) return `${ref}.${pin}`;
+  const byName = pins.filter((n) => pinKey(String(n.props.pinName ?? '')) === pinKey(pin));
+  if (byName.length === 1) return `${ref}.${String(byName[0]!.props.number ?? byName[0]!.name)}`;
+  throw new ToolError(byName.length ? `${ref} has several pins named ${pin}: give the number.` : `${ref} has no pin ${pin} (pins: ${pins.map((n) => `${n.props.number} ${n.props.pinName ?? ''}`.trim()).join(', ')}).`);
+}
+
+/** The middle of a placed symbol's pins (for placing parts around it). */
+function symbolCenter(p: Project, ref: string): Vec2 {
+  const pts = [...p.doc.nodes.values()]
+    .filter((n) => n.type === 'pin' && n.parent && String(p.doc.nodes.get(n.parent)?.props.ref ?? p.doc.nodes.get(n.parent)?.name) === ref)
+    .map((n) => pinPoint(p.doc, p.engine, n))
+    .filter((v): v is Vec2 => !!v);
+  if (!pts.length) throw new ToolError(`No part ${ref}`);
+  return { x: pts.reduce((s, v) => s + v.x, 0) / pts.length, y: pts.reduce((s, v) => s + v.y, 0) / pts.length };
 }
 
 /** "B" / "b" / "2" → 2, checked against the number of units. */
@@ -3090,6 +3113,185 @@ export const TOOLS: ToolDef[] = [
         ...(breaks.length ? { breaks } : {}),
         note: l.autonomy === 'ask' ? 'The project asks the user to pick each part: they see the candidates on a card. End your reply now; their choice comes as the next message.' : `Not chosen automatically (${breaks.join('; ')}): the user picks on the card. End your reply now, saying why.`,
       };
+    },
+  },
+  {
+    name: 'find_library_part',
+    description: 'For a chosen MPN, the library symbols that match it: exactly, or by family (KiCad names a family with x for the varying characters, e.g. TLV755xxPDBV; or a prefix of the MPN), from the project, the team library and the installed KiCad libraries, with their footprint and whether it fits the package. Check a match\'s pins against the datasheet with check_part_pins before placing it; with no match, build the symbol from the datasheet (create_symbol, create_footprint).',
+    mutates: false,
+    input: { type: 'object', properties: { mpn: { type: 'string' }, package: { type: 'string', description: 'The package of the chosen part, e.g. SOT-23-5' } }, required: ['mpn'] },
+    run: async (p, a, ctx) => {
+      const mpn = str(a.mpn, 'mpn');
+      const pkg = typeof a.package === 'string' && a.package.trim() ? a.package.trim() : null;
+      const lib = libOf(ctx);
+      const seen = new Map<string, { id: string; name: string; source: string; mpn?: string; description?: string; footprint?: string; license?: string }>();
+      for (const q of familyQueries(mpn)) for (const r of await lib.searchParts(p.doc, q, 60)) if (!seen.has(r.id)) seen.set(r.id, r);
+      const order = (src: string) => (src === 'project' ? 0 : src === 'team' ? 1 : src === 'kicad' ? 2 : 3);
+      const matches = [...seen.values()]
+        .map((r) => ({ r, m: mpnMatch(r.name, mpn) ?? (r.mpn ? mpnMatch(r.mpn, mpn) : null) }))
+        .filter((x) => !!x.m)
+        .map(({ r, m }) => ({ id: r.id, name: r.name, source: r.source, match: m!, ...(r.description ? { description: r.description } : {}), footprint: r.footprint ?? null, ...(pkg ? { footprintFits: r.footprint ? packageFits(r.footprint, pkg) : null } : {}), ...(r.license ? { license: r.license } : {}) }))
+        .sort((x, y) => (x.match === y.match ? 0 : x.match === 'exact' ? -1 : 1) || Number(y.footprintFits === true) - Number(x.footprintFits === true) || order(x.source) - order(y.source))
+        .slice(0, 8);
+      const footprints = pkg && !matches.some((m) => m.footprintFits) ? (await lib.searchFootprints(p.doc, pkg.replace(/-/g, ' '), 30)).filter((f) => packageFits(f.name, pkg)).slice(0, 5).map((f) => ({ name: f.name, source: f.source })) : [];
+      return {
+        mpn,
+        ...(pkg ? { package: pkg } : {}),
+        matches,
+        ...(footprints.length ? { footprintsForPackage: footprints } : {}),
+        note: matches.length
+          ? 'Compare the pins of the match you use with the datasheet (check_part_pins) before placing it; a family symbol covers the variants, so set the MPN after placing.'
+          : 'No library symbol matches: build it from the datasheet (create_symbol from its pin table, create_footprint from its land pattern), citing the pages.',
+      };
+    },
+  },
+  {
+    name: 'check_part_pins',
+    description: 'Compare the pins of a library part (id) or a placed part (ref) with the datasheet\'s pin table: same numbers and names (VIN = IN, EP = PAD and other usual synonyms count as the same). For a placed part that matches, it records the check on the part (datasheet page). Use it before placing a library symbol for a chosen MPN, and give the page of the table.',
+    mutates: true,
+    input: {
+      type: 'object',
+      properties: {
+        id: { type: 'string', description: 'Library id (from find_library_part)' },
+        ref: { type: 'string', description: 'Or a placed part, e.g. U1' },
+        pins: { type: 'string', description: 'The datasheet pin table, one pin per line: "1 IN", "2 GND" …' },
+        pin_list: { type: 'array', items: { type: 'object', properties: { number: { type: 'string' }, name: { type: 'string' } }, required: ['number', 'name'] } },
+        page: { type: 'number', description: 'Datasheet page of the pin table' },
+        package: { type: 'string', description: 'Package the table is for, when the datasheet has several' },
+      },
+      required: ['page'],
+    },
+    run: async (p, a, ctx) => {
+      const page = num(a.page, 'page');
+      const sheet = Array.isArray(a.pin_list) ? (a.pin_list as { number: unknown; name: unknown }[]).map((x) => ({ number: String(x.number), name: String(x.name) })) : typeof a.pins === 'string' ? parsePinTable(a.pins).rows.map((r) => ({ number: r.number, name: r.name })) : [];
+      if (!sheet.length) throw new ToolError('Give the datasheet pin table (pins or pin_list).');
+      let lib: { number: string; name: string }[] = [];
+      let what = '';
+      const ref = typeof a.ref === 'string' && a.ref.trim() ? a.ref.trim() : null;
+      if (ref) {
+        const syms = [...p.doc.nodes.values()].filter((n) => n.type === 'symbol' && String(n.props.ref ?? n.name) === ref);
+        if (!syms.length) throw new ToolError(`No part ${ref}`);
+        lib = syms.flatMap((s) => s.children.map((c) => p.doc.nodes.get(c)!).filter((n) => n?.type === 'pin').map((n) => ({ number: String(n.props.number ?? n.name), name: String(n.props.pinName ?? '') })));
+        what = ref;
+      } else {
+        const id = str(a.id, 'id');
+        const part = await libOf(ctx).getPart(p.doc, id);
+        if (!part) throw new ToolError(`No part "${id}".`);
+        lib = part.units.flatMap((u) => u.pins.map((x) => ({ number: x.number, name: x.name ?? '' })));
+        what = part.name;
+      }
+      const c = comparePins(lib, sheet);
+      const agrees = !c.differ.length && !c.missing.length && !c.extra.filter((x) => !/^(NC|)$/.test(x.name.toUpperCase())).length;
+      if (ref && agrees) {
+        const ops = setPartPropsOps(p.doc, ref, { PinCheck: `datasheet p.${page}: ${c.matched} pins match${typeof a.package === 'string' && a.package ? ` (${a.package})` : ''}` });
+        apply(p, `Pins of ${ref} checked against the datasheet`, ops);
+      }
+      return {
+        part: what,
+        page,
+        verdict: agrees ? 'match' : 'differs',
+        ...c,
+        note: agrees ? `Every pin agrees with the datasheet table on page ${page}.` : 'The pins do not agree with the datasheet: do not use this symbol as it is. Use another match, or build the symbol from the datasheet (create_symbol).',
+      };
+    },
+  },
+  {
+    name: 'propose_recommended',
+    description: 'Offer the external parts the datasheet recommends around a part (its typical application: input and output capacitors, pull-ups, a feedback divider …), each with role, kind, value, the two ends it connects ("U1.IN" / "U1.1" or a net such as GND, +3V3, SDA) and the datasheet page it comes from. The user sees them on a card and agrees or not; then end your reply. Place them with place_recommended once the user agreed.',
+    mutates: true,
+    input: {
+      type: 'object',
+      properties: {
+        ref: { type: 'string', description: 'The part, e.g. U1' },
+        datasheet: { type: 'string', description: 'The datasheet these come from (address or SHA-256 of the stored copy)' },
+        parts: {
+          type: 'array',
+          items: {
+            type: 'object',
+            properties: {
+              role: { type: 'string', description: 'e.g. "input capacitor"' },
+              kind: { type: 'string', enum: ['capacitor', 'resistor', 'inductor', 'diode', 'led'] },
+              value: { type: 'string', description: 'e.g. "1u", "4.7k"' },
+              between: { type: 'array', items: { type: 'string' }, description: 'Two ends, e.g. ["U1.IN", "GND"]' },
+              page: { type: 'number', description: 'Datasheet page of the value' },
+              note: { type: 'string', description: 'The datasheet\'s words, briefly' },
+              package: { type: 'string', description: 'Footprint, e.g. chip-0603 (default per kind)' },
+            },
+            required: ['role', 'kind', 'value', 'between', 'page'],
+          },
+        },
+      },
+      required: ['ref', 'datasheet', 'parts'],
+    },
+    run: (p, a) => {
+      const ref = str(a.ref, 'ref');
+      if (!resolveTargets(p, ref).length) throw new ToolError(`No part ${ref}`);
+      const raw = Array.isArray(a.parts) ? (a.parts as Record<string, unknown>[]) : [];
+      if (!raw.length || raw.length > 12) throw new ToolError('Give 1 to 12 parts.');
+      const parts: RecommendedPart[] = raw.map((x, i) => {
+        const kind = String(x.kind ?? '') as RecommendedPart['kind'];
+        if (!['capacitor', 'resistor', 'inductor', 'diode', 'led'].includes(kind)) throw new ToolError(`parts[${i}]: kind is capacitor, resistor, inductor, diode or led.`);
+        const between = Array.isArray(x.between) ? x.between.map((e) => String(e).trim()).filter(Boolean) : [];
+        if (between.length !== 2) throw new ToolError(`parts[${i}]: "between" takes two ends.`);
+        for (const e of between) if (/^[A-Za-z]+\d+\./.test(e)) pinByName(p, e);
+        const page = Number(x.page);
+        if (!(page >= 1)) throw new ToolError(`parts[${i}]: give the datasheet page the value comes from.`);
+        return { role: str(x.role, `parts[${i}].role`).slice(0, 60), kind, value: str(x.value, `parts[${i}].value`).slice(0, 20), between: between as [string, string], page, ...(typeof x.note === 'string' && x.note.trim() ? { note: x.note.trim().slice(0, 200) } : {}), ...(typeof x.package === 'string' && x.package.trim() ? { package: x.package.trim() } : {}) };
+      });
+      const rec: Recommended = { ref, datasheet: str(a.datasheet, 'datasheet').slice(0, 500), parts, state: 'proposed', at: new Date().toISOString() };
+      apply(p, `Recommended parts for ${ref} proposed`, [{ op: 'setMeta', key: recommendedKey(ref), value: rec }]);
+      return { ...rec, note: 'The user sees these on a card and agrees or not. End your reply now; when they agree, call place_recommended.' };
+    },
+  },
+  {
+    name: 'place_recommended',
+    description: 'Place the recommended parts proposed for a part (propose_recommended) once the user agreed: on the card, or in words (then quote them in user_agreed). Each part is placed beside the pin it belongs to, wired to it, its other end connected (power symbol for GND and rails, a label for other nets), and it carries the datasheet page of its value.',
+    mutates: true,
+    input: { type: 'object', properties: { ref: { type: 'string' }, user_agreed: { type: 'string', description: 'The user\'s words agreeing, when they agreed in the conversation rather than on the card' } }, required: ['ref'] },
+    run: async (p, a, ctx) => {
+      const ref = str(a.ref, 'ref');
+      const rec = p.doc.meta[recommendedKey(ref)] as Recommended | undefined;
+      if (!rec) throw new ToolError(`No recommended parts are proposed for ${ref} (propose_recommended first).`);
+      if (rec.state === 'placed') throw new ToolError(`The recommended parts for ${ref} are placed already (${(rec.placed ?? []).join(', ')}).`);
+      const said = typeof a.user_agreed === 'string' ? a.user_agreed.trim() : '';
+      if (rec.state !== 'accepted' && !said) throw new ToolError(`The user has not agreed to place them yet: they answer on the card, or tell you in words (then pass their words in user_agreed).`);
+      const by = rec.state === 'accepted' ? rec.by ?? 'the user' : `in chat: "${said.slice(0, 120)}"`;
+      const placed: string[] = [];
+      const slots = new Map<string, number>();
+      for (const part of rec.parts) {
+        // Beside the part's pin it belongs to (or the part itself), outward, one slot per part on that side.
+        const own = part.between.find((e) => e.toUpperCase().startsWith(`${ref.toUpperCase()}.`));
+        const anchor = own ? pinOf(p, pinByName(p, own)).at : symbolCenter(p, ref);
+        const center = symbolCenter(p, ref);
+        const side = anchor.x < center.x ? -1 : 1;
+        const key = `${side}:${Math.round(anchor.y)}`;
+        const k = slots.get(key) ?? 0;
+        slots.set(key, k + 1);
+        const added = (await runTool(p, 'add_part', { kind: part.kind, value: part.value, x: anchor.x + side * (12.7 + k * 7.62), y: anchor.y + 2.54, ...(part.package ? { package: part.package } : {}) }, ctx)) as { ref: string };
+        const r = added.ref;
+        placed.push(r);
+        const ends: [string, string] = [`${r}.1`, `${r}.2`];
+        // A pin of the part first, wired from the passive's nearer pin.
+        const order = part.between[0]!.toUpperCase().startsWith(`${ref.toUpperCase()}.`) || !part.between[1]!.toUpperCase().startsWith(`${ref.toUpperCase()}.`) ? part.between : ([part.between[1], part.between[0]] as [string, string]);
+        for (let i = 0; i < 2; i++) {
+          const end = order[i]!;
+          const mine = ends[i]!;
+          if (/^[A-Za-z]+\d+\./.test(end)) {
+            const target = pinByName(p, end);
+            try {
+              await runTool(p, 'connect_pins', { from: mine, to: target }, ctx);
+            } catch {
+              const name = `${ref}_${String(pinOf(p, target).pin.props.pinName || target.split('.')[1])}`.replace(/[^\w+.-]/g, '');
+              await runTool(p, 'add_label', { pin: mine, name }, ctx);
+              await runTool(p, 'add_label', { pin: target, name }, ctx);
+            }
+          } else if (isPowerNet(end)) await runTool(p, 'add_power', { pin: mine, net: end }, ctx);
+          else await runTool(p, 'add_label', { pin: mine, name: end }, ctx);
+        }
+        apply(p, `${r}: recommended by the datasheet`, setPartPropsOps(p.doc, r, { Recommended: `${ref} datasheet p.${part.page}: ${part.role}${part.note ? ` (${part.note})` : ''}` }));
+      }
+      apply(p, `Recommended parts for ${ref} placed`, [{ op: 'setMeta', key: recommendedKey(ref), value: { ...rec, state: 'placed', by, placed, at: new Date().toISOString() } satisfies Recommended }]);
+      return { ref, placed, by, note: 'Placed and wired. Run run_erc, and update_pcb when the schematic is ready.' };
     },
   },
   {

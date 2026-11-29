@@ -33,6 +33,8 @@ type Item =
   | { kind: 'gate'; id: string; summary: string; parts: string[]; nets: string[]; state: string; busy?: boolean; error?: string }
   /** Candidates the agent proposed for a part (A6): chosen by the agent or waiting for the user's pick. */
   | { kind: 'choice'; id: string; data: ChoiceData; busy?: boolean; error?: string; own?: boolean }
+  /** Parts the datasheet recommends around a part (A7): proposed / accepted / declined / placed. */
+  | { kind: 'recommended'; id: string; data: RecData; busy?: boolean; error?: string; own?: boolean }
   /** What the agent decided on its own in a reply (A13). */
   | { kind: 'decisions'; items: { kind: string; what: string; reason?: string }[] }
   /** The agent asked for a plugin (A12): approve / settings / done / declined. */
@@ -53,6 +55,14 @@ interface ChoiceData {
   reason: string;
   breaks?: string[];
   candidates: { mpn: string; manufacturer: string; package?: string; values?: Record<string, string>; unchecked?: string[]; lifecycle?: string; datasheet?: string; datasheetTrust?: string; productUrl?: string; distributor?: string; distributorPn?: string; notTaken?: string; unitPrice?: number; currency?: string; stock?: number }[];
+}
+
+interface RecData {
+  ref: string;
+  datasheet: string;
+  state: string;
+  by?: string;
+  parts: { role: string; kind: string; value: string; between: string[]; page: number; note?: string }[];
 }
 
 interface Task {
@@ -410,8 +420,53 @@ export function mountAgent(app: App, collab: Collab, root: HTMLElement, onShare:
     if (it.error) card.append(h('div', { class: 'err-text' }, it.error));
     return card;
   };
+  const renderRecommendedCard = (it: Extract<Item, { kind: 'recommended' }>): HTMLElement => {
+    const d = it.data;
+    const card = h('div', { class: 'msg question choice-card' }, h('div', { class: 'q-title' }, h('span', { class: 'q-chip' }, 'Recommended parts'), h('span', {}, `around ${d.ref}, from its datasheet`)));
+    const list = h('div', { class: 'choice-list' });
+    for (const x of d.parts)
+      list.append(
+        h(
+          'div',
+          { class: 'choice-row' },
+          h('div', { class: 'choice-head' }, h('strong', {}, `${x.value} ${x.kind}`), h('span', { class: 'dim' }, x.role), h('span', { class: 'badge read' }, `p. ${x.page}`)),
+          h('div', { class: 'dim' }, `${x.between[0]} — ${x.between[1]}${x.note ? ` · ${x.note}` : ''}`),
+        ),
+      );
+    card.append(list);
+    const decide = async (decision: 'accept' | 'decline') => {
+      if (!collab.session) return;
+      it.busy = true;
+      updateItem(it);
+      const r = await fetch(`/api/agent/${collab.session.id}/parts/recommended?token=${encodeURIComponent(collab.session.token)}`, { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ ref: d.ref, decision, user: { name: collab.user.name } }) });
+      it.busy = false;
+      if (!r.ok) it.error = ((await r.json().catch(() => ({}))) as { error?: string }).error ?? `HTTP ${r.status}`;
+      else {
+        d.state = decision === 'accept' ? 'accepted' : 'declined';
+        d.by = collab.user.name;
+        if (it.own && !viewing) void send(decision === 'accept' ? `Place the recommended parts for ${d.ref}.` : `Do not place the recommended parts for ${d.ref}.`);
+      }
+      updateItem(it);
+      persist();
+    };
+    if (d.state === 'proposed' && canEdit)
+      card.append(h('div', { class: 'q-actions' }, h('button', { class: 'btn', ...(it.busy ? { disabled: true } : {}), onclick: () => void decide('decline') }, 'Not now'), h('button', { class: 'btn primary', ...(it.busy ? { disabled: true } : {}), onclick: () => void decide('accept') }, `Place ${d.parts.length === 1 ? 'it' : `these ${d.parts.length}`}`)));
+    else card.append(h('div', { class: 'q-head' }, d.state === 'accepted' ? `✓ Agreed${d.by ? ` by ${d.by}` : ''}` : d.state === 'declined' ? 'Not placed' : d.state === 'placed' ? '✓ Placed' : 'Waiting for an editor'));
+    card.append(h('div', { class: 'dim', style: 'font-size:11px' }, `Datasheet: ${d.datasheet}`));
+    if (it.error) card.append(h('div', { class: 'err-text' }, it.error));
+    return card;
+  };
   /** A propose_parts result (own reply or a watched one) becomes a choice card. */
   const choiceEvent = (e: Record<string, unknown>, push: (it: Item) => void, own: boolean) => {
+    if (e.ok && String(e.name) === 'propose_recommended' && typeof e.detail === 'string') {
+      try {
+        const data = JSON.parse(e.detail) as RecData;
+        if (data && Array.isArray(data.parts) && data.ref) push({ kind: 'recommended', id: String(e.id), data, own });
+      } catch {
+        /* clipped */
+      }
+      return;
+    }
     if (!e.ok || String(e.name) !== 'propose_parts' || typeof e.detail !== 'string') return;
     try {
       const data = JSON.parse(e.detail) as ChoiceData;
@@ -529,6 +584,7 @@ export function mountAgent(app: App, collab: Collab, root: HTMLElement, onShare:
     if (it.kind === 'plugin') return renderPluginCard(it);
     if (it.kind === 'gate') return renderGateCard(it);
     if (it.kind === 'choice') return renderChoiceCard(it);
+    if (it.kind === 'recommended') return renderRecommendedCard(it);
     if (it.kind === 'decisions') return renderDecisions(it);
     if (it.kind === 'note') {
       const d = h('details', { class: 'msg note' }, h('summary', {}, 'Thinking'), h('div', { class: 'note-body' }, it.text));
@@ -1102,7 +1158,7 @@ export function mountAgent(app: App, collab: Collab, root: HTMLElement, onShare:
               if (e.detail !== undefined) s.detail = e.detail;
               updateItem(owner);
             }
-            if (e.name === 'propose_parts') {
+            if (e.name === 'propose_parts' || e.name === 'propose_recommended') {
               agentItem = null;
               stepsItem = null;
               choiceEvent(e, push, true);
@@ -1175,7 +1231,7 @@ export function mountAgent(app: App, collab: Collab, root: HTMLElement, onShare:
         if (e.detail !== undefined) st.detail = String(e.detail);
         if (show) updateItem(owner);
       }
-      if (e.name === 'propose_parts') {
+      if (e.name === 'propose_parts' || e.name === 'propose_recommended') {
         w.agentItem = null;
         w.stepsItem = null;
         choiceEvent(e, push, w.chat === chat);

@@ -37,7 +37,7 @@ import { CLI_LABEL, CliAgentSession, cliStatus, LoginJob, type CliId } from './c
 import { fileURLToPath } from 'node:url';
 import { McpClient, PluginHost, pluginNote, pluginToolName, type ActivePlugin } from './plugins.ts';
 import { Catalog } from './catalog.ts';
-import { autonomyNote, choiceOf, chooseOps, GateError, limitsOf, type GateInfo } from '@hassassin/tools';
+import { autonomyNote, choiceOf, chooseOps, GateError, limitsOf, recommendedKey, type GateInfo, type Recommended } from '@hassassin/tools';
 import type { Op } from '@hassassin/core';
 import { aiFlowNote, type ExternalTool } from '@hassassin/tools';
 
@@ -407,6 +407,18 @@ export async function startServer(opts: ServerOptions) {
       } catch (e) {
         return json(res, 400, { error: (e as Error).message });
       }
+    }
+    if (parts[3] === 'parts' && parts[4] === 'recommended') {
+      // The user agrees (or not) to place the parts the datasheet recommends around a part (A7).
+      if (role !== 'edit') return json(res, 403, { error: 'Only editors can decide this.' });
+      const ref = String(b.ref ?? '');
+      const rec = lp.doc.meta[recommendedKey(ref)] as Recommended | undefined;
+      if (!rec) return json(res, 404, { error: `No recommended parts are proposed for ${ref}.` });
+      if (rec.state === 'placed') return json(res, 409, { error: `They are placed already (${(rec.placed ?? []).join(', ')}).` });
+      const who = String((b.user as { name?: string } | undefined)?.name ?? 'Someone').slice(0, 40);
+      const accept = b.decision === 'accept';
+      await commitFor(lp, who, `Recommended parts for ${ref}: ${accept ? 'agreed' : 'declined'}`, [{ op: 'setMeta', key: recommendedKey(ref), value: { ...rec, state: accept ? 'accepted' : 'declined', by: who, at: new Date().toISOString() } satisfies Recommended }]);
+      return json(res, 200, { ok: true });
     }
     if (parts[3] === 'parts' && parts[4] === 'choose') {
       // The user picks one of the candidates the agent proposed for a part (A6): the part's properties and

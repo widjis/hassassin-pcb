@@ -291,6 +291,12 @@ manufacturers, ranking weights) and every need is checked; otherwise you pick. T
 manufacturer, datasheet and distributor part number and is kept in the project with the candidates (shown in
 the Parts panel's BOM, where you can choose another); prices and stock are not kept.
 
+After a choice, `find_library_part` finds the library symbol for the MPN (exactly or by family, with the
+footprint for the package), `check_part_pins` compares its pins with the datasheet's pin table (and records
+the check on the placed part), and `propose_recommended` offers the datasheet's typical application parts
+(capacitors, pull-ups …) with the page of each value on a card; `place_recommended` places and wires them once
+you agree.
+
 ### Autonomy and gates
 
 The Agent tab sets the project's autonomy (*Ask every time*, *Automatic within limits*, *Full*) and how many
