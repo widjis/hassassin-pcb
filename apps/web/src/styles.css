@@ -576,3 +576,21 @@ details.step pre { margin: 2px 9px 6px 28px; max-height: 220px; overflow: auto; 
 .plugin-settings summary { cursor: pointer; color: var(--accent, #4a9eff); }
 .plugin-setting { display: flex; flex-direction: column; gap: 2px; margin: 4px 0; }
 .plugin-setting input { width: 100%; box-sizing: border-box; }
+
+/* A6: candidates for a part */
+.choice-list { display: flex; flex-direction: column; gap: 6px; margin-top: 6px; }
+.choice-row { border: 1px solid var(--line); border-radius: 6px; padding: 6px 8px; font-size: 12px; display: flex; flex-direction: column; gap: 2px; }
+.choice-row.picked { border-color: var(--accent); }
+.choice-head { display: flex; gap: 6px; align-items: center; flex-wrap: wrap; }
+.choice-head .btn { margin-left: auto; }
+.choice-values { color: var(--text); }
+.choice-why { font-style: italic; }
+.part-limits { flex-basis: 100%; font-size: 12px; }
+.part-limits summary { cursor: pointer; color: var(--dim); }
+.limit-grid { display: grid; grid-template-columns: 1fr 1fr; gap: 4px 8px; margin-top: 4px; }
+.limit-field { display: flex; flex-direction: column; gap: 1px; font-size: 11px; color: var(--dim); }
+.limit-field input { width: 100%; box-sizing: border-box; }
+.bom-choice { font-size: 11px; margin-top: 3px; }
+.bom-choice summary { cursor: pointer; color: var(--accent); }
+.bom-choice-row { padding: 3px 0; border-top: 1px solid var(--line); }
+.bom-choice-row .link, .bom-choice-row .badge { margin-left: 6px; }

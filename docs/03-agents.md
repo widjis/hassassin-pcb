@@ -283,6 +283,14 @@ inactive ones and packages the project avoids are dropped; the rest are ranked b
 and reuse. Each candidate shows every need as met, with the value and where it was read, or as unchecked
 (not in Mouser's data), to be checked in the datasheet.
 
+`propose_parts` puts up to six candidates for a placed part in front of the user as a comparison card, with
+the agent's recommendation and why each other one was not taken. Under *Automatic* or *Full* the agent's
+recommendation is chosen at once when it is within the project's limits (Agent tab → *Part limits*: boards,
+budget per part and per board, least stock, smallest passive, avoided packages, distributors, preferred
+manufacturers, ranking weights) and every need is checked; otherwise you pick. The choice sets MPN,
+manufacturer, datasheet and distributor part number and is kept in the project with the candidates (shown in
+the Parts panel's BOM, where you can choose another); prices and stock are not kept.
+
 ### Autonomy and gates
 
 The Agent tab sets the project's autonomy (*Ask every time*, *Automatic within limits*, *Full*) and how many

@@ -573,6 +573,38 @@ can be checked; an item is done only when all of them pass.
     choice (with the candidates and reasons) is kept in the project's history.
   - Acceptance: browser check of the flow on a new project with three blocks; the choice survives
     reload and shows in `bom`.
+  - *Built (2026-11-29); the full flow from a real search waits for the owner's Mouser key (A4, A5).*
+    - **`propose_parts`** (a Hassassin tool, every backend): for a placed part (ref), up to six candidates
+      with key values, price at the quantity, stock, lifecycle, datasheet and its trust, the
+      recommendation with its reason, and for every other candidate why it was not taken (required).
+      Under *Automatic* or *Full* the recommendation is chosen at once when it is within the project's
+      limits and every need is checked; otherwise (*Ask every time*, a broken limit, an unchecked need) the
+      user picks, and the tool tells the agent which limits stopped it and to end its reply.
+    - **Limits** (`agentLimits`, edited under *Part limits* in the Agent tab, editors only): boards to
+      build, budget per part and per board, least stock, smallest passive, packages to avoid,
+      distributors, preferred manufacturers and the ranking weights (price, availability, size, reuse).
+      Every message tells the agent these limits and the flow: find_candidates → check unchecked needs in
+      the datasheet → propose_parts.
+    - **The choice** sets MPN, manufacturer, datasheet and the distributor part number (`Mouser` / `LCSC`)
+      on the schematic and board part, and keeps a record in the project (`partChoice:<ref>`) with the
+      candidates, the recommendation and reason, why the others were not taken, who chose and when, all
+      in one undo step. Prices and stock are not kept (Mouser's terms): the card shows them as given when
+      proposed, labelled as such, and the browser does not store them either; the BOM fetches them live.
+    - **In the Agent tab** a card compares the candidates (recommended, chosen, key values, package,
+      price, stock, lifecycle, links, unchecked needs, why not taken) with *Choose* / *Choose instead*
+      for editors (`POST /api/agent/:id/parts/choose`); picking one while the agent waits sends "I chose …"
+      so it goes on. The agent's own choices are listed among its decisions (A13) with the reason.
+    - **In the BOM** every part with a record shows who chose what from how many candidates, the reason,
+      the candidates not taken and why, and *Choose* / *Choose instead*.
+    - Browser check (made-up candidates for three blocks: a 3.3 V LDO and USB-C ESD protection chosen by
+      the agent under *Automatic*, an I²C humidity sensor proposed under *Ask every time*): the BOM showed
+      the two choices and the waiting one; picking the sensor there survived a reload. A live Claude Code
+      run of `propose_parts` gave the card (chosen by the agent, the other candidate unchecked with its
+      reason) and the decision "U3: TRH-1 (Test Semi), from 2 candidate(s)".
+    - Tests: `apps/server/test/partChoice.test.ts` (chosen within the limits, the record without prices;
+      proposed under *Ask every time*, over the budget or with an unchecked need; reasons required; the
+      limits; the user's pick on the server, editors only, kept in the project; the agent's choice among
+      its decisions).
 - [ ] **A7. From choice to placed part.**
   - For a chosen MPN, the agent looks for a matching library symbol and footprint (installed KiCad
     libraries, team library, project), checks that its pins and package match the datasheet, and uses it;

@@ -191,7 +191,8 @@ import {
 } from '@hassassin/core';
 import { buildFab, fabZip, zip } from '@hassassin/fab';
 import { computeGates, SPEC_FIELDS, type Spec } from './gates.ts';
-import { aiFlowOf, nextStage, STAGE_TITLES, type AiFlow } from './aiFlow.ts';
+import { aiFlowOf, limitsOf, nextStage, STAGE_TITLES, type AiFlow } from './aiFlow.ts';
+import { choiceKey, chooseOps, limitBreaks, type ChoiceCandidate, type ChoiceOffer, type PartChoice } from './partChoice.ts';
 import { checkGate, GateError } from './agentGate.ts';
 import type { Project } from './project.ts';
 import { Library } from './library.ts';
@@ -2989,6 +2990,106 @@ export const TOOLS: ToolDef[] = [
       }
       apply(p, `Part info ${ref}`, ops);
       return { ref: typeof a.rename === 'string' && a.rename.trim() ? a.rename.trim() : ref, set: props, ...(typeof a.dnp === 'boolean' ? { dnp: a.dnp } : {}) };
+    },
+  },
+  {
+    name: 'propose_parts',
+    description:
+      'Propose parts for one part of the design (a reference already placed, e.g. U1) from find_candidates: up to six candidates with their key values, price at the quantity, stock, lifecycle and datasheet, your recommendation and its reason, and for each other one why you did not take it. The user sees them as a comparison card. Under Automatic or Full, your recommendation is chosen at once when it is within the project\'s limits (budget per part, least stock, lifecycle, packages, distributors) and every need is checked; otherwise the user picks on the card: then end your reply. The choice sets MPN, manufacturer, datasheet and the distributor part number and is kept in the project with the candidates.',
+    mutates: true,
+    input: {
+      type: 'object',
+      properties: {
+        ref: { type: 'string', description: 'The part these candidates are for, e.g. U1' },
+        block: { type: 'string', description: 'What it is for, e.g. "3.3 V LDO regulator"' },
+        quantity: { type: 'number', description: 'Parts in all (per board × boards), the quantity prices are at' },
+        candidates: {
+          type: 'array',
+          items: {
+            type: 'object',
+            properties: {
+              mpn: { type: 'string' },
+              manufacturer: { type: 'string' },
+              package: { type: 'string' },
+              values: { type: 'object', description: 'Key values as checked, e.g. {"Output voltage": "3.3 V", "Output current": "500 mA"}' },
+              unchecked: { type: 'array', items: { type: 'string' }, description: 'Needs not checked yet' },
+              unit_price: { type: 'number' },
+              currency: { type: 'string' },
+              stock: { type: 'number' },
+              lifecycle: { type: 'string' },
+              datasheet: { type: 'string', description: 'Datasheet address' },
+              datasheet_trust: { type: 'string', description: 'manufacturer, distributor, unverified' },
+              product_url: { type: 'string' },
+              distributor: { type: 'string', description: 'e.g. Mouser' },
+              distributor_pn: { type: 'string', description: "The distributor's part number" },
+              not_taken: { type: 'string', description: 'Why you did not take it (all but the recommendation)' },
+            },
+            required: ['mpn', 'manufacturer'],
+          },
+        },
+        recommended: { type: 'string', description: 'MPN of your recommendation' },
+        reason: { type: 'string', description: 'Why you recommend it' },
+      },
+      required: ['ref', 'block', 'candidates', 'recommended', 'reason'],
+    },
+    run: (p, a) => {
+      const ref = str(a.ref, 'ref');
+      if (!resolveTargets(p, ref).length) throw new ToolError(`No part ${ref}: place it first (add_part or place_part), then propose its candidates.`);
+      const raw = Array.isArray(a.candidates) ? (a.candidates as Record<string, unknown>[]) : [];
+      if (!raw.length || raw.length > 6) throw new ToolError('Give 1 to 6 candidates.');
+      const t = (v: unknown, n = 300) => (typeof v === 'string' && v.trim() ? v.trim().slice(0, n) : undefined);
+      const num = (v: unknown) => (typeof v === 'number' && Number.isFinite(v) ? v : undefined);
+      const list = raw.map((c, i) => {
+        const mpn = t(c.mpn, 80);
+        if (!mpn) throw new ToolError(`Candidate ${i + 1} has no mpn.`);
+        const values = c.values && typeof c.values === 'object' ? Object.fromEntries(Object.entries(c.values as Record<string, unknown>).slice(0, 8).map(([k, v]) => [k.slice(0, 40), String(v).slice(0, 60)])) : undefined;
+        const unchecked = Array.isArray(c.unchecked) ? c.unchecked.map((x) => String(x).slice(0, 120)).slice(0, 8) : undefined;
+        const cand: ChoiceCandidate = {
+          mpn,
+          manufacturer: t(c.manufacturer, 80) ?? '',
+          ...(t(c.package, 40) ? { package: t(c.package, 40)! } : {}),
+          ...(values && Object.keys(values).length ? { values } : {}),
+          ...(unchecked?.length ? { unchecked } : {}),
+          ...(t(c.lifecycle, 40) ? { lifecycle: t(c.lifecycle, 40)! } : {}),
+          ...(t(c.datasheet, 500) ? { datasheet: t(c.datasheet, 500)! } : {}),
+          ...(t(c.datasheet_trust, 20) ? { datasheetTrust: t(c.datasheet_trust, 20)! } : {}),
+          ...(t(c.product_url, 500) ? { productUrl: t(c.product_url, 500)! } : {}),
+          ...(t(c.distributor, 40) ? { distributor: t(c.distributor, 40)! } : {}),
+          ...(t(c.distributor_pn, 80) ? { distributorPn: t(c.distributor_pn, 80)! } : {}),
+          ...(t(c.not_taken) ? { notTaken: t(c.not_taken)! } : {}),
+        };
+        const offer: ChoiceOffer = { ...(num(c.unit_price) !== undefined ? { unitPrice: num(c.unit_price)! } : {}), ...(t(c.currency, 8) ? { currency: t(c.currency, 8)! } : {}), ...(num(c.stock) !== undefined ? { stock: num(c.stock)! } : {}) };
+        return { cand, offer };
+      });
+      if (new Set(list.map((x) => x.cand.mpn)).size !== list.length) throw new ToolError('Each candidate once.');
+      const recommended = str(a.recommended, 'recommended');
+      const rec0 = list.find((x) => x.cand.mpn === recommended);
+      if (!rec0) throw new ToolError(`The recommendation ${recommended} is not one of the candidates.`);
+      const missing = list.filter((x) => x !== rec0 && !x.cand.notTaken).map((x) => x.cand.mpn);
+      if (missing.length) throw new ToolError(`Say why you did not take ${missing.join(', ')} (not_taken).`);
+      const l = limitsOf(p.doc);
+      const quantity = Math.max(1, Math.round(optNum(a.quantity, 'quantity') ?? (l.boards ?? 1)));
+      const breaks = limitBreaks({ ...rec0.cand, ...rec0.offer }, l, quantity);
+      const record: PartChoice = { ref, block: str(a.block, 'block').slice(0, 120), quantity, candidates: list.map((x) => x.cand), recommended, reason: str(a.reason, 'reason').slice(0, 500), state: 'proposed', at: new Date().toISOString(), ...(breaks.length ? { breaks } : {}) };
+      const auto = l.autonomy !== 'ask' && !breaks.length;
+      // Prices and stock go back to the conversation (the card) only; the project keeps the rest.
+      const shown = list.map((x) => ({ ...x.cand, ...x.offer }));
+      if (auto) {
+        apply(p, `Part ${ref}: ${recommended} (chosen by the agent)`, chooseOps(p.doc, record, recommended, 'agent'));
+        return { state: 'chosen', by: 'agent', ref, block: record.block, quantity, chosen: recommended, recommended, reason: record.reason, candidates: shown, note: `Chosen: ${recommended} for ${ref}. Say so in your reply with the reason; the user can pick another on the card.` };
+      }
+      apply(p, `Part ${ref}: candidates proposed`, [{ op: 'setMeta', key: choiceKey(ref), value: record }]);
+      return {
+        state: 'proposed',
+        ref,
+        block: record.block,
+        quantity,
+        recommended,
+        reason: record.reason,
+        candidates: shown,
+        ...(breaks.length ? { breaks } : {}),
+        note: l.autonomy === 'ask' ? 'The project asks the user to pick each part: they see the candidates on a card. End your reply now; their choice comes as the next message.' : `Not chosen automatically (${breaks.join('; ')}): the user picks on the card. End your reply now, saying why.`,
+      };
     },
   },
   {

@@ -23,6 +23,7 @@ import {
   type Vec2,
 } from '@hassassin/core';
 import { parseKicadFootprint, parseKicadSymbolLib } from '@hassassin/kicad-import';
+import { choiceOf, chooseOps, type PartChoice } from '@hassassin/tools';
 import type { App } from '../app.ts';
 import { library, serverLibrary } from '../library.ts';
 import { clear, h } from './dom.ts';
@@ -372,6 +373,30 @@ export function mountParts(app: App, root: HTMLElement, hooks: PartsHooks): void
     if (app.apply(`Footprint ${ref} → ${name}`, ops) && hasSym) await app.syncToPcb();
   };
 
+  /** The agent's proposal for a part and who chose what (A6), with the candidates not taken and why. */
+  function renderChoice(c: PartChoice): HTMLElement {
+    const who = c.state === 'chosen' ? (c.by === 'agent' ? 'the agent' : c.by) : null;
+    const user = hooks.session?.()?.user ?? 'You';
+    const pick = (mpn: string) => app.doc && app.apply(`Part ${c.ref}: ${mpn} (chosen by ${user})`, chooseOps(app.doc, c, mpn, user));
+    return h(
+      'details',
+      { class: 'bom-choice' },
+      h('summary', {}, c.state === 'chosen' ? `${c.ref}: ${c.chosen}, chosen by ${who} from ${c.candidates.length} candidate(s)` : `${c.ref}: ${c.candidates.length} candidate(s) waiting for your pick`),
+      h('div', { class: 'dim' }, `${c.block} · recommended ${c.recommended}: ${c.reason}${c.breaks?.length ? ` · not chosen automatically: ${c.breaks.join('; ')}` : ''}`),
+      ...c.candidates.map((x) =>
+        h(
+          'div',
+          { class: 'bom-choice-row' },
+          h('strong', {}, x.mpn),
+          ` ${x.manufacturer}${x.package ? ` · ${x.package}` : ''}`,
+          x.values ? h('span', { class: 'dim' }, ` · ${Object.entries(x.values).map(([k, v]) => `${k} ${v}`).join(', ')}`) : null,
+          x.notTaken && x.mpn !== c.chosen ? h('div', { class: 'dim' }, `Not taken: ${x.notTaken}`) : null,
+          x.mpn !== c.chosen ? h('button', { class: 'link', onclick: () => pick(x.mpn) }, c.state === 'chosen' ? 'Choose instead' : 'Choose') : h('span', { class: 'badge ok' }, 'chosen'),
+        ),
+      ),
+    );
+  }
+
   function renderBom() {
     clear(bomEl);
     const doc = app.doc;
@@ -430,6 +455,7 @@ export function mountParts(app: App, root: HTMLElement, hooks: PartsHooks): void
               )
             : null,
           line.issues.length ? h('div', { class: 'err-text', style: 'font-size:11px' }, line.issues.join(' · ')) : null,
+          ...line.refs.map((r) => choiceOf(doc, r)).filter((c): c is PartChoice => !!c).map((c) => renderChoice(c)),
         ),
       );
       void ref0;

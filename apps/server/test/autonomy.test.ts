@@ -53,7 +53,7 @@ describe('gates (A13)', () => {
     const p = newProject('t');
     expect(autonomyNote(p.doc)).toMatch(/Automatic within limits[\s\S]*read-only ones you ask for are switched on at once[\s\S]*more than 5 parts or nets/);
     p.doc.meta.agentLimits = { ...DEFAULT_LIMITS, autonomy: 'ask', bulkLimit: 3 };
-    expect(autonomyNote(p.doc)).toMatch(/Ask every time[\s\S]*let the user pick each part[\s\S]*more than 3 parts or nets/);
+    expect(autonomyNote(p.doc)).toMatch(/Ask every time[\s\S]*the user picks each part[\s\S]*more than 3 parts or nets/);
     p.doc.meta.agentLimits = { ...DEFAULT_LIMITS, autonomy: 'full' };
     expect(autonomyNote(p.doc)).toMatch(/Full[\s\S]*Plugins you ask for are switched on at once[\s\S]*say what you decided on your own/);
   });

@@ -56,6 +56,16 @@ export interface AgentLimits {
   autonomy: Autonomy;
   /** Removing more parts or nets than this at once always needs the user's OK (A13 gate; default 5). */
   bulkLimit?: number;
+  /** Budget per part (unit price at the project quantity), e.g. "USD 1.50" (A6). */
+  budgetPerPart?: string;
+  /** Least stock a chosen part must have (A6). */
+  minStock?: number;
+  /** Manufacturers to prefer (A6). */
+  preferManufacturers?: string[];
+  /** Weights of the ranking, 0…3 (A5, A6). */
+  weights?: { price?: number; availability?: number; size?: number; reuse?: number };
+  /** Boards to build, for prices at the project quantity (A6). */
+  boards?: number;
 }
 
 export const DEFAULT_LIMITS: AgentLimits = { distributors: ['LCSC', 'Mouser'], smallestPackage: '0402', layers: 2, avoid: ['BGA'], autonomy: 'auto' };
@@ -70,9 +80,10 @@ export function autonomyNote(doc: Doc | null | undefined): string {
   const l = limitsOf(doc);
   const bulk = l.bulkLimit ?? 5;
   const lines = [`Autonomy level of this project: ${AUTONOMY_LABEL[l.autonomy]}.`];
-  if (l.autonomy === 'ask') lines.push('- Choosing parts: propose candidates and let the user pick each part (ask_user). Plugins: ask for them with request_plugin; the user decides on a card.');
-  else if (l.autonomy === 'auto') lines.push('- Choosing parts: choose within the project\'s limits and list what you chose and why. Plugins: read-only ones you ask for are switched on at once; others need the user on a card.');
-  else lines.push('- Choosing parts: choose within the project\'s limits and list what you chose and why. Plugins you ask for are switched on at once.');
+  if (l.autonomy === 'ask') lines.push('- Choosing parts: propose candidates with propose_parts; the user picks each part on its card. Plugins: ask for them with request_plugin; the user decides on a card.');
+  else if (l.autonomy === 'auto') lines.push('- Choosing parts: propose_parts chooses your recommendation when it is within the project\'s limits (otherwise the user picks on its card). Plugins: read-only ones you ask for are switched on at once; others need the user on a card.');
+  else lines.push('- Choosing parts: propose_parts chooses your recommendation when it is within the project\'s limits (otherwise the user picks on its card). Plugins you ask for are switched on at once.');
+  lines.push(`- To choose a part: find_candidates (from the requirements and these limits), check unchecked needs of your favourite in its datasheet, then propose_parts with up to six candidates, your recommendation, its reason and why each other one was not taken. Limits for choosing parts: ${limitText(l)}.`);
   lines.push(`- Always ask the user first, whatever the level: removing or replacing more than ${bulk} parts or nets at once (the change is held for their OK on a card). Fabrication files, publishing to the team library, inviting people and secrets are not yours to handle.`);
   lines.push('- At the end of a reply, say what you decided on your own (plugins, parts, sources) and why; the user sees it listed.');
   return lines.join('\n');
@@ -103,6 +114,11 @@ const limitText = (l: AgentLimits) =>
     l.smallestPackage ? `smallest passive package: ${l.smallestPackage}` : '',
     l.avoid?.length ? `avoid packages: ${l.avoid.join(', ')}` : '',
     l.budget ? `parts budget per board: ${l.budget}` : '',
+    l.budgetPerPart ? `budget per part: ${l.budgetPerPart}` : '',
+    l.minStock !== undefined ? `least stock: ${l.minStock}` : '',
+    l.preferManufacturers?.length ? `preferred manufacturers: ${l.preferManufacturers.join(', ')}` : '',
+    l.boards ? `boards to build: ${l.boards}` : '',
+    l.weights ? `ranking weights: ${Object.entries(l.weights).map(([k, v]) => `${k} ${v}`).join(', ')}` : '',
     l.layers ? `copper layers: ${l.layers}` : '',
     l.boardSize ? `board size: ${l.boardSize}` : '',
     `choosing parts: ${l.autonomy === 'ask' ? 'ask the user to pick each part' : 'choose within these limits and list what you chose'}`,

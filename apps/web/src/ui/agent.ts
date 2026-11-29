@@ -31,6 +31,8 @@ type Item =
   | { kind: 'error'; text: string }
   /** A change held by a gate (A13): ask / allowed / declined. */
   | { kind: 'gate'; id: string; summary: string; parts: string[]; nets: string[]; state: string; busy?: boolean; error?: string }
+  /** Candidates the agent proposed for a part (A6): chosen by the agent or waiting for the user's pick. */
+  | { kind: 'choice'; id: string; data: ChoiceData; busy?: boolean; error?: string; own?: boolean }
   /** What the agent decided on its own in a reply (A13). */
   | { kind: 'decisions'; items: { kind: string; what: string; reason?: string }[] }
   /** The agent asked for a plugin (A12): approve / settings / done / declined. */
@@ -39,6 +41,19 @@ type Item =
   | { kind: 'question'; id: string; questions: AgentQuestion[]; answered?: string; readonly?: boolean }
   /** The edits one reply made, with a button to undo them together. */
   | { kind: 'edits'; chat: string; turn: string; count: number; labels: string[]; state?: 'busy' | 'undone'; error?: string };
+
+interface ChoiceData {
+  state: 'proposed' | 'chosen';
+  by?: string;
+  ref: string;
+  block: string;
+  quantity: number;
+  recommended: string;
+  chosen?: string;
+  reason: string;
+  breaks?: string[];
+  candidates: { mpn: string; manufacturer: string; package?: string; values?: Record<string, string>; unchecked?: string[]; lifecycle?: string; datasheet?: string; datasheetTrust?: string; productUrl?: string; distributor?: string; distributorPn?: string; notTaken?: string; unitPrice?: number; currency?: string; stock?: number }[];
+}
 
 interface Task {
   title: string;
@@ -176,6 +191,7 @@ export function mountAgent(app: App, collab: Collab, root: HTMLElement, onShare:
   const statusBox = h('div', { class: 'agent-status' });
   const autonomyBox = h('div', { class: 'agent-autonomy' });
   /** The project's autonomy level and its gate (A13), editors only. */
+  let limitsOpen = false;
   const drawAutonomy = () => {
     clear(autonomyBox);
     if (!app.doc || !collab.session) return;
@@ -189,6 +205,39 @@ export function mountAgent(app: App, collab: Collab, root: HTMLElement, onShare:
       set({ bulkLimit: v }, `Agent asks before removing more than ${v}`);
     });
     autonomyBox.append(h('span', { class: 'dim' }, 'Autonomy'), sel, h('span', { class: 'dim', title: 'Removing or replacing more parts or nets than this at once always waits for your OK, at every level' }, 'asks before removing >'), bulk);
+    // Limits for choosing parts (A6): the agent chooses on its own only within them.
+    const dis = canEdit ? {} : { disabled: true };
+    const field = (label: string, title: string, value: string, apply: (v: string) => void, attrs: Record<string, string> = {}) => {
+      const inp = h('input', { value, title, ...attrs, ...dis }) as HTMLInputElement;
+      inp.addEventListener('change', () => apply(inp.value.trim()));
+      return h('label', { class: 'limit-field', title }, h('span', {}, label), inp);
+    };
+    const list = (v: string) => v.split(',').map((x) => x.trim()).filter(Boolean);
+    const num = (v: string) => (v === '' || !Number.isFinite(Number(v)) ? undefined : Number(v));
+    const w = l.weights ?? {};
+    const weight = (k: 'price' | 'availability' | 'size' | 'reuse', d: number) =>
+      field(k[0]!.toUpperCase() + k.slice(1), `Weight of ${k} in the ranking, 0…3`, String(w[k] ?? d), (v) => set({ weights: { ...w, [k]: Math.max(0, Math.min(3, num(v) ?? d)) } }, `Part ranking: ${k} weight`), { type: 'number', min: '0', max: '3', step: '0.5' });
+    autonomyBox.append(
+      h(
+        'details',
+        { class: 'part-limits', ...(limitsOpen ? { open: true } : {}), ontoggle: (e: Event) => (limitsOpen = (e.target as HTMLDetailsElement).open) },
+        h('summary', {}, 'Part limits'),
+        h(
+          'div',
+          { class: 'limit-grid' },
+          field('Boards', 'Boards to build: prices are compared at this quantity', String(l.boards ?? ''), (v) => set({ boards: num(v) ? Math.max(1, Math.round(num(v)!)) : undefined }, 'Part limits: boards'), { type: 'number', min: '1' }),
+          field('Budget per part', 'Unit price the agent may choose on its own, e.g. USD 1.50', l.budgetPerPart ?? '', (v) => set({ budgetPerPart: v || undefined }, 'Part limits: budget per part')),
+          field('Budget per board', 'Parts budget per board, e.g. USD 8', l.budget ?? '', (v) => set({ budget: v || undefined }, 'Part limits: budget per board')),
+          field('Least stock', 'A part the agent chooses must have at least this stock', l.minStock !== undefined ? String(l.minStock) : '', (v) => set({ minStock: num(v) !== undefined ? Math.max(0, Math.round(num(v)!)) : undefined }, 'Part limits: least stock'), { type: 'number', min: '0' }),
+          field('Smallest passive', 'Smallest chip size allowed, e.g. 0402', l.smallestPackage ?? '', (v) => set({ smallestPackage: v || undefined }, 'Part limits: smallest passive')),
+          field('Avoid packages', 'Comma-separated, e.g. BGA, QFN', (l.avoid ?? []).join(', '), (v) => set({ avoid: list(v) }, 'Part limits: avoided packages')),
+          field('Distributors', 'Comma-separated, e.g. Mouser', l.distributors.join(', '), (v) => set({ distributors: list(v) }, 'Part limits: distributors')),
+          field('Prefer manufacturers', 'Comma-separated', (l.preferManufacturers ?? []).join(', '), (v) => set({ preferManufacturers: list(v) }, 'Part limits: preferred manufacturers')),
+        ),
+        h('div', { class: 'dim', style: 'font-size:11px;margin-top:4px' }, 'Ranking weights'),
+        h('div', { class: 'limit-grid' }, weight('price', 1), weight('availability', 1), weight('size', 0.5), weight('reuse', 0.5)),
+      ),
+    );
   };
   /**
    * Agents running on this project, as the server reports them (its mirror of every conversation), so the
@@ -225,7 +274,9 @@ export function mountAgent(app: App, collab: Collab, root: HTMLElement, onShare:
   };
   input.addEventListener('input', autoGrow);
 
-  const persist = () => collab.session && store.save(collab.session.id, { items, chat, tasks, backend });
+  // Distributors' prices and stock on choice cards are not kept in the browser either (Mouser's terms, A4).
+  const keepable = (list: Item[]): Item[] => list.map((x) => (x.kind === 'choice' ? { ...x, data: { ...x.data, candidates: x.data.candidates.map(({ unitPrice: _p, currency: _c, stock: _s, ...rest }) => rest) } } : x));
+  const persist = () => collab.session && store.save(collab.session.id, { items: keepable(items), chat, tasks, backend });
 
   // ---------------------------------------------------------------- questions (ask_user, A14)
   const renderQuestion = (it: Extract<Item, { kind: 'question' }>): HTMLElement => {
@@ -298,6 +349,76 @@ export function mountAgent(app: App, collab: Collab, root: HTMLElement, onShare:
     } else card.append(h('div', { class: 'q-head' }, it.state === 'allowed' ? '✓ Allowed once' : 'Not allowed'));
     if (it.error) card.append(h('div', { class: 'err-text' }, it.error));
     return card;
+  };
+  // ---------------------------------------------------------------- part choices (A6)
+  const renderChoiceCard = (it: Extract<Item, { kind: 'choice' }>): HTMLElement => {
+    const d = it.data;
+    const head = h(
+      'div',
+      { class: 'q-title' },
+      h('span', { class: 'q-chip' }, d.state === 'chosen' ? 'Part chosen' : 'Pick a part'),
+      h('span', {}, `${d.ref} · ${d.block}`),
+    );
+    const card = h('div', { class: 'msg question choice-card' }, head);
+    if (d.state === 'chosen') card.append(h('div', { class: 'q-desc' }, `${d.by === 'agent' ? 'The agent chose' : `${d.by} chose`} ${d.chosen}${d.chosen === d.recommended ? `: ${d.reason}` : ''}`));
+    else card.append(h('div', { class: 'q-desc' }, `Recommended: ${d.recommended} — ${d.reason}${d.breaks?.length ? ` · not chosen automatically: ${d.breaks.join('; ')}` : ''}`));
+    const choose = async (mpn: string) => {
+      if (!collab.session) return;
+      it.busy = true;
+      updateItem(it);
+      const r = await fetch(`/api/agent/${collab.session.id}/parts/choose?token=${encodeURIComponent(collab.session.token)}`, { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ ref: d.ref, mpn, user: { name: collab.user.name } }) });
+      it.busy = false;
+      if (!r.ok) it.error = ((await r.json().catch(() => ({}))) as { error?: string }).error ?? `HTTP ${r.status}`;
+      else {
+        const wasWaiting = d.state === 'proposed';
+        d.state = 'chosen';
+        d.chosen = mpn;
+        d.by = collab.user.name;
+        it.error = undefined;
+        // My own conversation waiting for the pick: tell the agent, so it goes on.
+        if (wasWaiting && it.own && !viewing) void send(`I chose ${mpn} for ${d.ref}.`);
+      }
+      updateItem(it);
+      persist();
+    };
+    const table = h('div', { class: 'choice-list' });
+    for (const c of d.candidates) {
+      const picked = d.state === 'chosen' && d.chosen === c.mpn;
+      const tags = [c.mpn === d.recommended ? h('span', { class: 'badge read' }, 'recommended') : null, picked ? h('span', { class: 'badge ok' }, 'chosen') : null];
+      const money = c.unitPrice !== undefined ? `${c.unitPrice} ${c.currency ?? ''}/pc at ${d.quantity}` : '';
+      const facts = [c.package, money, c.stock !== undefined ? `stock ${c.stock}` : '', c.lifecycle].filter(Boolean).join(' · ');
+      const links = [
+        c.datasheet ? h('a', { href: c.datasheet, target: '_blank', rel: 'noopener noreferrer' }, `datasheet${c.datasheetTrust ? ` (${c.datasheetTrust})` : ''}`) : null,
+        c.productUrl ? h('a', { href: c.productUrl, target: '_blank', rel: 'noopener noreferrer' }, c.distributor ?? 'product page') : null,
+      ].filter(Boolean) as HTMLElement[];
+      const btn = canEdit && !picked ? h('button', { class: `btn small${c.mpn === d.recommended && d.state === 'proposed' ? ' primary' : ''}`, ...(it.busy ? { disabled: true } : {}), onclick: () => void choose(c.mpn) }, d.state === 'chosen' ? 'Choose instead' : 'Choose') : null;
+      table.append(
+        h(
+          'div',
+          { class: `choice-row${picked ? ' picked' : ''}` },
+          h('div', { class: 'choice-head' }, h('strong', {}, c.mpn), h('span', { class: 'dim' }, c.manufacturer), ...tags.filter(Boolean), btn),
+          c.values && Object.keys(c.values).length ? h('div', { class: 'choice-values' }, Object.entries(c.values).map(([k, v]) => `${k} ${v}`).join(' · ')) : null,
+          facts ? h('div', { class: 'dim' }, facts) : null,
+          links.length ? h('div', { class: 'choice-links' }, ...links.flatMap((l, i) => (i ? [' · ', l] : [l]))) : null,
+          c.unchecked?.length ? h('div', { class: 'err-text' }, `Not checked yet: ${c.unchecked.join('; ')}`) : null,
+          c.notTaken && !picked ? h('div', { class: 'dim choice-why' }, `Not taken: ${c.notTaken}`) : null,
+        ),
+      );
+    }
+    card.append(table);
+    if (d.candidates.some((c) => c.unitPrice !== undefined || c.stock !== undefined)) card.append(h('div', { class: 'dim', style: 'font-size:11px' }, 'Prices and stock as the distributor gave them when proposed; not saved in the project.'));
+    if (it.error) card.append(h('div', { class: 'err-text' }, it.error));
+    return card;
+  };
+  /** A propose_parts result (own reply or a watched one) becomes a choice card. */
+  const choiceEvent = (e: Record<string, unknown>, push: (it: Item) => void, own: boolean) => {
+    if (!e.ok || String(e.name) !== 'propose_parts' || typeof e.detail !== 'string') return;
+    try {
+      const data = JSON.parse(e.detail) as ChoiceData;
+      if (data && Array.isArray(data.candidates) && data.ref) push({ kind: 'choice', id: String(e.id), data, own });
+    } catch {
+      /* clipped: the choice is still in the project (Parts panel) */
+    }
   };
   const DECISION_LABEL: Record<string, string> = { plugin: 'Plugin', part: 'Part', source: 'Source' };
   const renderDecisions = (it: Extract<Item, { kind: 'decisions' }>): HTMLElement =>
@@ -407,6 +528,7 @@ export function mountAgent(app: App, collab: Collab, root: HTMLElement, onShare:
     if (it.kind === 'question') return renderQuestion(it);
     if (it.kind === 'plugin') return renderPluginCard(it);
     if (it.kind === 'gate') return renderGateCard(it);
+    if (it.kind === 'choice') return renderChoiceCard(it);
     if (it.kind === 'decisions') return renderDecisions(it);
     if (it.kind === 'note') {
       const d = h('details', { class: 'msg note' }, h('summary', {}, 'Thinking'), h('div', { class: 'note-body' }, it.text));
@@ -980,6 +1102,11 @@ export function mountAgent(app: App, collab: Collab, root: HTMLElement, onShare:
               if (e.detail !== undefined) s.detail = e.detail;
               updateItem(owner);
             }
+            if (e.name === 'propose_parts') {
+              agentItem = null;
+              stepsItem = null;
+              choiceEvent(e, push, true);
+            }
           } else if (e.type === 'tasks') {
             tasks = e.tasks;
             drawTasks();
@@ -1047,6 +1174,11 @@ export function mountAgent(app: App, collab: Collab, root: HTMLElement, onShare:
         st.summary = String(e.summary ?? '');
         if (e.detail !== undefined) st.detail = String(e.detail);
         if (show) updateItem(owner);
+      }
+      if (e.name === 'propose_parts') {
+        w.agentItem = null;
+        w.stepsItem = null;
+        choiceEvent(e, push, w.chat === chat);
       }
     } else if (t === 'tasks') {
       w.tasks = (e.tasks as Task[]) ?? [];

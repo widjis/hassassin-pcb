@@ -37,7 +37,7 @@ import { CLI_LABEL, CliAgentSession, cliStatus, LoginJob, type CliId } from './c
 import { fileURLToPath } from 'node:url';
 import { McpClient, PluginHost, pluginNote, pluginToolName, type ActivePlugin } from './plugins.ts';
 import { Catalog } from './catalog.ts';
-import { autonomyNote, GateError, limitsOf, type GateInfo } from '@hassassin/tools';
+import { autonomyNote, choiceOf, chooseOps, GateError, limitsOf, type GateInfo } from '@hassassin/tools';
 import type { Op } from '@hassassin/core';
 import { aiFlowNote, type ExternalTool } from '@hassassin/tools';
 
@@ -408,6 +408,21 @@ export async function startServer(opts: ServerOptions) {
         return json(res, 400, { error: (e as Error).message });
       }
     }
+    if (parts[3] === 'parts' && parts[4] === 'choose') {
+      // The user picks one of the candidates the agent proposed for a part (A6): the part's properties and
+      // the record of the choice, one undo step.
+      if (role !== 'edit') return json(res, 403, { error: 'Only editors can choose parts.' });
+      const ref = String(b.ref ?? '');
+      const rec = choiceOf(lp.doc, ref);
+      if (!rec) return json(res, 404, { error: `No candidates are proposed for ${ref}.` });
+      const who = String((b.user as { name?: string } | undefined)?.name ?? 'Someone').slice(0, 40);
+      try {
+        await commitFor(lp, who, `Part ${ref}: ${String(b.mpn ?? '')} (chosen by ${who})`, chooseOps(lp.doc, rec, String(b.mpn ?? ''), who));
+        return json(res, 200, { ok: true });
+      } catch (e) {
+        return json(res, 400, { error: (e as Error).message });
+      }
+    }
     if (parts[3] === 'plugins' && parts[4] === 'settings') {
       // Filling in a plugin's settings (an API key): the server's owner, on this machine. Secrets are kept in
       // plugin-settings.json on the server and never sent back.
@@ -549,6 +564,15 @@ export async function startServer(opts: ServerOptions) {
         const i = (e.input ?? {}) as Record<string, unknown>;
         if (e.name === 'set_part_info' && typeof i.mpn === 'string' && i.mpn) c0.decisions?.push({ kind: 'part', what: `${String(i.ref ?? '')}: ${i.mpn}${typeof i.manufacturer === 'string' && i.manufacturer ? ` (${i.manufacturer})` : ''}` });
         if (e.name === 'place_part' && typeof i.id === 'string') c0.decisions?.push({ kind: 'part', what: `placed ${i.id}${typeof i.ref === 'string' ? ` as ${i.ref}` : ''}` });
+      }
+      if (e.type === 'tool_result' && e.ok && e.name === 'propose_parts') {
+        try {
+          const r = JSON.parse(e.detail ?? '') as { state?: string; ref?: string; chosen?: string; reason?: string; candidates?: { mpn: string; manufacturer?: string; notTaken?: string }[] };
+          const c = r.candidates?.find((x) => x.mpn === r.chosen);
+          if (r.state === 'chosen' && c) c0.decisions?.push({ kind: 'part', what: `${r.ref}: ${c.mpn}${c.manufacturer ? ` (${c.manufacturer})` : ''}, from ${r.candidates!.length} candidate(s)`, ...(r.reason ? { reason: r.reason } : {}) });
+        } catch {
+          /* a clipped result: the choice is still in the project */
+        }
       }
       if (e.type === 'tool_result' && e.ok && (e.name === 'web.fetch_document' || e.name === 'datasheets.get_datasheet')) {
         const d = e.detail ?? '';
