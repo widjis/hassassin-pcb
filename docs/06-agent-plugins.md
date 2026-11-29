@@ -4,7 +4,7 @@
 |---|---|
 | Document | `docs/06-agent-plugins.md` |
 | Version | 0.6 |
-| Status | **Approved on 2026-11-25 (0.6); AM1 done (A1, A2, A14, A3, A12, A13); AM2: A4–A6 built, their live check deferred (no Mouser key); A7 done; AM3: A8 built (tick with A11), A9 next** |
+| Status | **Approved on 2026-11-25 (0.6); AM1 done (A1, A2, A14, A3, A12, A13); AM2: A4–A6 built, their live check deferred (no Mouser key); A7 done; AM3: A8 built (tick with A11), A9 done, A10 next** |
 | Owner | Repository owner (widjis) |
 | Implementer | AI coding agent working in this repository |
 | Based on | Hassassin PCB 0.4.0 (tag `v0.4.0`) |
@@ -675,7 +675,7 @@ can be checked; an item is done only when all of them pass.
     - Tests: `apps/server/test/partData.test.ts` (a correct form with every value on its page; wrong name,
       wrong pad width and wrong page listed; refusals; on the server, the agent's form checked against the
       datasheet text the project keeps).
-- [ ] **A9. Deterministic checks.**
+- [x] **A9. Deterministic checks.**
   - Pins: count matches the package name and drawing (for example QFN-32 = 32 + exposed pad), numbers
     unique and complete, names the same in every table of the datasheet that lists them, supply and
     ground pins present, types consistent with names.
@@ -687,6 +687,30 @@ can be checked; an item is done only when all of them pass.
   - The existing pin ↔ pad check, courtyard and footprint DRC run on the result.
   - Acceptance: each check has a test that fails it (a wrong pin count, a duplicated number, a land
     pattern 0.2 mm off, a pin type at odds with its name).
+  - *Done (2026-11-29).* `packages/tools/src/partChecks.ts`; the checks run whenever a form is proposed
+    (A8) and again with `check_part_data` (tolerance, or a footprint the agent made), and their results
+    are kept with the form.
+    - **Pins:** count against the package name (SOT-23-5 → 5, QFN-32-1EP → 32 + pad, SOT-23 → 3 …) and the
+      drawing's lead count; numbers unique within a table and complete (1…N); a pin listed in several
+      tables (the A8 form now allows the same pin on different pages) has the same name everywhere;
+      supply and ground pins present (parts with more than two pins); types agreeing with names (GND →
+      power_in / passive, VCC / VIN → power_in, OUT → power_out / output, NC → no_connect, EN / SCL →
+      input …).
+    - **Footprint by two paths:** pads from the lead dimensions with `create_footprint`'s margins (gull-
+      wing, no-lead or J-lead from the package name) against the datasheet's land pattern: pad length,
+      pad width, row spacing and pitch within 0.05 mm (tunable), else each difference in mm. Without a
+      land pattern the check says there is only one path.
+    - **Second sources:** a library footprint of the same package (numbered pads and pitch), the
+      distributor's package and pin count from the part choice (A6).
+    - **The footprint built from the form** (or one the agent made): every pin has a pad and every pad a
+      pin, pads at least 0.1 mm apart, the courtyard around every pad. Packages the generator cannot build
+      (odd pin counts on two rows, such as SOT-23-5) say so and are checked on the footprint the agent
+      makes with `create_footprint`.
+    - Tests: `apps/server/test/partChecks.test.ts`: a correct SOIC-8 form passes; failing cases for a
+      wrong pin count, an exposed pad without a pin, a duplicated and a missing number, names that differ
+      between tables, a missing supply, a pin type at odds with its name, a land pattern 0.2 mm off (and
+      0.04 mm passing), a library footprint and a distributor package that disagree, a pin without a pad,
+      pads too close and a courtyard missing a pad; on the tools, checks on proposing and again.
 - [ ] **A10. Review and the verified status.**
   - A review view per proposed part: the symbol and the footprint next to the datasheet page they come
     from, each value clickable to its page, checks with their results; the user approves, edits or rejects.

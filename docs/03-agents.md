@@ -301,6 +301,10 @@ When no library symbol agrees with the datasheet, the agent reads the datasheet 
 with `propose_part_data`: pins, package dimensions, the recommended land pattern and the ratings the design
 uses, each value with its page. The values are checked against the stored datasheet's text (those not on
 their page are listed) and the form is kept with the part as a proposal until you approve it.
+Deterministic checks run on every form (and again with `check_part_data`): the pin count against the
+package, pin numbers, names agreeing between tables, supply and ground, pin types against names, the footprint
+from the leads against the datasheet's land pattern (within 0.05 mm), a library footprint and the distributor's
+package as second sources, and pins ↔ pads, pad gaps and courtyard.
 
 ### Autonomy and gates
 

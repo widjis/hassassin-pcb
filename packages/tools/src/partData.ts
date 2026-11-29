@@ -63,6 +63,8 @@ export interface PartData {
   at: string;
   /** Against the datasheet's text: whether it could be checked, and the values not found on their page. */
   check: { against: 'datasheet text' | 'not available'; values: number; notOnPage: { field: string; value: string; page: number }[] };
+  /** The deterministic checks (A9), when run. */
+  checks?: { id: string; label: string; result: 'pass' | 'fail' | 'skipped'; details: string[] }[];
 }
 
 export const partDataKey = (mpn: string) => `partData:${mpn.trim().toUpperCase()}`;

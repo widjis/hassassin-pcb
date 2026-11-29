@@ -193,6 +193,8 @@ import { buildFab, fabZip, zip } from '@hassassin/fab';
 import { computeGates, SPEC_FIELDS, type Spec } from './gates.ts';
 import { aiFlowOf, limitsOf, nextStage, STAGE_TITLES, type AiFlow } from './aiFlow.ts';
 import { choiceKey, chooseOps, limitBreaks, type ChoiceCandidate, type ChoiceOffer, type PartChoice } from './partChoice.ts';
+import { checkPartData } from './partChecks.ts';
+import { choicesOf } from './partChoice.ts';
 import { checkAgainstText, partDataKey, PartDataError, readPartData, type PartData } from './partData.ts';
 import { comparePins, familyQueries, isPowerNet, mpnMatch, packageFits, pinKey, recommendedKey, type Recommended, type RecommendedPart } from './partPlacement.ts';
 import { checkGate, GateError } from './agentGate.ts';
@@ -634,6 +636,30 @@ function symbolCenter(p: Project, ref: string): Vec2 {
     .filter((v): v is Vec2 => !!v);
   if (!pts.length) throw new ToolError(`No part ${ref}`);
   return { x: pts.reduce((s, v) => s + v.x, 0) / pts.length, y: pts.reduce((s, v) => s + v.y, 0) / pts.length };
+}
+
+/** A9 checks for a form, with a library footprint of its package and the distributor's package when known. */
+async function runPartChecks(p: Project, rec: PartData, ctx: ToolContext, tolerance?: number, footprint?: FootprintSpec | null) {
+  const pkg = rec.package?.name?.value ?? '';
+  let libraryFootprint: FootprintSpec | null = null;
+  if (pkg) {
+    const lib = libOf(ctx);
+    for (const f of await lib.searchFootprints(p.doc, pkg.replace(/-/g, ' '), 40).catch(() => [])) {
+      if (f.source === 'project' || !packageFits(f.name, pkg)) continue;
+      libraryFootprint = await lib.getFootprint(p.doc, f.name).catch(() => null);
+      if (libraryFootprint) break;
+    }
+  }
+  const distributorPackage = choicesOf(p.doc).flatMap((c) => c.candidates).find((c) => c.mpn.toUpperCase() === rec.mpn.toUpperCase() && c.package)?.package ?? null;
+  return checkPartData(rec, { libraryFootprint, distributorPackage, ...(tolerance !== undefined ? { tolerance } : {}), ...(footprint ? { footprint } : {}) });
+}
+
+function summarizeChecks(checks: NonNullable<PartData['checks']>) {
+  return {
+    passed: checks.filter((c) => c.result === 'pass').length,
+    failed: checks.filter((c) => c.result === 'fail').map((c) => ({ check: c.label, details: c.details })),
+    skipped: checks.filter((c) => c.result === 'skipped').map((c) => `${c.label}: ${c.details[0]}`),
+  };
 }
 
 /** "B" / "b" / "2" → 2, checked against the number of units. */
@@ -3329,13 +3355,16 @@ export const TOOLS: ToolDef[] = [
         throw e;
       }
       if (!form.pins.length && !form.package) throw new ToolError('The form is empty: give at least the pins or the package.');
+      // A pin may be listed in several tables (pages); twice in one table is a mistake.
       const nums = new Set<string>();
       for (const pin of form.pins) {
-        if (nums.has(pin.number)) throw new ToolError(`Pin ${pin.number} is listed twice.`);
-        nums.add(pin.number);
+        const k = `${pin.page}|${pin.number.toUpperCase()}`;
+        if (nums.has(k)) throw new ToolError(`Pin ${pin.number} is listed twice on page ${pin.page}.`);
+        nums.add(k);
       }
       const check: PartData['check'] = pages ? { against: 'datasheet text', ...checkAgainstText(form, pages) } : { against: 'not available', values: 0, notOnPage: [] };
       const rec: PartData = { ...form, state: 'proposed', by: 'agent', at: new Date().toISOString(), check };
+      rec.checks = await runPartChecks(p, rec, ctx);
       apply(p, `Datasheet data of ${form.mpn} (proposed)`, [{ op: 'setMeta', key: partDataKey(form.mpn), value: rec }]);
       return {
         mpn: form.mpn,
@@ -3344,6 +3373,7 @@ export const TOOLS: ToolDef[] = [
         package: form.package?.name?.value ?? null,
         ratings: form.absMax.length + form.recommended.length,
         check,
+        checks: summarizeChecks(rec.checks),
         note:
           check.against === 'not available'
             ? 'Kept as a proposal, but not checked against the datasheet text (no stored copy): store it with get_datasheet and propose again.'
@@ -3351,6 +3381,22 @@ export const TOOLS: ToolDef[] = [
               ? `Kept as a proposal; ${check.notOnPage.length} value(s) are not on the page they cite: fix them or leave them out, and propose again.`
               : `Kept as a proposal; all ${check.values} values are on the pages they cite. The user approves it in the review.`,
       };
+    },
+  },
+  {
+    name: 'check_part_data',
+    description: 'Run the deterministic checks on a part\'s datasheet form again (they also run when it is proposed): pin count against the package name and lead count, pin numbers unique and complete, names agreeing between tables, supply and ground present, pin types agreeing with names, the footprint from the leads against the datasheet\'s land pattern (within tolerance, default 0.05 mm), a library footprint of the same package and the distributor\'s package as second sources, and pins ↔ pads, pad gaps and courtyard of the footprint built from the form. Failed checks are reported with the difference; fix the form (propose_part_data) or tell the user.',
+    mutates: true,
+    input: { type: 'object', properties: { mpn: { type: 'string' }, tolerance: { type: 'number', description: 'mm (default 0.05)' }, footprint: { type: 'string', description: 'Check this footprint (e.g. one made with create_footprint) for pins ↔ pads, pad gaps and courtyard, instead of the one built from the form' } }, required: ['mpn'] },
+    run: async (p, a, ctx) => {
+      const rec = p.doc.meta[partDataKey(str(a.mpn, 'mpn'))] as PartData | undefined;
+      if (!rec) throw new ToolError(`No datasheet form is kept for ${a.mpn} (propose_part_data first).`);
+      const fpName = typeof a.footprint === 'string' && a.footprint.trim() ? a.footprint.trim() : null;
+      const footprint = fpName ? await libOf(ctx).getFootprint(p.doc, fpName) : null;
+      if (fpName && !footprint) throw new ToolError(`No footprint "${fpName}".`);
+      const checks = await runPartChecks(p, rec, ctx, optNum(a.tolerance, 'tolerance'), footprint);
+      apply(p, `Checks of ${rec.mpn}`, [{ op: 'setMeta', key: partDataKey(rec.mpn), value: { ...rec, checks } }]);
+      return { mpn: rec.mpn, ...summarizeChecks(checks) };
     },
   },
   {
