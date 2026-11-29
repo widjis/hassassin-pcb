@@ -4,7 +4,7 @@
 |---|---|
 | Document | `docs/06-agent-plugins.md` |
 | Version | 0.6 |
-| Status | **Approved on 2026-11-25 (0.6); AM1 done (A1, A2, A14, A3, A12, A13); AM2 in progress (A4)** |
+| Status | **Approved on 2026-11-25 (0.6); AM1 done (A1, A2, A14, A3, A12, A13); AM2: A4–A6 built, their live check deferred (no Mouser key); A7 next** |
 | Owner | Repository owner (widjis) |
 | Implementer | AI coding agent working in this repository |
 | Based on | Hassassin PCB 0.4.0 (tag `v0.4.0`) |
@@ -522,6 +522,10 @@ can be checked; an item is done only when all of them pass.
       refused, the settings file private, live BOM prices returned and the project file unchanged).
     - Still to do for the tick: the owner applies for a Mouser Search API key, fills it in, and the live
       search for "LDO 3.3 V 500 mA SOT-23-5" is checked.
+    - *Deferred (2026-11-29):* the owner put the Mouser key aside for now ("agak ribet bikin api key di
+      mouser, bisa kita skip?"). A4, A5 and A6 stay built and tested but unticked until a key is filled in;
+      meanwhile the agent finds parts with web research (A2) and datasheets (A3) and proposes them with
+      `propose_parts` (A6), without live prices or stock. The work goes on with A7.
 - [ ] **A5. Candidates from the requirements.**
   - A `find_candidates` tool: for one block or function (regulator, MCU, sensor, connector, protection …)
     it turns the project's spec and the block's needs into parameter filters, searches the configured
