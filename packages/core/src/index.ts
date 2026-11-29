@@ -63,3 +63,4 @@ export * from './teardrops.ts';
 export * from './stitch.ts';
 export * from './sourceTrust.ts';
 export * from './candidates.ts';
+export * from './partStatus.ts';

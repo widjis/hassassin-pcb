@@ -28,6 +28,7 @@ import type { App } from '../app.ts';
 import { library, serverLibrary } from '../library.ts';
 import { clear, h } from './dom.ts';
 import { openSymbolEditor } from './symbolEditor.ts';
+import { openPartReview } from './partReview.ts';
 import { openFootprintGenerator } from './footprintGen.ts';
 
 const SRC_LABEL: Record<string, string> = { generic: 'generic', project: 'project', kicad: 'KiCad', team: 'team' };
@@ -397,6 +398,10 @@ export function mountParts(app: App, root: HTMLElement, hooks: PartsHooks): void
     );
   }
 
+  const reviewSession = () => {
+    const s = hooks.session?.();
+    return s ? { project: s.project, token: s.token, user: s.user } : null;
+  };
   function renderBom() {
     clear(bomEl);
     const doc = app.doc;
@@ -444,7 +449,7 @@ export function mountParts(app: App, root: HTMLElement, hooks: PartsHooks): void
         h(
           'div',
           { class: `bom-line${line.issues.length ? ' issue' : ''}` },
-          h('div', { class: 'bom-head' }, h('strong', { title: line.refs.join(', ') }, line.refs.length > 3 ? `${line.refs.slice(0, 3).join(', ')} +${line.refs.length - 3}` : line.refs.join(', ')), h('span', {}, line.value), h('span', { class: 'dim' }, `×${line.qty}`)),
+          h('div', { class: 'bom-head' }, h('strong', { title: line.refs.join(', ') }, line.refs.length > 3 ? `${line.refs.slice(0, 3).join(', ')} +${line.refs.length - 3}` : line.refs.join(', ')), h('span', {}, line.value), h('span', { class: 'dim' }, `×${line.qty}`), line.mpn ? h('span', { class: `badge ${line.status === 'verified' ? 'ok' : line.status === 'proposed' ? 'read' : 'warn'}`, title: 'Verification of the part against its datasheet (A10)' }, line.status ?? 'unverified') : null, line.mpn ? h('button', { class: 'link', title: 'Review the symbol and footprint against the datasheet', onclick: () => openPartReview(app, line.mpn, reviewSession()) }, 'Review') : null),
           h('div', { class: 'bom-fields' }, fpIn, mpnIn),
           best
             ? h(

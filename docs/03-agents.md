@@ -306,6 +306,11 @@ package, pin numbers, names agreeing between tables, supply and ground, pin type
 from the leads against the datasheet's land pattern (within 0.05 mm), a library footprint and the distributor's
 package as second sources, and pins ↔ pads, pad gaps and courtyard.
 
+Parts with an MPN are *unverified* until a person reviews them (Parts panel → BOM → *Review*: the symbol and
+footprint next to the datasheet page of every value, the checks, Approve / Reject / Save edits); *proposed*
+while a datasheet form waits. ERC, DRC, the BOM and the fabrication export list the parts that are not
+verified. The agent cannot approve a part.
+
 ### Autonomy and gates
 
 The Agent tab sets the project's autonomy (*Ask every time*, *Automatic within limits*, *Full*) and how many

@@ -2,6 +2,7 @@
  * Design rule check. Reads only computed rule values, so every limit comes from the
  * same rules the user edits (keepOut, traceWidthMin, holeSizeMin, boardEdgeClearance).
  */
+import { unverifiedParts } from './partStatus.ts';
 import type { Doc, Vec2 } from './model.ts';
 import type { StyleEngine } from './style.ts';
 import { boxValid, dist, pointInPolygon, segSegDist, segSegMid, type BBox } from './geom.ts';
@@ -32,7 +33,8 @@ export type ViolationKind =
   | 'annularRing'
   | 'holeToHole'
   | 'danglingTrace'
-  | 'unusedVia';
+  | 'unusedVia'
+  | 'partNotVerified';
 
 export const VIOLATION_LABEL: Record<ViolationKind, string> = {
   short: 'Short circuit',
@@ -51,6 +53,7 @@ export const VIOLATION_LABEL: Record<ViolationKind, string> = {
   holeToHole: 'Holes too close',
   danglingTrace: 'Trace with an unconnected end',
   unusedVia: 'Via not connected on two layers',
+  partNotVerified: 'Part not verified',
 };
 
 export interface Violation {
@@ -306,6 +309,15 @@ export function runDrc(doc: Doc, engine: StyleEngine, copper: string[], opts: Dr
 
   // ---- courtyards, silkscreen, annular ring, holes, dangling copper (P12) ----
   if (!opts.skipFills) for (const { id, ...x } of moreDrcChecks(doc, engine, copper, all)) push(x, id);
+
+  // ---- parts not verified (A10) ----
+  for (const u of unverifiedParts(doc)) {
+    const el = [...doc.nodes.values()].find((n) => n.type === 'element' && n.name === u.ref);
+    if (!el) continue;
+    const pv = engine.get(el.uid, 'position')?.value as { x?: number; y?: number } | undefined;
+    const at = typeof pv?.x === 'number' && typeof pv.y === 'number' ? { x: pv.x, y: pv.y } : { x: 0, y: 0 };
+    push({ kind: 'partNotVerified', severity: 'warning', at, uids: [el.uid], message: `${u.ref} (${u.mpn}) is not verified (${u.text}): review its footprint against the datasheet` }, `verify:${u.ref}`);
+  }
 
   // ---- waivers ----
   const waivers = drcWaivers(doc);

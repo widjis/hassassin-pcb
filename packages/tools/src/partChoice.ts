@@ -10,6 +10,7 @@
  */
 import { setPartPropsOps, type Doc, type Op } from '@hassassin/core';
 import type { AgentLimits } from './aiFlow.ts';
+import { verificationFor } from './partData.ts';
 
 export interface ChoiceCandidate {
   mpn: string;
@@ -102,7 +103,7 @@ export function limitBreaks(c: ChoiceCandidate & ChoiceOffer, l: AgentLimits, qu
 export function chooseOps(doc: Doc, rec: PartChoice, mpn: string, by: string, at = new Date().toISOString()): Op[] {
   const c = rec.candidates.find((x) => x.mpn === mpn);
   if (!c) throw new Error(`${mpn} is not one of the candidates for ${rec.ref}.`);
-  const props: Record<string, string | null> = { MPN: c.mpn, Manufacturer: c.manufacturer || null };
+  const props: Record<string, string | null> = { MPN: c.mpn, Manufacturer: c.manufacturer || null, Verification: verificationFor(doc, c.mpn) };
   if (c.datasheet) props.Datasheet = c.datasheet;
   if (c.distributor && /mouser/i.test(c.distributor)) props.Mouser = c.distributorPn ?? null;
   if (c.distributor && /lcsc/i.test(c.distributor)) props.LCSC = c.distributorPn ?? null;

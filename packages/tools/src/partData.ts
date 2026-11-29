@@ -9,6 +9,8 @@
  * proposal (`partData:<MPN>`) until the user approves it (A10).
  */
 
+import { rejectedText, verificationOps, verifiedText, type Doc, type Op } from '@hassassin/core';
+
 /** A dimension in mm as the datasheet gives it: any of min / nom / max. */
 export interface Dim {
   min?: number;
@@ -196,4 +198,28 @@ export function checkAgainstText(f: Omit<PartData, 'state' | 'by' | 'at' | 'chec
   for (const [list, name] of [[f.absMax, 'absMax'], [f.recommended, 'recommended']] as const)
     for (const r of list) for (const m of ['min', 'typ', 'max'] as const) if (r[m] !== undefined) num(`${name} ${r.param}.${m}`, r[m]!, r.page);
   return { values, notOnPage };
+}
+
+// ------------------------------------------------------------------ review (A10)
+
+/** The part's status text from its form, for a part that gets this MPN (null: not reviewed). */
+export function verificationFor(doc: Doc, mpn: string): string | null {
+  const rec = doc.meta[partDataKey(mpn)] as PartData | undefined;
+  if (!rec) return null;
+  if (rec.state === 'verified') return verifiedText(rec.by, new Date(rec.at));
+  if (rec.state === 'rejected') return rejectedText(rec.by, new Date(rec.at));
+  return 'proposed';
+}
+
+/**
+ * The user's review of a part (one undo step): approve or reject its datasheet form (with the user's edits,
+ * if any), or approve a library part as it is when there is no form. Every symbol and board component with
+ * the MPN gets the status.
+ */
+export function reviewOps(doc: Doc, mpn: string, decision: 'approve' | 'reject', by: string, edited?: PartData, now = new Date()): Op[] {
+  const rec = (edited ?? doc.meta[partDataKey(mpn)]) as PartData | undefined;
+  const text = decision === 'approve' ? verifiedText(by, now) : rejectedText(by, now);
+  const ops: Op[] = verificationOps(doc, mpn, text);
+  if (rec) ops.push({ op: 'setMeta', key: partDataKey(mpn), value: { ...rec, state: decision === 'approve' ? 'verified' : 'rejected', by, at: now.toISOString() } satisfies PartData });
+  return ops;
 }

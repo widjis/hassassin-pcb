@@ -3,6 +3,7 @@
  * Every write goes through the project's History (so it is undoable and, when the
  * project is live, shared with collaborators).
  */
+import { unverifiedParts, verificationOps } from '@hassassin/core';
 import {
   unrouteOps,
   type UnrouteScope,
@@ -195,7 +196,7 @@ import { aiFlowOf, limitsOf, nextStage, STAGE_TITLES, type AiFlow } from './aiFl
 import { choiceKey, chooseOps, limitBreaks, type ChoiceCandidate, type ChoiceOffer, type PartChoice } from './partChoice.ts';
 import { checkPartData } from './partChecks.ts';
 import { choicesOf } from './partChoice.ts';
-import { checkAgainstText, partDataKey, PartDataError, readPartData, type PartData } from './partData.ts';
+import { checkAgainstText, partDataKey, PartDataError, readPartData, verificationFor, type PartData } from './partData.ts';
 import { comparePins, familyQueries, isPowerNet, mpnMatch, packageFits, pinKey, recommendedKey, type Recommended, type RecommendedPart } from './partPlacement.ts';
 import { checkGate, GateError } from './agentGate.ts';
 import type { Project } from './project.ts';
@@ -2559,7 +2560,8 @@ export const TOOLS: ToolDef[] = [
       if (!ctx.writeFile) throw new ToolError('This host cannot write files.');
       const zip = fabZip(r);
       await ctx.writeFile(str(a.out, 'out'), zip);
-      return { written: a.out, bytes: zip.length, files: r.files.map((f) => ({ name: f.name, bytes: f.data.length })), notes: r.notes };
+      const unverified = unverifiedParts(p.doc);
+      return { written: a.out, bytes: zip.length, files: r.files.map((f) => ({ name: f.name, bytes: f.data.length })), notes: r.notes, ...(unverified.length ? { unverified: unverified.map((u) => ({ ref: u.ref, mpn: u.mpn, status: u.status })) } : {}) };
     },
   },
   {
@@ -3030,6 +3032,8 @@ export const TOOLS: ToolDef[] = [
       const map: Record<string, string> = { mpn: 'MPN', manufacturer: 'Manufacturer', datasheet: 'Datasheet', datasheet_sha256: 'DatasheetSha256', lcsc: 'LCSC', mouser: 'Mouser', value: 'Value', mechanical_pads: 'MechanicalPads' };
       const props: Record<string, string | null> = {};
       for (const [k, key] of Object.entries(map)) if (typeof a[k] === 'string') props[key] = (a[k] as string).trim() || null;
+      // A new MPN brings its own review status (A10), or none.
+      if (typeof a.mpn === 'string') props.Verification = a.mpn.trim() ? verificationFor(p.doc, a.mpn.trim()) : null;
       const ops = setPartPropsOps(p.doc, ref, props);
       if (typeof a.dnp === 'boolean') for (const n of p.doc.nodes.values()) if ((n.type === 'symbol' && String(n.props.ref ?? n.name) === ref) || (n.type === 'element' && n.name === ref)) ops.push({ op: 'setProp', uid: n.uid, key: 'dnp', value: a.dnp || null });
       if (!resolveTargets(p, ref).length) throw new ToolError(`No part ${ref}`);
@@ -3365,7 +3369,8 @@ export const TOOLS: ToolDef[] = [
       const check: PartData['check'] = pages ? { against: 'datasheet text', ...checkAgainstText(form, pages) } : { against: 'not available', values: 0, notOnPage: [] };
       const rec: PartData = { ...form, state: 'proposed', by: 'agent', at: new Date().toISOString(), check };
       rec.checks = await runPartChecks(p, rec, ctx);
-      apply(p, `Datasheet data of ${form.mpn} (proposed)`, [{ op: 'setMeta', key: partDataKey(form.mpn), value: rec }]);
+      // The parts with this MPN wait for review (A10).
+      apply(p, `Datasheet data of ${form.mpn} (proposed)`, [{ op: 'setMeta', key: partDataKey(form.mpn), value: rec }, ...verificationOps(p.doc, form.mpn, 'proposed')]);
       return {
         mpn: form.mpn,
         state: 'proposed',

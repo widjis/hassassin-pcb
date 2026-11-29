@@ -6,6 +6,7 @@
  * "part:<id>" and "fp:<name>"), so a project file is self-contained and two people
  * adding different parts at once never overwrite each other.
  */
+import { partStatusOf, type PartStatus } from './partStatus.ts';
 import type { Op } from './commands.ts';
 import type { Doc, DocNode, Vec2 } from './model.ts';
 import { newUid } from './model.ts';
@@ -315,6 +316,8 @@ export interface BomLine {
   partId: string;
   qty: number;
   placeholder: boolean;
+  /** Verification of the line's parts (A10). */
+  status?: PartStatus;
   /** Cheapest offer that has enough stock for the build, if any. */
   best?: { supplier: string; sku?: string; unit: number; total: number; currency: string; stock?: number; updatedAt?: string; url?: string; live?: boolean };
   issues: string[];
@@ -367,6 +370,9 @@ export function buildBom(doc: Doc, boards = 1, live?: Map<string, Offer[]>): Bom
     line.refs.push(ref);
     line.qty++;
     line.placeholder ||= !!p.placeholder;
+    // The weakest verification status of the line's parts (A10).
+    const st = partStatusOf(p).status;
+    if (!line.status || st === 'unverified' || (st === 'proposed' && line.status === 'verified')) line.status = st;
     groups.set(key, line);
   }
   const res: BomResult = { lines: [], boards, total: {}, missingMpn: 0, noOffer: 0, shortStock: 0 };
@@ -383,6 +389,7 @@ export function buildBom(doc: Doc, boards = 1, live?: Map<string, Offer[]>): Bom
       res.missingMpn++;
     }
     if (line.placeholder) line.issues.push('placeholder footprint');
+    if (line.mpn && line.status && line.status !== 'verified') line.issues.push(`not verified (${line.status})`);
     let best: BomLine['best'];
     for (const o of offers) {
       const buy = Math.max(need, o.moq ?? 0);

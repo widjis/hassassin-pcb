@@ -1,6 +1,7 @@
 /**
  * Fabrication package: Gerbers, drill files, BOM and pick-and-place, bundled as a ZIP.
  */
+import { unverifiedParts } from '@hassassin/core';
 import { collectCopper, type Doc, type StyleEngine, type Vec2 } from '@hassassin/core';
 import { collectHoles, excellon } from './excellon.ts';
 import { copperGerber, graphicsGerber, padLayerGerber, type GerberLayerSpec } from './gerber.ts';
@@ -66,6 +67,9 @@ export function buildFab(doc: Doc, engine: StyleEngine, layerNames: string[], ti
   const files: FabFile[] = [];
   const notes: string[] = [];
   const has = (l: string) => layerNames.includes(l);
+  // Parts whose symbol and footprint nobody verified against the datasheet (A10) are listed first.
+  const unverified = unverifiedParts(doc);
+  if (unverified.length) notes.push(`${unverified.length} part(s) not verified: ${unverified.map((u) => `${u.ref} (${u.mpn}, ${u.status})`).join(', ')}`);
 
   copper.forEach((l, i) => {
     const pos = i === 0 ? 'Top' : i === copper.length - 1 ? 'Bot' : 'Inr';

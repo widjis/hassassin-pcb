@@ -9,7 +9,7 @@ import { CORNER_MODES, VIA_PRESETS, WIDTH_PRESETS, type RouteMode } from './tool
 import { isTrackpadScroll, SchematicView } from './sch/view.ts';
 import { Collab } from './collab.ts';
 import { mountCollabBar, mountComments, mountHistory, openShareDialog } from './ui/collabUi.ts';
-import { BEND_STYLES, BOX_KINDS, LAYOUT_GRIDS, type BoxKind, type DocNode, type Vec2 } from '@hassassin/core';
+import { BEND_STYLES, BOX_KINDS, LAYOUT_GRIDS, unverifiedParts, type BoxKind, type DocNode, type Vec2 } from '@hassassin/core';
 import { mountProject } from './ui/project.ts';
 import { mountParts } from './ui/parts.ts';
 import { mountAgent } from './ui/agent.ts';
@@ -683,6 +683,9 @@ app.on('change', () => {
 });
 app.on('doc', () => board3d && !host3d.classList.contains('hidden') && board3d.build(app));
 $('fabBtn').addEventListener('click', () => {
+  // Parts nobody verified against their datasheet (A10): listed, and the export asks first.
+  const unverified = app.doc ? unverifiedParts(app.doc) : [];
+  if (unverified.length && !confirm(`${unverified.length} part(s) are not verified against their datasheet:\n\n${unverified.map((u) => `${u.ref}  ${u.mpn}  (${u.status})`).join('\n')}\n\nExport the fabrication files anyway?`)) return;
   const r = app.exportFab();
   if (!r) return;
   const a = document.createElement('a');

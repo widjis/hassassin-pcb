@@ -4,7 +4,7 @@
 |---|---|
 | Document | `docs/06-agent-plugins.md` |
 | Version | 0.6 |
-| Status | **Approved on 2026-11-25 (0.6); AM1 done (A1, A2, A14, A3, A12, A13); AM2: A4–A6 built, their live check deferred (no Mouser key); A7 done; AM3: A8 built (tick with A11), A9 done, A10 next** |
+| Status | **Approved on 2026-11-25 (0.6); AM1 done (A1, A2, A14, A3, A12, A13); AM2: A4–A6 built, their live check deferred (no Mouser key); A7 done; AM3: A8 built (tick with A11), A9 and A10 done, A11 next** |
 | Owner | Repository owner (widjis) |
 | Implementer | AI coding agent working in this repository |
 | Based on | Hassassin PCB 0.4.0 (tag `v0.4.0`) |
@@ -711,7 +711,7 @@ can be checked; an item is done only when all of them pass.
       between tables, a missing supply, a pin type at odds with its name, a land pattern 0.2 mm off (and
       0.04 mm passing), a library footprint and a distributor package that disagree, a pin without a pad,
       pads too close and a courtyard missing a pad; on the tools, checks on proposing and again.
-- [ ] **A10. Review and the verified status.**
+- [x] **A10. Review and the verified status.**
   - A review view per proposed part: the symbol and the footprint next to the datasheet page they come
     from, each value clickable to its page, checks with their results; the user approves, edits or rejects.
   - Parts have a status: `verified` (by whom and when), `proposed`, or `unverified` (no review). ERC and
@@ -719,6 +719,31 @@ can be checked; an item is done only when all of them pass.
     exporting.
   - Acceptance: browser check of approving and rejecting a part; an unverified part shows in ERC, DRC and
     the fab export; the status is kept in the project and exported as a property to KiCad.
+  - *Done (2026-11-29).*
+    - **Status** (`packages/core/src/partStatus.ts`): a property of the part, `Verification`, on every
+      schematic symbol and board component with the MPN: "verified by Ana on 2026-11-29", "proposed"
+      (set when the agent proposes a datasheet form), "rejected by …" (counts as unverified) or none
+      (unverified, "not reviewed"). Parts without an MPN (generic placeholders) are not counted. A new MPN
+      brings its own status (`set_part_info`, a part choice). The agent has no tool to approve: only a
+      person does, in the review.
+    - **Warnings:** ERC (`Part not verified`, warning, tunable in the ERC settings like every check), DRC
+      (the board component), the BOM (a badge per line and "not verified" among its issues), the
+      fabrication export (the first note lists them; the *Fab* button asks before exporting; `export_fab`
+      returns them).
+    - **Review** (`apps/web/src/ui/partReview.ts`, *Review* on every BOM line with an MPN): the symbol and
+      the footprint built from the form, the checks of A9 with their results, every value editable with
+      its page next to it (a value not on its page in red), and the stored datasheet open at that page
+      beside it (or the address in a new tab when the project keeps no copy). *Save edits* rechecks the
+      values against the datasheet text and keeps the form proposed (by the user); *Approve* / *Reject*
+      set the form's state and every part's status in one undo step. A library part with no form shows
+      its placed pins and footprint and is approved or rejected as it is.
+    - **KiCad:** the status is exported as the symbol property `Verification`.
+    - Browser check: a SOIC-8 form with a pad width not on its page (red); corrected to 0.61, saved
+      ("all 30 values on their pages"), approved → *verified*; a library part with 4 pins on an 8-pad
+      footprint rejected → *unverified*, listed in ERC and the BOM; both kept on the server.
+    - Tests: `apps/server/test/partReview.test.ts` (unverified in ERC, DRC, BOM and fab; proposed, then
+      approved with who and when on schematic and board, the warnings gone, the KiCad property, undo;
+      rejected; edits approved; a new MPN; a library part approved without a form; `export_fab`).
 - [ ] **A11. Benchmark and release gate.**
   - A benchmark set of 50–100 parts with known-good symbols and footprints (for example from the
     official KiCad libraries, used locally as test data under their license, not copied into the

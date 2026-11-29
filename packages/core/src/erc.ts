@@ -22,8 +22,9 @@ import { busMembers, sheetBuses } from './bus.ts';
 import { ercSettings, pinTypeOf, ERC_PIN_TYPES, PIN_TYPE_LABEL, type ErcWaiver } from './ercSettings.ts';
 import type { PinType } from './symbolEditor.ts';
 import { describePinPad, pinPadCheck } from './pinPad.ts';
+import { unverifiedParts } from './partStatus.ts';
 
-export type ErcKind = 'unconnectedPin' | 'noConnectConnected' | 'driverConflict' | 'powerNotDriven' | 'danglingWire' | 'danglingLabel' | 'duplicateRef' | 'wireOverPin' | 'danglingPower' | 'wireThroughPart' | 'hierMismatch' | 'unitNotPlaced' | 'pinPadMismatch' | 'labelSinglePin' | 'netNotBusMember' | 'pinConflict';
+export type ErcKind = 'unconnectedPin' | 'noConnectConnected' | 'driverConflict' | 'powerNotDriven' | 'danglingWire' | 'danglingLabel' | 'duplicateRef' | 'wireOverPin' | 'danglingPower' | 'wireThroughPart' | 'hierMismatch' | 'unitNotPlaced' | 'pinPadMismatch' | 'labelSinglePin' | 'netNotBusMember' | 'pinConflict' | 'partNotVerified';
 
 export const ERC_LABEL: Record<ErcKind, string> = {
   unconnectedPin: 'Pin not connected',
@@ -42,6 +43,7 @@ export const ERC_LABEL: Record<ErcKind, string> = {
   labelSinglePin: 'Label connected to only one pin',
   netNotBusMember: 'Wire on a bus entry is not a member of the bus',
   pinConflict: 'Pin types that should not be connected',
+  partNotVerified: 'Part not verified',
 };
 
 export interface ErcViolation {
@@ -317,6 +319,14 @@ export function runErc(doc: Doc, engine: StyleEngine, netlist?: Netlist): { viol
     const [pinMsg, padMsg] = [f.pinsWithoutPad.length ? describePinPad({ ...f, padsWithoutPin: [] })[0] : null, f.padsWithoutPin.length ? describePinPad({ ...f, pinsWithoutPad: [] })[0] : null];
     if (pinMsg) out.push({ id: `pp:${f.ref}:pins`, kind: 'pinPadMismatch', severity: 'error', message: pinMsg, sheet: sh?.uid ?? '', at, uids: [f.symbol] });
     if (padMsg) out.push({ id: `pp:${f.ref}:pads`, kind: 'pinPadMismatch', severity: 'warning', message: padMsg, sheet: sh?.uid ?? '', at, uids: [f.symbol] });
+  }
+
+  // Parts not verified (A10): their symbol and footprint have not been approved against the datasheet.
+  for (const u of unverifiedParts(doc)) {
+    const sym = doc.nodes.get(u.uid);
+    if (sym?.type !== 'symbol') continue;
+    const sh = sheetOf(doc, sym);
+    out.push({ id: `verify:${u.ref}`, kind: 'partNotVerified', severity: 'warning', message: `${u.ref} (${u.mpn}) is not verified (${u.text}): review its symbol and footprint against the datasheet`, sheet: sh?.uid ?? '', at: vec(engine.get(sym.uid, 'position')?.value) ?? { x: 0, y: 0 }, uids: [sym.uid] });
   }
 
   // Duplicate references (different symbols, same unit).
