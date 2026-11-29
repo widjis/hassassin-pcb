@@ -10,3 +10,4 @@ export * from './partChoice.ts';
 export * from './partPlacement.ts';
 export * from './partData.ts';
 export * from './partChecks.ts';
+export * from './partBench.ts';

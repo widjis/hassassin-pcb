@@ -44,7 +44,22 @@ const r3 = (n: number) => Math.round(n * 1000) / 1000;
 const big = (d?: Dim) => (d ? (d.max ?? d.nom ?? d.min) : undefined);
 const mid = (d?: Dim) => (d ? (d.nom ?? (d.min !== undefined && d.max !== undefined ? (d.min + d.max) / 2 : (d.max ?? d.min))) : undefined);
 
-const isEp = (p: { number: string; name: string }) => /^(EP|PAD|TAB|\d+EP)$/i.test(p.number) || pinKey(p.name) === 'EP';
+const isEpPin = (p: { number: string; name: string }) => /^(EP|PAD|TAB|\d+EP)$/i.test(p.number) || pinKey(p.name) === 'EP';
+
+/**
+ * The exposed pad's pin number(s): pins named or numbered as one (EP, PAD, DAP …), and the pin numbered one
+ * past the package's lead count when the package has an exposed pad (QFN-32-1EP: pin 33, often named GND).
+ */
+export function exposedPadNumbers(f: Pick<PartData, 'pins' | 'package' | 'landPattern'>): Set<string> {
+  const out = new Set(f.pins.filter(isEpPin).map((p) => p.number.toUpperCase()));
+  const want = f.package?.name?.value ? pinsOfPackageName(f.package.name.value) : null;
+  const leads = want?.ep ? want.pins : f.package?.leadCount?.value;
+  if (leads !== undefined && (want?.ep || f.package?.epWidth || f.landPattern?.epWidth)) {
+    const past = f.pins.filter((p) => /^\d+$/.test(p.number) && Number(p.number) > leads);
+    if (past.length && past.every((p) => past[0]!.number === p.number)) out.add(past[0]!.number.toUpperCase());
+  }
+  return out;
+}
 
 /** Pin count from a package name: SOT-23-5 → 5, QFN-32 → 32, SOIC-8 → 8, DFN-6-1EP → 6 (+ EP), SOT-23 → 3. */
 export function pinsOfPackageName(name: string): { pins: number; ep: boolean } | null {
@@ -52,25 +67,46 @@ export function pinsOfPackageName(name: string): { pins: number; ep: boolean } |
   const ep = /\d*EP$/.test(n) || /EXPOSED|THERMAL/.test(name.toUpperCase());
   const base = n.replace(/-\d*EP$/, '');
   // Families whose name has no pin count (their usual one).
-  const fixed: [RegExp, number][] = [[/^SOT-?23$/, 3], [/^SOT-?223$/, 4], [/^SOT-?89$/, 3], [/^SC-?70$/, 3], [/^SOD-?\d+F?$/, 2], [/^TO-?92$/, 3], [/^TO-?220$/, 3], [/^D2?PAK$/, 3]];
+  const fixed: [RegExp, number][] = [[/^SOT-?23$/, 3], [/^SOT-?223$/, 4], [/^SOT-?89$/, 3], [/^SOT-?(323|523|723|416)$/, 3], [/^SOT-?353$/, 5], [/^SOT-?(363|563|666|457)$/, 6], [/^SC-?70$/, 3], [/^SOD-?\d+F?$/, 2], [/^TO-?92$/, 3], [/^TO-?220$/, 3], [/^D2?PAK$/, 3]];
   for (const [re, pins] of fixed) if (re.test(base)) return { pins, ep };
+  // Only package names carry a pin count (not module names such as ESP32-WROOM-32).
+  if (!PACKAGE_PREFIX.test(base)) return null;
   const m = base.match(/^[A-Z]+[A-Z0-9-]*?-(\d{1,3})$/);
   return m ? { pins: Number(m[1]), ep } : null;
 }
 
+/** Lead and ball pitches of standard packages (mm). */
+export const STANDARD_PITCHES = [0.3, 0.35, 0.4, 0.5, 0.635, 0.65, 0.8, 0.95, 1, 1.27, 1.5, 1.7, 1.9, 2, 2.28, 2.29, 2.3, 2.5, 2.54];
+
+const PACKAGE_PREFIX = /^(H|P|V|W|X|U|T|S|L|M)?(SOIC|SOP|SSOP|TSSOP|MSOP|VSSOP|QSOP|SO|QFN|DFN|SON|LGA|BGA|DSBGA|WLP|WLCSP|CSP|QFP|SOT|SC|TO|DIP|PLCC|LFCSP|MLF|LLP|TDFN|UDFN|TQFN|UQFN|VQFN|WQFN)-/;
+
 export const leadType = (pkg: string): LeadType => (/QFN|DFN|SON|LGA|LLP|WSON|VSON|XSON/i.test(pkg) ? 'nolead' : /SOJ|PLCC/i.test(pkg) ? 'jlead' : 'gullwing');
 const fourSide = (pkg: string) => /QFN|QFP|LGA|PLCC/i.test(pkg);
 
-const SUPPLY = /^(VCC|VDD|VIN|IN|VBAT|VS|VSUP|VBUS|PVIN|AVDD|DVDD|VDDIO|VDDA|VDDD|V\+|VPWR|VM|VCCA|VCCB)\d*$/;
+const SUPPLY = /^(VCC|VDD|VIN|VI|IN|VBAT|VBATT|BAT|BATT|VS|\+VS|VSUP|VBUS|PVIN|AVDD|DVDD|AVCC|VDDIO|VIO|VDDA|VDDD|V\+|VPWR|VM|VCCA|VCCB|VREGIN|VSYS|\+?\d+V\d*|\+?\d+\.\d+V)\d*$/;
 const GROUND = /^(GND|VSS|EP|PGND|AGND|DGND|VSSA|VEE|V-|GNDA|GNDD)\d*$/;
+/** Supply pins that are also outputs or sense inputs on some parts (a charger's VBAT, a USB part's VBUS). */
+const SUPPLY_OUT = /^(VBAT|VBATT|BAT|BATT|VBUS|VSYS)$/;
+
+/** A name's aliases ("GND/CSPL" → GND, CSPL), each in comparable form; IN+ / IN- are inputs, not supplies. */
+const aliases = (name: string) =>
+  name
+    .split('/')
+    .map((a) => a.trim())
+    .map((a) => (/^V[+-]$/i.test(a) ? a.toUpperCase() : /[+-]\}?$/.test(a) || /^V?IN[NP]$/i.test(a) ? 'SIGNED' : pinKey(a)))
+    .filter(Boolean);
+const isSupplyName = (name: string) => aliases(name).some((a) => SUPPLY.test(a));
+const isGroundName = (name: string) => aliases(name).some((a) => GROUND.test(a));
 
 /** Pin types that agree with a name; empty when the name says nothing. */
 function typesFor(name: string): string[] {
-  const k = pinKey(name);
-  if (GROUND.test(k)) return ['power_in', 'passive', 'power_out'];
-  if (k === 'NC' || k === 'DNC') return ['no_connect', 'unspecified', 'passive'];
-  if (SUPPLY.test(k)) return ['power_in', 'passive'];
-  if (/^(OUT|VOUT|VREG|LDO\d*)$/.test(k)) return ['power_out', 'output', 'passive'];
+  const k = aliases(name).length === 1 ? aliases(name)[0]! : '';
+  if (!k) return [];
+  if (k === 'EP') return ['power_in', 'passive', 'power_out', 'unspecified', 'no_connect'];
+  if (GROUND.test(k)) return ['power_in', 'passive', 'power_out', 'unspecified'];
+  if (k === 'NC' || k === 'DNC') return ['no_connect', 'unspecified', 'passive', 'free'];
+  if (SUPPLY.test(k)) return SUPPLY_OUT.test(k) ? ['power_in', 'passive', 'power_out', 'input'] : ['power_in', 'passive'];
+  if (/^(OUT|VOUT|VO|VREG|LDO\d*)$/.test(k)) return ['power_out', 'output', 'passive'];
   if (/^(EN|CE|SHDN|NSHDN|RESET|NRESET|RST|NRST|SCL|SCK|SCLK|CS|NCS|SS)$/.test(k)) return ['input', 'bidirectional', 'passive', 'open_collector'];
   return [];
 }
@@ -86,14 +122,17 @@ export function footprintOf(f: PartData, from: 'land' | 'leads'): FootprintSpec 
 
 function buildFootprint(f: PartData, from: 'land' | 'leads'): FootprintSpec | null {
   const pkgName = f.package?.name?.value ?? '';
-  const pins = f.pins.filter((p) => !isEp(p));
+  // Only standard packages (two rows or four sides, centred): modules, connectors and odd shapes are made with create_footprint.
+  if (!pinsOfPackageName(pkgName)) return null;
+  const epNums = exposedPadNumbers(f);
+  const pins = f.pins.filter((p) => !epNums.has(p.number.toUpperCase()));
   const count = new Set(pins.map((p) => p.number)).size || f.package?.leadCount?.value || 0;
   const pitch = f.landPattern?.pitch ?? mid(f.package?.pitch);
   if (!count || !pitch) return null;
   const four = fourSide(pkgName);
   const epW = from === 'land' ? (f.landPattern?.epWidth ?? mid(f.package?.epWidth)) : mid(f.package?.epWidth);
   const epH = from === 'land' ? (f.landPattern?.epLength ?? mid(f.package?.epLength)) : mid(f.package?.epLength);
-  const epPin = f.pins.find(isEp);
+  const epPin = f.pins.find((p) => epNums.has(p.number.toUpperCase()));
   const ep = epW && epH ? { w: epW, h: epH, ...(epPin ? { number: epPin.number } : {}) } : undefined;
   const body = mid(f.package?.bodyWidth) && mid(f.package?.bodyLength) ? { w: mid(f.package!.bodyWidth)!, h: mid(f.package!.bodyLength)! } : undefined;
   const common = { name: `${f.mpn}-${from}`, ...(body ? { body } : {}), ...(ep ? { ep } : {}) };
@@ -121,6 +160,8 @@ export function checkPartData(f: PartData, o: CheckOptions = {}): PartCheck[] {
   const byNumber = new Map<string, { name: string; page: number; type?: string }[]>();
   for (const p of f.pins) byNumber.set(p.number.toUpperCase(), [...(byNumber.get(p.number.toUpperCase()) ?? []), p]);
   const pins = [...byNumber.entries()].map(([number, list]) => ({ number, name: list[0]!.name, ...(list[0]!.type ? { type: list[0]!.type } : {}) }));
+  const epNums = exposedPadNumbers(f);
+  const isEp = (p: { number: string }) => epNums.has(p.number.toUpperCase());
   const leads = pins.filter((p) => !isEp(p));
   const hasEp = pins.some(isEp);
 
@@ -129,7 +170,7 @@ export function checkPartData(f: PartData, o: CheckOptions = {}): PartCheck[] {
     const fails: string[] = [];
     const want = pkgName ? pinsOfPackageName(pkgName) : null;
     if (want && leads.length !== want.pins) fails.push(`${leads.length} pins (without the exposed pad), but ${pkgName} has ${want.pins}`);
-    if (want?.ep && !hasEp && !f.package?.epWidth) fails.push(`${pkgName} has an exposed pad, but no pin or dimension describes it`);
+    if (want?.ep && !hasEp) fails.push(`${pkgName} has an exposed pad, but the pin table has no pin for it (give its number, e.g. ${want.pins + 1}, or EP)`);
     if (f.package?.leadCount && leads.length !== f.package.leadCount.value) fails.push(`${leads.length} pins, but the package drawing (p.${f.package.leadCount.page}) says ${f.package.leadCount.value} leads`);
     if (!want && !f.package?.leadCount) add('pin-count', 'Pin count fits the package', [], 'no package name with a pin count, and no lead count');
     else add('pin-count', 'Pin count fits the package', fails);
@@ -165,11 +206,16 @@ export function checkPartData(f: PartData, o: CheckOptions = {}): PartCheck[] {
   }
   // Supply and ground present (parts with more than two pins).
   {
+    const typed = pins.filter((p) => p.type);
+    const powered = typed.some((p) => p.type === 'power_in' || p.type === 'power_out');
+    // An active part drives something: outputs, bidirectional or tri-state pins.
+    const active = typed.some((p) => /^(output|bidirectional|tri_state|open_collector|open_emitter|power_out)$/.test(p.type!));
     if (leads.length <= 2) add('supply-ground', 'Supply and ground pins present', [], 'two-terminal part');
+    else if (typed.length === pins.length && !powered) add('supply-ground', 'Supply and ground pins present', [], 'no power pins (a discrete part or a connector)');
     else {
       const fails: string[] = [];
-      if (!pins.some((p) => SUPPLY.test(pinKey(p.name)))) fails.push('no supply pin (VCC, VDD, VIN, IN …)');
-      if (!pins.some((p) => GROUND.test(pinKey(p.name)))) fails.push('no ground pin (GND, VSS, EP …)');
+      if ((active || !typed.length) && !pins.some((p) => isSupplyName(p.name))) fails.push('no supply pin (VCC, VDD, VIN, IN …)');
+      if (!pins.some((p) => isGroundName(p.name))) fails.push('no ground pin (GND, VSS, EP …)');
       add('supply-ground', 'Supply and ground pins present', fails);
     }
   }
@@ -199,6 +245,13 @@ export function checkPartData(f: PartData, o: CheckOptions = {}): PartCheck[] {
       if (lp.pitch !== undefined && f.package?.pitch) cmp('pitch', mid(f.package.pitch)!, lp.pitch);
       add('footprint-two-paths', 'Footprint: leads and land pattern agree', fails);
     }
+  }
+  // The pitch is one that packages use (a misread drawing usually gives one they do not).
+  {
+    const pitch = f.landPattern?.pitch ?? mid(f.package?.pitch);
+    if (!pitch) add('pitch-standard', 'The pitch is a standard one', [], 'no pitch given');
+    else if (!pkgName || !pinsOfPackageName(pkgName)) add('pitch-standard', 'The pitch is a standard one', [], 'not a standard package name');
+    else add('pitch-standard', 'The pitch is a standard one', STANDARD_PITCHES.some((x) => Math.abs(x - pitch) < 0.006) ? [] : [`${pitch} mm is not a pitch ${pkgName} packages use (${STANDARD_PITCHES.join(', ')}): check the drawing`]);
   }
   // Second source: a library footprint for the same package.
   {

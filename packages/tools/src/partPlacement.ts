@@ -67,7 +67,7 @@ export function packageFits(footprint: string, pkg: string): boolean {
 // ------------------------------------------------------------------ pins against the datasheet
 
 const SYNONYMS: [RegExp, string][] = [
-  [/^(EP|EPAD|PAD|THERMALPAD|EXPOSEDPAD|TAB|PWRPAD|POWERPAD)$/, 'EP'],
+  [/^(EP|EPAD|PAD|DAP|THERMALPAD|EXPOSEDPAD|TAB|PWRPAD|POWERPAD)$/, 'EP'],
   [/^(VIN|IN)$/, 'IN'],
   [/^(VOUT|OUT)$/, 'OUT'],
   [/^(NC|N\.C\.|NOCONNECT)$/, 'NC'],

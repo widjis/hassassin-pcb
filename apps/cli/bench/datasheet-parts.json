@@ -1,0 +1,419 @@
+{
+ "about": "Benchmark parts for docs/06-agent-plugins.md A11: names in the official KiCad libraries (symbol, and footprint when the symbol has none). Only the names are kept here; the libraries are read from the local KiCad install.",
+ "parts": [
+  {
+   "mpn": "RC0603FR-0710KL",
+   "symbol": "Device:R",
+   "footprint": "Resistor_SMD:R_0603_1608Metric"
+  },
+  {
+   "mpn": "RC0402FR-071KL",
+   "symbol": "Device:R",
+   "footprint": "Resistor_SMD:R_0402_1005Metric"
+  },
+  {
+   "mpn": "RC0805FR-074K7L",
+   "symbol": "Device:R",
+   "footprint": "Resistor_SMD:R_0805_2012Metric"
+  },
+  {
+   "mpn": "RC1206FR-070RL",
+   "symbol": "Device:R",
+   "footprint": "Resistor_SMD:R_1206_3216Metric"
+  },
+  {
+   "mpn": "GRM155R71C104KA88D",
+   "symbol": "Device:C",
+   "footprint": "Capacitor_SMD:C_0402_1005Metric"
+  },
+  {
+   "mpn": "GRM188R61A106KE69D",
+   "symbol": "Device:C",
+   "footprint": "Capacitor_SMD:C_0603_1608Metric"
+  },
+  {
+   "mpn": "GRM21BR61A226ME44L",
+   "symbol": "Device:C",
+   "footprint": "Capacitor_SMD:C_0805_2012Metric"
+  },
+  {
+   "mpn": "GRM32ER71A476KE15L",
+   "symbol": "Device:C",
+   "footprint": "Capacitor_SMD:C_1210_3225Metric"
+  },
+  {
+   "mpn": "LQM21PN2R2MGHL",
+   "symbol": "Device:L",
+   "footprint": "Inductor_SMD:L_0805_2012Metric"
+  },
+  {
+   "mpn": "NR3015T2R2M",
+   "symbol": "Device:L",
+   "footprint": "Inductor_SMD:L_1210_3225Metric"
+  },
+  {
+   "mpn": "LTST-C191KGKT",
+   "symbol": "Device:LED",
+   "footprint": "LED_SMD:LED_0603_1608Metric"
+  },
+  {
+   "mpn": "LTST-C171KRKT",
+   "symbol": "Device:LED",
+   "footprint": "LED_SMD:LED_0805_2012Metric"
+  },
+  {
+   "mpn": "SS14",
+   "symbol": "Diode:SS14"
+  },
+  {
+   "mpn": "1N4148W",
+   "symbol": "Diode:1N4148W"
+  },
+  {
+   "mpn": "BAT54C",
+   "symbol": "Diode:BAT54C"
+  },
+  {
+   "mpn": "2N7002",
+   "symbol": "Transistor_FET:2N7002"
+  },
+  {
+   "mpn": "MMBT3904",
+   "symbol": "Transistor_BJT:MMBT3904"
+  },
+  {
+   "mpn": "AO3401A",
+   "symbol": "Transistor_FET:AO3401A"
+  },
+  {
+   "mpn": "BSS138",
+   "symbol": "Transistor_FET:BSS138"
+  },
+  {
+   "mpn": "IRLML6402",
+   "symbol": "Transistor_FET:IRLML6402"
+  },
+  {
+   "mpn": "AP2112K-3.3",
+   "symbol": "Regulator_Linear:AP2112K-3.3"
+  },
+  {
+   "mpn": "TLV75533PDBV",
+   "symbol": "Regulator_Linear:TLV75533PDBV"
+  },
+  {
+   "mpn": "LP5907MFX-3.3",
+   "symbol": "Regulator_Linear:LP5907MFX-3.3"
+  },
+  {
+   "mpn": "SPX3819M5-L-3-3",
+   "symbol": "Regulator_Linear:SPX3819M5-L-3-3"
+  },
+  {
+   "mpn": "XC6206P332MR",
+   "symbol": "Regulator_Linear:XC6206PxxxMR"
+  },
+  {
+   "mpn": "MCP73831-2-OT",
+   "symbol": "Battery_Management:MCP73831-2-OT"
+  },
+  {
+   "mpn": "TLV62569DBV",
+   "symbol": "Regulator_Switching:TLV62569DBV"
+  },
+  {
+   "mpn": "USBLC6-2SC6",
+   "symbol": "Power_Protection:USBLC6-2SC6"
+  },
+  {
+   "mpn": "SN74LVC1G08DBVR",
+   "symbol": "74xGxx:74LVC1G08",
+   "footprint": "Package_TO_SOT_SMD:SOT-23-5"
+  },
+  {
+   "mpn": "TMP102AIDRLR",
+   "symbol": "Sensor_Temperature:TMP102xxDRL"
+  },
+  {
+   "mpn": "AMS1117-3.3",
+   "symbol": "Regulator_Linear:AMS1117-3.3"
+  },
+  {
+   "mpn": "LM1117DT-3.3",
+   "symbol": "Regulator_Linear:LM1117DT-3.3"
+  },
+  {
+   "mpn": "LM2596S-5.0",
+   "symbol": "Regulator_Switching:LM2596S-5"
+  },
+  {
+   "mpn": "NE555D",
+   "symbol": "Timer:NE555D"
+  },
+  {
+   "mpn": "MCP2551-I/SN",
+   "symbol": "Interface_CAN_LIN:MCP2551-I-SN"
+  },
+  {
+   "mpn": "SN65HVD230D",
+   "symbol": "Interface_CAN_LIN:SN65HVD230"
+  },
+  {
+   "mpn": "MAX485ESA",
+   "symbol": "Interface_UART:MAX485E"
+  },
+  {
+   "mpn": "INA219AID",
+   "symbol": "Sensor_Energy:INA219AxD"
+  },
+  {
+   "mpn": "ATECC608A-SSHDA",
+   "symbol": "Security:ATECC608A-SSHDA"
+  },
+  {
+   "mpn": "24LC256-I/SN",
+   "symbol": "Memory_EEPROM:24LC256",
+   "footprint": "Package_SO:SOIC-8_3.9x4.9mm_P1.27mm"
+  },
+  {
+   "mpn": "LM75BD",
+   "symbol": "Sensor_Temperature:LM75B",
+   "footprint": "Package_SO:SOIC-8_3.9x4.9mm_P1.27mm"
+  },
+  {
+   "mpn": "ATTINY85-20SU",
+   "symbol": "MCU_Microchip_ATtiny:ATtiny85-20S"
+  },
+  {
+   "mpn": "W25Q32JVSSIQ",
+   "symbol": "Memory_Flash:W25Q32JVSS"
+  },
+  {
+   "mpn": "CH340G",
+   "symbol": "Interface_USB:CH340G"
+  },
+  {
+   "mpn": "MAX3232ESE",
+   "symbol": "Interface_UART:MAX3232",
+   "footprint": "Package_SO:SOIC-16_3.9x9.9mm_P1.27mm"
+  },
+  {
+   "mpn": "MCP3008-I/SL",
+   "symbol": "Analog_ADC:MCP3008",
+   "footprint": "Package_SO:SOIC-16_3.9x9.9mm_P1.27mm"
+  },
+  {
+   "mpn": "CD4051BM",
+   "symbol": "Analog_Switch:CD4051B",
+   "footprint": "Package_SO:SOIC-16_3.9x9.9mm_P1.27mm"
+  },
+  {
+   "mpn": "DS3231MZ",
+   "symbol": "Timer_RTC:DS3231M"
+  },
+  {
+   "mpn": "TXB0104PWR",
+   "symbol": "Logic_LevelTranslator:TXB0104PW"
+  },
+  {
+   "mpn": "STM32F030F4P6",
+   "symbol": "MCU_ST_STM32F0:STM32F030F4Px"
+  },
+  {
+   "mpn": "STM32L011F4P6",
+   "symbol": "MCU_ST_STM32L0:STM32L011F4Px"
+  },
+  {
+   "mpn": "ADS1115IDGSR",
+   "symbol": "Analog_ADC:ADS1115IDGS"
+  },
+  {
+   "mpn": "TPS62160DGKR",
+   "symbol": "Regulator_Switching:TPS62160DGK"
+  },
+  {
+   "mpn": "TCA9548APWR",
+   "symbol": "Interface_Expansion:TCA9548APWR"
+  },
+  {
+   "mpn": "PCA9685PW",
+   "symbol": "Driver_LED:PCA9685PW"
+  },
+  {
+   "mpn": "DRV8833PWPR",
+   "symbol": "Driver_Motor:DRV8833PWP"
+  },
+  {
+   "mpn": "ATMEGA328P-MU",
+   "symbol": "MCU_Microchip_ATmega:ATmega328P-M"
+  },
+  {
+   "mpn": "ESP32-C3",
+   "symbol": "MCU_Espressif:ESP32-C3"
+  },
+  {
+   "mpn": "RP2040",
+   "symbol": "MCU_RaspberryPi:RP2040"
+  },
+  {
+   "mpn": "NRF52832-QFAA",
+   "symbol": "MCU_Nordic:nRF52832-QFxx"
+  },
+  {
+   "mpn": "STM32G431CBU6",
+   "symbol": "MCU_ST_STM32G4:STM32G431CBUx"
+  },
+  {
+   "mpn": "CP2102N-A02-GQFN24",
+   "symbol": "Interface_USB:CP2102N-Axx-xQFN24"
+  },
+  {
+   "mpn": "MPU-6050",
+   "symbol": "Sensor_Motion:MPU-6050"
+  },
+  {
+   "mpn": "ICM-20948",
+   "symbol": "Sensor_Motion:ICM-20948"
+  },
+  {
+   "mpn": "MAX98357AETE+T",
+   "symbol": "Audio:MAX98357A"
+  },
+  {
+   "mpn": "ATTINY1616-MNR",
+   "symbol": "MCU_Microchip_ATtiny:ATtiny1616-M"
+  },
+  {
+   "mpn": "LAN8720A-CP",
+   "symbol": "Interface_Ethernet:LAN8720A"
+  },
+  {
+   "mpn": "FUSB302BMPX",
+   "symbol": "Interface_USB:FUSB302BMPX"
+  },
+  {
+   "mpn": "BQ24075RGTR",
+   "symbol": "Battery_Management:BQ24075RGT"
+  },
+  {
+   "mpn": "SHT30-DIS-B",
+   "symbol": "Sensor_Humidity:SHT30-DIS"
+  },
+  {
+   "mpn": "HDC1080DMBR",
+   "symbol": "Sensor_Humidity:HDC1080"
+  },
+  {
+   "mpn": "TPD4E05U06DQAR",
+   "symbol": "Power_Protection:TPD4E05U06DQA"
+  },
+  {
+   "mpn": "ATSAMD21G18A-AU",
+   "symbol": "MCU_Microchip_SAMD:ATSAMD21G18A-A"
+  },
+  {
+   "mpn": "STM32F103C8T6",
+   "symbol": "MCU_ST_STM32F1:STM32F103C8Tx"
+  },
+  {
+   "mpn": "W5500",
+   "symbol": "Interface_Ethernet:W5500"
+  },
+  {
+   "mpn": "BME280",
+   "symbol": "Sensor:BME280"
+  },
+  {
+   "mpn": "BMP280",
+   "symbol": "Sensor_Pressure:BMP280"
+  },
+  {
+   "mpn": "LSM6DS3TR-C",
+   "symbol": "Sensor_Motion:LSM6DS3"
+  },
+  {
+   "mpn": "LIS3DHTR",
+   "symbol": "Sensor_Motion:LIS3DH"
+  },
+  {
+   "mpn": "TS5A3159AYZPR",
+   "symbol": "Analog_Switch:TS5A3159AYZPR"
+  },
+  {
+   "mpn": "OPA2376AIYZDR",
+   "symbol": "Amplifier_Operational:OPA2376xxYZD"
+  },
+  {
+   "mpn": "LM4990ITL",
+   "symbol": "Amplifier_Audio:LM4990ITL"
+  },
+  {
+   "mpn": "MAX17261SEWL+T",
+   "symbol": "Battery_Management:MAX17261xxWL"
+  },
+  {
+   "mpn": "TS3A24159YZPR",
+   "symbol": "Analog_Switch:TS3A24159YZP"
+  },
+  {
+   "mpn": "BQ51050BYFPR",
+   "symbol": "Battery_Management:BQ51050BYFP"
+  },
+  {
+   "mpn": "B2B-PH-K-S",
+   "symbol": "Connector_Generic:Conn_01x02",
+   "footprint": "Connector_JST:JST_PH_B2B-PH-K_1x02_P2.00mm_Vertical"
+  },
+  {
+   "mpn": "B3B-XH-A",
+   "symbol": "Connector_Generic:Conn_01x03",
+   "footprint": "Connector_JST:JST_XH_B3B-XH-A_1x03_P2.50mm_Vertical"
+  },
+  {
+   "mpn": "SM04B-SRSS-TB",
+   "symbol": "Connector_Generic:Conn_01x04",
+   "footprint": "Connector_JST:JST_SH_SM04B-SRSS-TB_1x04-1MP_P1.00mm_Horizontal"
+  },
+  {
+   "mpn": "PH1-04-UA",
+   "symbol": "Connector_Generic:Conn_01x04",
+   "footprint": "Connector_PinHeader_2.54mm:PinHeader_1x04_P2.54mm_Vertical"
+  },
+  {
+   "mpn": "PH2-10-UA",
+   "symbol": "Connector_Generic:Conn_02x05_Odd_Even",
+   "footprint": "Connector_PinHeader_2.54mm:PinHeader_2x05_P2.54mm_Vertical"
+  },
+  {
+   "mpn": "105017-0001",
+   "symbol": "Connector:USB_B_Micro",
+   "footprint": "Connector_USB:USB_Micro-B_Molex-105017-0001"
+  },
+  {
+   "mpn": "USB4105-GF-A",
+   "symbol": "Connector:USB_C_Receptacle_USB2.0_16P",
+   "footprint": "Connector_USB:USB_C_Receptacle_GCT_USB4105-xx-A_16P_TopMnt_Horizontal"
+  },
+  {
+   "mpn": "ESP32-WROOM-32",
+   "symbol": "RF_Module:ESP32-WROOM-32"
+  },
+  {
+   "mpn": "ESP-12E",
+   "symbol": "RF_Module:ESP-12E"
+  },
+  {
+   "mpn": "ESP32-S3-WROOM-1",
+   "symbol": "RF_Module:ESP32-S3-WROOM-1"
+  },
+  {
+   "mpn": "RFM95W-868S2",
+   "symbol": "RF_Module:RFM95W-868S2",
+   "footprint": "RF_Module:HOPERF_RFM9XW_SMD"
+  },
+  {
+   "mpn": "DS18B20",
+   "symbol": "Sensor_Temperature:DS18B20"
+  }
+ ]
+}

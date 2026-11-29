@@ -195,6 +195,7 @@ import { computeGates, SPEC_FIELDS, type Spec } from './gates.ts';
 import { aiFlowOf, limitsOf, nextStage, STAGE_TITLES, type AiFlow } from './aiFlow.ts';
 import { choiceKey, chooseOps, limitBreaks, type ChoiceCandidate, type ChoiceOffer, type PartChoice } from './partChoice.ts';
 import { checkPartData } from './partChecks.ts';
+import { automaticFor } from './partBench.ts';
 import { choicesOf } from './partChoice.ts';
 import { checkAgainstText, partDataKey, PartDataError, readPartData, verificationFor, type PartData } from './partData.ts';
 import { comparePins, familyQueries, isPowerNet, mpnMatch, packageFits, pinKey, recommendedKey, type Recommended, type RecommendedPart } from './partPlacement.ts';
@@ -3369,6 +3370,8 @@ export const TOOLS: ToolDef[] = [
       const check: PartData['check'] = pages ? { against: 'datasheet text', ...checkAgainstText(form, pages) } : { against: 'not available', values: 0, notOnPage: [] };
       const rec: PartData = { ...form, state: 'proposed', by: 'agent', at: new Date().toISOString(), check };
       rec.checks = await runPartChecks(p, rec, ctx);
+      // A11: only cleared package families, with every check passed, go on without asking.
+      const gate = automaticFor(rec);
       // The parts with this MPN wait for review (A10).
       apply(p, `Datasheet data of ${form.mpn} (proposed)`, [{ op: 'setMeta', key: partDataKey(form.mpn), value: rec }, ...verificationOps(p.doc, form.mpn, 'proposed')]);
       return {
@@ -3379,6 +3382,8 @@ export const TOOLS: ToolDef[] = [
         ratings: form.absMax.length + form.recommended.length,
         check,
         checks: summarizeChecks(rec.checks),
+        automatic: gate.automatic,
+        ...(gate.automatic ? {} : { ask_user: `Ask the user to confirm the values before you build the symbol and footprint from this form: ${gate.reasons.join('; ')}.` }),
         note:
           check.against === 'not available'
             ? 'Kept as a proposal, but not checked against the datasheet text (no stored copy): store it with get_datasheet and propose again.'

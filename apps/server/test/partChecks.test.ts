@@ -25,7 +25,7 @@ describe('A9 checks', () => {
     const checks = checkPartData(form(), { libraryFootprint: libSoic(), distributorPackage: 'SOIC-8' });
     expect(checks.filter((c) => c.result === 'fail')).toEqual([]);
     expect(checks.filter((c) => c.result === 'skipped').map((c) => c.id)).toEqual(['pin-names-agree']);
-    expect(checks.map((c) => c.id)).toEqual(['pin-count', 'pin-numbers', 'pin-names-agree', 'supply-ground', 'pin-types', 'footprint-two-paths', 'library-footprint', 'distributor-package', 'pin-pad', 'pad-gap', 'courtyard']);
+    expect(checks.map((c) => c.id)).toEqual(['pin-count', 'pin-numbers', 'pin-names-agree', 'supply-ground', 'pin-types', 'footprint-two-paths', 'pitch-standard', 'library-footprint', 'distributor-package', 'pin-pad', 'pad-gap', 'courtyard']);
   });
 
   it('package names give their pin count', () => {
@@ -39,7 +39,7 @@ describe('A9 checks', () => {
   it('fails a wrong pin count', () => {
     const r = result(form({ pins: INPUT.pins.slice(0, 7) }), 'pin-count');
     expect(r).toMatchObject({ result: 'fail', details: ['7 pins (without the exposed pad), but SOIC-8 has 8', '7 pins, but the package drawing (p.20) says 8 leads'] });
-    expect(result(form({ package: { ...INPUT.package, name: { value: 'QFN-8-1EP', page: 20 } } }), 'pin-count').details).toContain('QFN-8-1EP has an exposed pad, but no pin or dimension describes it');
+    expect(result(form({ package: { ...INPUT.package, name: { value: 'QFN-8-1EP', page: 20 } } }), 'pin-count').details).toContain('QFN-8-1EP has an exposed pad, but the pin table has no pin for it (give its number, e.g. 9, or EP)');
   });
 
   it('fails a duplicated or missing number', () => {

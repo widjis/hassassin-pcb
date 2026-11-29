@@ -304,7 +304,11 @@ their page are listed) and the form is kept with the part as a proposal until yo
 Deterministic checks run on every form (and again with `check_part_data`): the pin count against the
 package, pin numbers, names agreeing between tables, supply and ground, pin types against names, the footprint
 from the leads against the datasheet's land pattern (within 0.05 mm), a library footprint and the distributor's
-package as second sources, and pins ↔ pads, pad gaps and courtyard.
+package as second sources, a standard pitch, and pins ↔ pads, pad gaps and courtyard. The agent builds a part
+from its form without asking you only for package families the datasheet benchmark has cleared, with every
+check passed, both footprint paths given and every value on its page; otherwise `propose_part_data` tells it
+to ask you to confirm the values first (no family is cleared yet). The benchmark is
+`node apps/cli/bench/datasheets.ts` (docs/06-agent-plugins.md, A11).
 
 Parts with an MPN are *unverified* until a person reviews them (Parts panel → BOM → *Review*: the symbol and
 footprint next to the datasheet page of every value, the checks, Approve / Reject / Save edits); *proposed*

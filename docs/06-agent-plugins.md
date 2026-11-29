@@ -4,7 +4,7 @@
 |---|---|
 | Document | `docs/06-agent-plugins.md` |
 | Version | 0.6 |
-| Status | **Approved on 2026-11-25 (0.6); AM1 done (A1, A2, A14, A3, A12, A13); AM2: A4–A6 built, their live check deferred (no Mouser key); A7 done; AM3: A8 built (tick with A11), A9 and A10 done, A11 next** |
+| Status | **Approved on 2026-11-25 (0.6); AM1 done (A1, A2, A14, A3, A12, A13); AM2: A4–A6 built, their live check deferred (no Mouser key); A7 done; AM3: A9 and A10 done; A8 and A11 built, their recorded run deferred (no datasheets stored yet)** |
 | Owner | Repository owner (widjis) |
 | Implementer | AI coding agent working in this repository |
 | Based on | Hassassin PCB 0.4.0 (tag `v0.4.0`) |
@@ -656,7 +656,8 @@ can be checked; an item is done only when all of them pass.
     a value not found is left empty, never guessed.
   - The extracted form is a **proposal**, stored with the part, until approved (A10).
   - Acceptance: for the benchmark parts (A11) every filled value has a page that contains it.
-  - *Built (2026-11-29); the acceptance is measured on A11's benchmark parts, so the tick waits for A11.*
+  - *Built (2026-11-29); the acceptance is measured on A11's benchmark parts with recorded forms (A11's
+    `--forms` run reports it), so the tick waits for that run.*
     - **`propose_part_data`**: the fixed form — pins (number, name, type, unit), package (name, lead count,
       pitch, body width / length / height, lead span / length / width, exposed pad width / length, each as
       min / nom / max in mm), the recommended land pattern (pad length and width, row spacing, pitch,
@@ -755,6 +756,80 @@ can be checked; an item is done only when all of them pass.
   - Package families are switched on for automatic proposals one by one, only when their "wrong but
     passed" count is 0 on the benchmark; other families stay manual (the agent asks the user for the
     values).
+  - *Built (2026-11-29); the recorded run waits for a folder of stored datasheets and the agent's forms.*
+    - **The set** (`apps/cli/bench/datasheet-parts.json`): 97 parts named in the official KiCad libraries
+      (symbol, and footprint where the symbol has none), read from the local install or the downloaded copy;
+      nothing of the libraries is copied into the repository. Two-terminal parts (14: resistors, capacitors,
+      inductors, LEDs, diodes), SOT (19, with SOT-223, TO-252, TO-263 and SOT-563), SOIC / TSSOP / MSOP (23),
+      QFN / DFN (16), QFP (3), LGA (4), small BGA / WLP (6), connectors (7), modules (4), one TO-92.
+    - **Measures** (`packages/tools/src/partBench.ts`): per part the pin map against the library symbol
+      (numbers and names with the usual synonyms, and types where both give one), the footprint built from the
+      form against the library's pads (position and size error of every pad), the checks of A9 (flagged when
+      one fails), and **wrong but passed**: wrong in pins or pads, and no check failed. Also how many of those
+      rest on one footprint path only (no land pattern or no lead dimensions).
+    - **Two runs** of `node apps/cli/bench/datasheets.ts` (no network):
+      - *Recorded* (`--forms <folder>`): the agent's forms (`<MPN>.json`, as `get_part_data` returns them)
+        and, for A8, the stored datasheet's page texts (`<MPN>.pages.json`). This run measures the reading
+        of datasheets and clears families. It needs the datasheets, which are not stored yet.
+      - *Synthetic* (default): each part's form written as a correct reading of its datasheet would give it
+        (pin table, package, land pattern, and lead dimensions giving the same pads), then the same form
+        with one known mistake each. It measures the footprint builder and what the checks catch; it cannot
+        clear a family.
+    - **Release gate:** `--baseline apps/cli/bench/datasheets-baseline.json` exits 1 when a family has more
+      wrong-but-passed parts, fewer exact pin maps or built footprints, or larger pad errors than the
+      recorded results, or when more of a mistake kind passes every check.
+    - **Automatic proposals** (`automaticFor`, `CLEARED_FAMILIES` in `partBench.ts`): `propose_part_data`
+      answers `automatic: true` only for a cleared family with every check passed, both footprint paths and
+      every value on its page; otherwise `ask_user` with the reasons, and the agent asks the user to confirm
+      the values before building the part. No family is cleared until a recorded run gives it 0 wrong but
+      passed.
+    - **What the first run changed in the checks (A9):** a correct reading was flagged on 44 of 97 parts.
+      Fixed: an exposed pad numbered as the next pin (QFN-32-1EP pin 33 named GND) counts as the pad; module
+      names (ESP32-WROOM-32) carry no pin count; SOT-563 / 363 / 353 / 323 have 6 / 6 / 5 / 3 pins; supply and
+      ground are not required of discrete parts and connectors (no power pins), nor a supply of parts without
+      driving pins (ESD arrays); aliases (GND/CSPL), VI / VO, V+ / V−, 3.3V and VBAT count; IN+ / IN− and
+      VS− are signals, not supplies; NC may be typed *free*; DAP is an exposed pad. Added: **a standard
+      pitch** (a pitch misread by 0.1 mm in both the drawing and the land pattern passed every check on 21
+      parts), and an exposed pad needs a pin in the table. The footprint builder builds standard packages
+      only (it built module rows centred, up to 6.5 mm off: modules are made with `create_footprint`).
+    - **Synthetic run, 2026-11-29** (tolerance 0.05 mm), correct forms:
+
+      | Family | Parts | Pin map exact | Footprint built | Max pad error, position / size (mm) | Flagged | Wrong but passed |
+      |---|---|---|---|---|---|---|
+      | two-terminal | 14 | 14 | 0 | – | 0 | 0 |
+      | SOT | 19 | 19 | 2 | 0.001 / 0 | 0 | 0 |
+      | SOIC / TSSOP | 23 | 23 | 22 | 0.001 / 0 | 0 | 0 |
+      | QFN / DFN | 16 | 16 | 13 | 0.001 / 0 | 0 | 0 |
+      | QFP | 3 | 3 | 3 | 0.001 / 0 | 0 | 0 |
+      | LGA | 4 | 4 | 1 | 0.526 / 0.2 | 3 | 0 |
+      | BGA | 6 | 6 | 0 | – | 0 | 0 |
+      | connector | 7 | 7 | 0 | – | 0 | 0 |
+      | module | 4 | 4 | 0 | – | 0 | 0 |
+      | through-hole | 1 | 1 | 0 | – | 0 | 0 |
+
+      The one wrong build (LIS3DH, LGA-16 with 3 and 5 pads per side) is flagged by the pad gap; the builder
+      takes four equal sides. BME280 / BMP280 (clockwise LGA) are flagged by the pitch. Footprints are not
+      built for two-terminal parts, SOT-23 / SOT-223 (odd rows), BGA, connectors and modules: the agent uses
+      a library footprint or makes one with `create_footprint`, checked there.
+
+      One known mistake per form:
+
+      | Mistake | Wrong forms | Caught | Wrong but passed (of which one footprint path) |
+      |---|---|---|---|
+      | two signal pin names swapped | 81 | 3 | 78 (33) |
+      | a pin left out | 97 | 97 | 0 |
+      | a pin number given twice | 97 | 97 | 0 |
+      | a ground or supply pin typed as an output | 69 | 69 | 0 |
+      | land pattern pad width 0.2 mm off | 37 | 37 | 0 |
+      | land pattern row spacing 0.2 mm off | 41 | 40 | 1 (1) |
+      | pitch misread by 0.1 mm, drawing and land pattern alike | 27 | 27 | 0 |
+      | lead span 0.3 mm off, no land pattern | 40 | 0 | 40 (40) |
+      | the exposed pad left out | 2 | 1 | 1 (1) |
+
+      What the checks cannot see: two signal names swapped (SDA / SCL, TXD / RXD) is caught only by a second
+      source (`check_part_pins` against a library symbol, A7) or the person's review (A10); a footprint
+      from one path is not checked against another. Both are why no family goes automatic on the checks
+      alone: a recorded run must show that the agent's readings do not make these mistakes.
 
 ## 4. Out of scope
 
