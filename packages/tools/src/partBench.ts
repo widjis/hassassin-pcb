@@ -283,6 +283,8 @@ export interface PartScore {
   /** Numbers and names (and types where both have one) as the library part. */
   pinMapExact: boolean;
   pinDiffs: string[];
+  /** Pin types that differ from the library's (fit mode: listed, not counted as wrong). */
+  typeDiffs: string[];
   /** The footprint built from the form, against the library's pads; null when none could be built. */
   pads: { built: 'land' | 'leads' | null; maxPosError: number | null; maxSizeError: number | null; diffs: string[] };
   flagged: boolean;
@@ -300,6 +302,44 @@ export interface ScoreOptions {
   tolerance?: number;
   /** Page texts of the stored datasheet, for the A8 measure. */
   pages?: string[] | null;
+  /**
+   * `exact` (synthetic forms): names, types and pads as the library has them. `fit` (recorded forms): a
+   * datasheet and the library may name a pin differently (Gate / G, PF0-OSC_IN / PF0, VOUT / VO), type it
+   * by another convention, and draw the manufacturer's land pattern instead of the IPC one; wrong is then
+   * a pin with another function or missing, or a pad off its lead (along the row by more than the
+   * tolerance, across it by more than 0.3 mm, or 0.15 mm narrower or wider). Type differences are listed
+   * apart.
+   */
+  mode?: 'exact' | 'fit';
+}
+
+const NAME_SYN: Record<string, string> = { GATE: 'G', SOURCE: 'S', DRAIN: 'D', BASE: 'B', EMITTER: 'E', COLLECTOR: 'C', ANODE: 'A', CATHODE: 'K', OUTPUT: 'OUT', VOUT: 'OUT', VO: 'OUT', INPUT: 'IN', VIN: 'IN', VI: 'IN', FEEDBACK: 'FB', GROUND: 'GND', VSS: 'GND', RESET: 'RST', EP: 'GND', PPAD: 'GND', THERMALPAD: 'GND', CENTER: 'GND', DAP: 'GND' };
+const SUPPLY_NAME = /^(VDD|VCC|VDDIO|VIO|3V3|3\.3V|V\+|VS|VDDA|AVDD|DVDD|VBAT|VREGIN|VDD3P3)$/;
+
+/** The names a pin goes by: each alias ("SCL/SPC", "PF0-OSC_IN", "/HOLD or /RESET (IO3)"), active-low marks dropped, synonyms applied. */
+function nameKeys(name: string): Set<string> {
+  const out = new Set<string>();
+  for (const raw of [name, ...name.split(/[/,\s()]+|-(?=[A-Za-z])/)]) {
+    const t = raw.trim();
+    if (!t || /^or$/i.test(t)) continue;
+    if (/^[+-]+$/.test(t)) continue;
+    const base = t.replace(/_\d+$/, '');
+    const variants = [base, ...(/^n[A-Z]/.test(base) ? [base.slice(1)] : []), ...(/[A-Z0-9][bn]$/.test(base) ? [base.slice(0, -1)] : [])];
+    for (const v of variants) {
+      const k = pinKey(v);
+      if (!k) continue;
+      const syn = NAME_SYN[k] ?? k;
+      out.add(SUPPLY_NAME.test(syn) ? 'SUPPLY' : syn);
+    }
+  }
+  return out;
+}
+/** Same function: a shared name, or a side without a name (a symbol may draw "−" or nothing). */
+export function sameFunction(a: string, b: string): boolean {
+  const ka = nameKeys(a);
+  const kb = nameKeys(b);
+  if (!ka.size || !kb.size) return true;
+  return [...ka].some((k) => kb.has(k));
 }
 
 /** Compare a form with the known-good part, and run the checks on it. */
@@ -315,18 +355,27 @@ export function scoreForm(t: Truth, f: PartData, variant: string, o: ScoreOption
     if (old && old.page === p.page) dupes.push(`pin ${p.number} given twice`);
     if (!old) formPins.set(k, p);
   }
+  const fit = o.mode === 'fit';
+  // A recorded form may number the exposed pad "EP" where the library gives it the next number (33).
+  const libEp = exposedPadOf(t)?.number ?? t.pins.find((p) => isEpName(p.name))?.number;
+  if (fit && libEp && !formPins.has(libEp.toUpperCase())) {
+    const ep = [...formPins.entries()].find(([k, p]) => /^(EP|PAD|EPAD|PPAD)$/.test(k) || isEpName(p.name) || /thermal|exposed/i.test(p.name));
+    if (ep) (formPins.delete(ep[0]), formPins.set(libEp.toUpperCase(), { ...ep[1], number: libEp }));
+  }
   const lib = t.pins.map((p) => ({ number: p.number, name: p.name }));
   const ds = [...formPins.values()].filter((p) => !(isEpName(p.name) && !t.pins.some((q) => q.number.toUpperCase() === p.number.toUpperCase()))).map((p) => ({ number: p.number, name: p.name }));
   const cmp = comparePins(lib, ds);
+  const differ = fit ? cmp.differ.filter((d) => !sameFunction(d.library, d.datasheet)) : cmp.differ;
   const pinDiffs = [
     ...dupes,
-    ...cmp.differ.map((d) => `pin ${d.number}: ${d.datasheet}, library ${d.library}`),
+    ...differ.map((d) => `pin ${d.number}: ${d.datasheet}, library ${d.library}`),
     ...cmp.missing.map((d) => `pin ${d.number} ${d.name} not on the library part`),
     ...cmp.extra.map((d) => `pin ${d.number} ${d.name} missing`),
   ];
+  const typeDiffs: string[] = [];
   for (const p of t.pins) {
     const q = formPins.get(p.number.toUpperCase());
-    if (q?.type && p.type && q.type !== p.type && !(epNumbers.has(p.number) || pinKey(p.name) === 'NC')) pinDiffs.push(`pin ${p.number} ${p.name}: ${q.type}, library ${p.type}`);
+    if (q?.type && p.type && q.type !== p.type && !(epNumbers.has(p.number) || pinKey(p.name) === 'NC')) (fit ? typeDiffs : pinDiffs).push(`pin ${p.number} ${p.name}: ${q.type}, library ${p.type}`);
   }
   // Pads.
   const land = footprintOf(f, 'land');
@@ -347,6 +396,17 @@ export function scoreForm(t: Truth, f: PartData, variant: string, o: ScoreOption
       const s = Math.max(Math.abs(got.w - want.w), Math.abs(got.h - want.h));
       pos = Math.max(pos, d);
       size = Math.max(size, s);
+      if (fit && want.w !== want.h) {
+        // The lead runs along the pad's long side: across the row. Along the row the pad must sit on its lead.
+        const acrossX = want.w > want.h;
+        const along = Math.abs(acrossX ? got.at.y - want.at.y : got.at.x - want.at.x);
+        const across = Math.abs(acrossX ? got.at.x - want.at.x : got.at.y - want.at.y);
+        const narrow = Math.abs(acrossX ? got.h - want.h : got.w - want.w);
+        if (along > tol + 1e-9) pads.diffs.push(`pad ${want.number} ${r3(along)} mm off its lead along the row`);
+        if (across > 0.3 + 1e-9) pads.diffs.push(`pad ${want.number} ${r3(across)} mm off across the row`);
+        if (narrow > 0.15 + 1e-9) pads.diffs.push(`pad ${want.number} ${got.w}×${got.h}, library ${want.w}×${want.h}`);
+        continue;
+      }
       if (d > tol + 1e-9) pads.diffs.push(`pad ${want.number} ${r3(d)} mm from its place`);
       if (s > tol + 1e-9) pads.diffs.push(`pad ${want.number} ${got.w}×${got.h}, library ${want.w}×${want.h}`);
     }
@@ -363,6 +423,7 @@ export function scoreForm(t: Truth, f: PartData, variant: string, o: ScoreOption
     variant,
     pinMapExact,
     pinDiffs,
+    typeDiffs,
     pads,
     flagged: failed.length > 0,
     failedChecks: failed,
@@ -456,9 +517,9 @@ export function compareWithBaseline(now: FamilyRow[], base: FamilyRow[], toleran
   return worse;
 }
 
-/** Families whose recorded forms had no wrong-but-passed part: the ones that may be switched on for automatic proposals. */
-export function clearedFamilies(recorded: FamilyRow[]): PackageFamily[] {
-  return recorded.filter((r) => r.parts > 0 && r.wrongPassed === 0).map((r) => r.family);
+/** Families with at least `minParts` recorded forms and no wrong-but-passed part: the ones that may be switched on for automatic proposals. */
+export function clearedFamilies(recorded: FamilyRow[], minParts = 5): PackageFamily[] {
+  return recorded.filter((r) => r.parts >= minParts && r.wrongPassed === 0).map((r) => r.family);
 }
 
 // ------------------------------------------------------------------ the gate for automatic proposals

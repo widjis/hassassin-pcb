@@ -4,7 +4,7 @@
 |---|---|
 | Document | `docs/06-agent-plugins.md` |
 | Version | 0.6 |
-| Status | **Approved on 2026-11-25 (0.6); AM1 done (A1, A2, A14, A3, A12, A13); AM2: A4–A6 built, their live check deferred (no Mouser key); A7 done; AM3: A9 and A10 done; A8 and A11 built, their recorded run deferred (no datasheets stored yet)** |
+| Status | **Approved on 2026-11-25 (0.6); AM1 done (A1, A2, A14, A3, A12, A13); AM2: A4–A6 built, their live check deferred (no Mouser key); A7 done; AM3: A9 and A10 done; A11 built with a first recorded run (61 parts); A8 built, its acceptance not met yet (28 of 61 forms with every value on its page)** |
 | Owner | Repository owner (widjis) |
 | Implementer | AI coding agent working in this repository |
 | Based on | Hassassin PCB 0.4.0 (tag `v0.4.0`) |
@@ -656,8 +656,11 @@ can be checked; an item is done only when all of them pass.
     a value not found is left empty, never guessed.
   - The extracted form is a **proposal**, stored with the part, until approved (A10).
   - Acceptance: for the benchmark parts (A11) every filled value has a page that contains it.
-  - *Built (2026-11-29); the acceptance is measured on A11's benchmark parts with recorded forms (A11's
-    `--forms` run reports it), so the tick waits for that run.*
+  - *Built (2026-11-29). Measured on A11's first recorded run (2026-11-29): 28 of 61 forms have every filled
+    value on its page; 103 of 3024 values (3.4 %) were not found where they were cited — mostly package
+    names written otherwise on the page (14), pin names and numbers, and ratings whose minus sign the PDF
+    text lost. The check lists each one, so they reach the review; the acceptance (every value) is not met,
+    so A8 stays open.*
     - **`propose_part_data`**: the fixed form — pins (number, name, type, unit), package (name, lead count,
       pitch, body width / length / height, lead span / length / width, exposed pad width / length, each as
       min / nom / max in mm), the recommended land pattern (pad length and width, row spacing, pitch,
@@ -756,7 +759,7 @@ can be checked; an item is done only when all of them pass.
   - Package families are switched on for automatic proposals one by one, only when their "wrong but
     passed" count is 0 on the benchmark; other families stay manual (the agent asks the user for the
     values).
-  - *Built (2026-11-29); the recorded run waits for a folder of stored datasheets and the agent's forms.*
+  - *Built (2026-11-29), with a first recorded run on 61 datasheets.*
     - **The set** (`apps/cli/bench/datasheet-parts.json`): 97 parts named in the official KiCad libraries
       (symbol, and footprint where the symbol has none), read from the local install or the downloaded copy;
       nothing of the libraries is copied into the repository. Two-terminal parts (14: resistors, capacitors,
@@ -825,6 +828,50 @@ can be checked; an item is done only when all of them pass.
       | pitch misread by 0.1 mm, drawing and land pattern alike | 27 | 27 | 0 |
       | lead span 0.3 mm off, no land pattern | 40 | 0 | 40 (40) |
       | the exposed pad left out | 2 | 1 | 1 (1) |
+
+    - **Recorded run, 2026-11-29.** The datasheets the KiCad symbols point to, fetched with the datasheets
+      plugin into `~/.cache/hassassin/datasheets` (62 of 77 addresses: the others gave 404, 403, a web page
+      instead of a PDF, a dead host or a timeout; resistors, capacitors, inductors, LEDs and connectors have
+      none). Each was read into a `propose_part_data` form by an agent (Claude Sonnet 5.5) that saw only the
+      datasheet's page text, never the library. One form was refused by the tool (a rating without a value).
+      Scored in **fit mode**: a datasheet and the library may name a pin differently (Gate / G,
+      PF0-OSC_IN / PF0, VSS_1 / VSS, 3V3 / VDD), type it by another convention, and give the
+      manufacturer's land pattern instead of KiCad's IPC one, so wrong is another function or a missing pin,
+      or a pad off its lead (along the row by more than 0.05 mm, across by more than 0.3 mm, 0.15 mm
+      narrower or wider).
+
+      | Family | Parts | Pin map right | Footprint built | Flagged | Wrong | Wrong but passed (one footprint path) |
+      |---|---|---|---|---|---|---|
+      | SOT | 17 | 13 | 1 | 12 | 4 | 0 |
+      | SOIC / TSSOP | 21 | 18 | 3 | 6 | 3 | 2 (2) |
+      | QFN / DFN | 10 | 8 | 0 | 3 | 2 | 2 (2) |
+      | QFP | 2 | 2 | 0 | 0 | 0 | 0 |
+      | LGA | 2 | 1 | 0 | 0 | 1 | 1 (1) |
+      | BGA | 6 | 5 | 0 | 3 | 1 | 0 |
+      | module | 2 | 1 | 0 | 2 | 1 | 0 |
+      | through-hole | 1 | 1 | 0 | 0 | 0 | 0 |
+      | **All** | **61** | **49** | **4** | **26** | **12** | **5** |
+
+      - Wrong and caught (7): pin tables the PDF text does not hold (BAT54C, MMBT3904, AO3401A, LM4990ITL
+        drawn as images: flagged by the pin count), a TO-252 tab listed as a pin, MAX3232's V+ / V− (VS+ /
+        VS− in the library) by the pin types, ESP32-S3-WROOM-1 IO19 / IO20 (USB_D− / D+ in the library).
+      - Wrong but passed (5): **STM32G431CBU6**, pins 16–19 one row off (the agent read the pin table's
+        wrong column: a real reading error no check sees); **DS3231MZ**, pins 5–12 N.C. where the library
+        has GND (the symbol's address is the DS3231 datasheet, not the DS3231M's); **LIS3DHTR** pin 10 RES
+        (the datasheet: connect to GND); **RP2040** SWD / QSPI_CSn (SWDIO / QSPI_SS); **CD4051BM** CH 4
+        IN/OUT where the library writes X4. Two are naming the comparison does not know, two differences
+        of the datasheet, one a real mistake. All five rest on one footprint path, so none would have gone
+        automatic.
+      - Footprints: only 4 forms gave both lead dimensions and a land pattern a standard package could be
+        built from; the drawings of most datasheets are images without text. Pad errors where built: 0.225
+        mm across the row and 0.4 mm in pad length against KiCad's IPC pads, within the fit tolerances (the
+        manufacturer's land pattern differs from IPC's).
+      - Families with at least 5 parts and none wrong but passed: SOT and BGA. They are **not switched on**
+        (`CLEARED_FAMILIES` stays empty) until the owner decides: the forms came from a benchmark agent, not
+        the app's own agent, and almost none of them can rest on two footprint paths, which automatic
+        proposals also need.
+      - `apps/cli/bench/datasheets-recorded.json` keeps the results (numbers only) as the recorded baseline:
+        `node apps/cli/bench/datasheets.ts --forms <folder> --baseline apps/cli/bench/datasheets-recorded.json`.
 
       What the checks cannot see: two signal names swapped (SDA / SCL, TXD / RXD) is caught only by a second
       source (`check_part_pins` against a library symbol, A7) or the person's review (A10); a footprint

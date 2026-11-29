@@ -18,6 +18,7 @@ import {
   mutationTable,
   newProject,
   packageFamily,
+  sameFunction,
   packageNameOf,
   pinsOfPackageName,
   runTool,
@@ -85,7 +86,18 @@ describe('A11 datasheet benchmark', () => {
     const rows = familyTable([s, scoreForm(truth, f, 'recorded')]);
     expect(rows).toEqual([{ family: 'SOIC/TSSOP', parts: 2, pinMapExact: 1, footprintBuilt: 2, maxPosError: 0, maxSizeError: 0, flagged: 0, wrong: 1, wrongPassed: 1, wrongPassedOnePath: 0 }]);
     expect(clearedFamilies(rows)).toEqual([]);
-    expect(clearedFamilies(familyTable([scoreForm(truth, f, 'recorded')]))).toEqual(['SOIC/TSSOP']);
+    expect(clearedFamilies(familyTable([scoreForm(truth, f, 'recorded')]), 1)).toEqual(['SOIC/TSSOP']);
+    // Too few parts to clear a family by default.
+    expect(clearedFamilies(familyTable([scoreForm(truth, f, 'recorded')]))).toEqual([]);
+  });
+
+  it('fit mode: the same function under another name is right, another function is wrong', () => {
+    for (const [a, b] of [['Gate', 'G'], ['PF0-OSC_IN', 'PF0'], ['VOUT', 'VO'], ['/HOLD or /RESET (IO3)', '~{HOLD}/~{RESET}/IO_{3}'], ['nRST', '~{RST}'], ['VSS_1', 'VSS'], ['3V3', 'VDD'], ['+IN A', '+'], ['PPAD', 'GND']] as [string, string][]) expect(sameFunction(a, b), `${a} / ${b}`).toBe(true);
+    for (const [a, b] of [['PB0', 'PC4'], ['SDA', 'SCL'], ['N.C.', 'GND'], ['IO19', 'USB_D-']] as [string, string][]) expect(sameFunction(a, b), `${a} / ${b}`).toBe(false);
+    const f = syntheticForm(truth);
+    const renamed: PartData = { ...f, pins: f.pins.map((p) => (p.number === '8' ? { ...p, name: 'VDD', type: 'passive' } : p)) };
+    expect(scoreForm(truth, renamed, 'recorded', { mode: 'fit' })).toMatchObject({ pinMapExact: true, typeDiffs: ['pin 8 VCC: passive, library power_in'] });
+    expect(scoreForm(truth, renamed, 'recorded').pinMapExact).toBe(false);
   });
 
   it('holds a release when a family got worse than the baseline', () => {

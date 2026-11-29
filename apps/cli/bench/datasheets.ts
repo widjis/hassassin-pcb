@@ -12,15 +12,19 @@
  *   mistake each. Measures false flags on correct forms, what the footprint builder can build and how close
  *   it comes, and which mistakes the checks catch.
  * - With `--forms <folder>`: the agent's recorded forms (`<MPN>.json`, as `get_part_data` returns them; the
- *   MPN with / replaced by _), and optionally the stored datasheet's page texts (`<MPN>.pages.json`, an
- *   array of strings) for the A8 measure. These clear package families for automatic proposals: a family
- *   with no wrong-but-passed part.
+ *   MPN with / replaced by _), or the agent's `propose_part_data` input, read as the tool reads it; the
+ *   stored datasheet's page texts from `<MPN>.pages.json` (an array of strings) or from the datasheets store
+ *   by SHA-256 (`--store`, default ~/.cache/hassassin/datasheets), for the A8 measure. Scored in fit mode
+ *   (see `scoreForm`). These clear package families for automatic proposals: at least 5 parts and no
+ *   wrong-but-passed part.
  * - `--baseline`: exit 1 when a family got worse than the recorded results (the release gate).
  */
 import { existsSync, readFileSync, writeFileSync } from 'node:fs';
+import { homedir } from 'node:os';
 import { basename, dirname, join } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import {
+  checkAgainstText,
   clearedFamilies,
   compareMutations,
   compareWithBaseline,
@@ -28,6 +32,7 @@ import {
   MUTATIONS,
   mutate,
   mutationTable,
+  readPartData,
   scoreForm,
   syntheticForm,
   truthOf,
@@ -49,6 +54,7 @@ const setPath = opt('--set') ?? join(here, 'datasheet-parts.json');
 const formsDir = opt('--forms');
 const tolerance = Number(opt('--tolerance') ?? 0.05);
 const verbose = args.includes('--verbose');
+const store = opt('--store') ?? join(homedir(), '.cache', 'hassassin', 'datasheets');
 
 const lib = kicadSystemLibrary();
 if (!lib) throw new Error('No KiCad libraries found: install KiCad, or set KICAD_SYMBOL_DIR and KICAD_FOOTPRINT_DIR');
@@ -111,17 +117,33 @@ if (!formsDir) {
 } else {
   const scores: PartScore[] = [];
   const noForm: string[] = [];
+  const refused: string[] = [];
   for (const t of truths) {
     const base = join(formsDir, t.mpn.replace(/[/\\]/g, '_'));
     if (!existsSync(`${base}.json`)) {
       noForm.push(t.mpn);
       continue;
     }
-    const f = JSON.parse(readFileSync(`${base}.json`, 'utf8')) as PartData;
-    const pages = existsSync(`${base}.pages.json`) ? (JSON.parse(readFileSync(`${base}.pages.json`, 'utf8')) as string[]) : null;
-    scores.push(scoreForm(t, f, 'recorded', { tolerance, pages }));
+    const raw = JSON.parse(readFileSync(`${base}.json`, 'utf8')) as Record<string, unknown>;
+    // The stored datasheet's pages: beside the form, or in the datasheets store by its SHA-256.
+    const sha = typeof raw.datasheet_sha256 === 'string' ? raw.datasheet_sha256 : (raw.datasheet as { sha256?: string } | undefined)?.sha256;
+    const pages = existsSync(`${base}.pages.json`) ? (JSON.parse(readFileSync(`${base}.pages.json`, 'utf8')) as string[]) : sha && existsSync(join(store, `${sha}.json`)) ? (JSON.parse(readFileSync(join(store, `${sha}.json`), 'utf8')) as { pages: string[] }).pages : null;
+    let f: PartData;
+    if (raw.check) f = raw as unknown as PartData;
+    else {
+      // propose_part_data's input, read as the tool reads it (a form it refuses is counted as refused).
+      try {
+        const form = readPartData(raw, pages ? pages.length : null);
+        f = { ...form, state: 'proposed', by: 'agent', at: '', check: pages ? { against: 'datasheet text', ...checkAgainstText(form, pages) } : { against: 'not available', values: 0, notOnPage: [] } };
+      } catch (e) {
+        refused.push(`${t.mpn} (${(e as Error).message})`);
+        continue;
+      }
+    }
+    scores.push(scoreForm(t, f, 'recorded', { tolerance, pages, mode: 'fit' }));
   }
   if (noForm.length) console.log(`No recorded form (left out): ${noForm.join(', ')}`);
+  if (refused.length) console.log(`Refused by propose_part_data (as the agent would be told): ${refused.join('; ')}`);
   const fam = familyTable(scores);
   printFamilies(`Recorded forms (${scores.length} parts)`, fam);
   const withPages = scores.filter((s) => s.values !== undefined);
@@ -129,7 +151,7 @@ if (!formsDir) {
   for (const s of scores.filter((x) => x.wrong)) console.log(`- ${s.flagged ? 'flagged' : 'PASSED'}: ${detail(s)}`);
   const cleared = clearedFamilies(fam);
   console.log(`\nFamilies with no wrong-but-passed part (may be switched on for automatic proposals): ${cleared.join(', ') || 'none'}`);
-  Object.assign(results, { mode: 'recorded', families: fam, cleared, a8: withPages.map((s) => ({ mpn: s.mpn, values: s.values, notOnPage: s.notOnPage })) });
+  Object.assign(results, { mode: 'recorded', refused: refused.length, families: fam, cleared, a8: withPages.map((s) => ({ mpn: s.mpn, values: s.values, notOnPage: s.notOnPage })) });
 }
 
 const out = opt('--out');

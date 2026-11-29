@@ -1,0 +1,416 @@
+{
+ "set": "datasheet-parts.json",
+ "tolerance": 0.05,
+ "parts": 97,
+ "mode": "recorded",
+ "refused": 1,
+ "families": [
+  {
+   "family": "SOT",
+   "parts": 17,
+   "pinMapExact": 13,
+   "footprintBuilt": 1,
+   "maxPosError": 0.028,
+   "maxSizeError": 0.05,
+   "flagged": 12,
+   "wrong": 4,
+   "wrongPassed": 0,
+   "wrongPassedOnePath": 0
+  },
+  {
+   "family": "SOIC/TSSOP",
+   "parts": 21,
+   "pinMapExact": 18,
+   "footprintBuilt": 3,
+   "maxPosError": 0.225,
+   "maxSizeError": 0.4,
+   "flagged": 6,
+   "wrong": 3,
+   "wrongPassed": 2,
+   "wrongPassedOnePath": 2
+  },
+  {
+   "family": "QFN/DFN",
+   "parts": 10,
+   "pinMapExact": 8,
+   "footprintBuilt": 0,
+   "maxPosError": null,
+   "maxSizeError": null,
+   "flagged": 3,
+   "wrong": 2,
+   "wrongPassed": 2,
+   "wrongPassedOnePath": 2
+  },
+  {
+   "family": "QFP",
+   "parts": 2,
+   "pinMapExact": 2,
+   "footprintBuilt": 0,
+   "maxPosError": null,
+   "maxSizeError": null,
+   "flagged": 0,
+   "wrong": 0,
+   "wrongPassed": 0,
+   "wrongPassedOnePath": 0
+  },
+  {
+   "family": "LGA",
+   "parts": 2,
+   "pinMapExact": 1,
+   "footprintBuilt": 0,
+   "maxPosError": null,
+   "maxSizeError": null,
+   "flagged": 0,
+   "wrong": 1,
+   "wrongPassed": 1,
+   "wrongPassedOnePath": 1
+  },
+  {
+   "family": "BGA",
+   "parts": 6,
+   "pinMapExact": 5,
+   "footprintBuilt": 0,
+   "maxPosError": null,
+   "maxSizeError": null,
+   "flagged": 3,
+   "wrong": 1,
+   "wrongPassed": 0,
+   "wrongPassedOnePath": 0
+  },
+  {
+   "family": "module",
+   "parts": 2,
+   "pinMapExact": 1,
+   "footprintBuilt": 0,
+   "maxPosError": null,
+   "maxSizeError": null,
+   "flagged": 2,
+   "wrong": 1,
+   "wrongPassed": 0,
+   "wrongPassedOnePath": 0
+  },
+  {
+   "family": "through-hole",
+   "parts": 1,
+   "pinMapExact": 1,
+   "footprintBuilt": 0,
+   "maxPosError": null,
+   "maxSizeError": null,
+   "flagged": 0,
+   "wrong": 0,
+   "wrongPassed": 0,
+   "wrongPassedOnePath": 0
+  }
+ ],
+ "cleared": [
+  "SOT",
+  "BGA"
+ ],
+ "a8": [
+  {
+   "mpn": "BAT54C",
+   "values": 28,
+   "notOnPage": 0
+  },
+  {
+   "mpn": "2N7002",
+   "values": 12,
+   "notOnPage": 1
+  },
+  {
+   "mpn": "MMBT3904",
+   "values": 8,
+   "notOnPage": 0
+  },
+  {
+   "mpn": "AO3401A",
+   "values": 5,
+   "notOnPage": 0
+  },
+  {
+   "mpn": "BSS138",
+   "values": 15,
+   "notOnPage": 2
+  },
+  {
+   "mpn": "IRLML6402",
+   "values": 25,
+   "notOnPage": 1
+  },
+  {
+   "mpn": "AP2112K-3.3",
+   "values": 43,
+   "notOnPage": 0
+  },
+  {
+   "mpn": "TLV75533PDBV",
+   "values": 40,
+   "notOnPage": 1
+  },
+  {
+   "mpn": "LP5907MFX-3.3",
+   "values": 39,
+   "notOnPage": 1
+  },
+  {
+   "mpn": "XC6206P332MR",
+   "values": 17,
+   "notOnPage": 0
+  },
+  {
+   "mpn": "MCP73831-2-OT",
+   "values": 21,
+   "notOnPage": 2
+  },
+  {
+   "mpn": "TLV62569DBV",
+   "values": 36,
+   "notOnPage": 0
+  },
+  {
+   "mpn": "USBLC6-2SC6",
+   "values": 35,
+   "notOnPage": 1
+  },
+  {
+   "mpn": "SN74LVC1G08DBVR",
+   "values": 39,
+   "notOnPage": 1
+  },
+  {
+   "mpn": "TMP102AIDRLR",
+   "values": 37,
+   "notOnPage": 1
+  },
+  {
+   "mpn": "LM1117DT-3.3",
+   "values": 28,
+   "notOnPage": 0
+  },
+  {
+   "mpn": "LM2596S-5.0",
+   "values": 20,
+   "notOnPage": 0
+  },
+  {
+   "mpn": "NE555D",
+   "values": 40,
+   "notOnPage": 0
+  },
+  {
+   "mpn": "MCP2551-I/SN",
+   "values": 46,
+   "notOnPage": 2
+  },
+  {
+   "mpn": "SN65HVD230D",
+   "values": 40,
+   "notOnPage": 1
+  },
+  {
+   "mpn": "MAX485ESA",
+   "values": 25,
+   "notOnPage": 2
+  },
+  {
+   "mpn": "ATECC608A-SSHDA",
+   "values": 40,
+   "notOnPage": 0
+  },
+  {
+   "mpn": "24LC256-I/SN",
+   "values": 42,
+   "notOnPage": 1
+  },
+  {
+   "mpn": "LM75BD",
+   "values": 42,
+   "notOnPage": 0
+  },
+  {
+   "mpn": "ATTINY85-20SU",
+   "values": 38,
+   "notOnPage": 0
+  },
+  {
+   "mpn": "W25Q32JVSSIQ",
+   "values": 45,
+   "notOnPage": 1
+  },
+  {
+   "mpn": "MAX3232ESE",
+   "values": 48,
+   "notOnPage": 0
+  },
+  {
+   "mpn": "MCP3008-I/SL",
+   "values": 41,
+   "notOnPage": 2
+  },
+  {
+   "mpn": "CD4051BM",
+   "values": 39,
+   "notOnPage": 0
+  },
+  {
+   "mpn": "DS3231MZ",
+   "values": 45,
+   "notOnPage": 5
+  },
+  {
+   "mpn": "TXB0104PWR",
+   "values": 59,
+   "notOnPage": 1
+  },
+  {
+   "mpn": "STM32F030F4P6",
+   "values": 72,
+   "notOnPage": 0
+  },
+  {
+   "mpn": "STM32L011F4P6",
+   "values": 69,
+   "notOnPage": 3
+  },
+  {
+   "mpn": "ADS1115IDGSR",
+   "values": 46,
+   "notOnPage": 0
+  },
+  {
+   "mpn": "TPS62160DGKR",
+   "values": 42,
+   "notOnPage": 0
+  },
+  {
+   "mpn": "TCA9548APWR",
+   "values": 74,
+   "notOnPage": 1
+  },
+  {
+   "mpn": "PCA9685PW",
+   "values": 76,
+   "notOnPage": 0
+  },
+  {
+   "mpn": "DRV8833PWPR",
+   "values": 58,
+   "notOnPage": 2
+  },
+  {
+   "mpn": "ESP32-C3",
+   "values": 75,
+   "notOnPage": 0
+  },
+  {
+   "mpn": "RP2040",
+   "values": 139,
+   "notOnPage": 0
+  },
+  {
+   "mpn": "STM32G431CBU6",
+   "values": 132,
+   "notOnPage": 3
+  },
+  {
+   "mpn": "CP2102N-A02-GQFN24",
+   "values": 91,
+   "notOnPage": 10
+  },
+  {
+   "mpn": "MAX98357AETE+T",
+   "values": 43,
+   "notOnPage": 0
+  },
+  {
+   "mpn": "LAN8720A-CP",
+   "values": 91,
+   "notOnPage": 2
+  },
+  {
+   "mpn": "FUSB302BMPX",
+   "values": 55,
+   "notOnPage": 1
+  },
+  {
+   "mpn": "BQ24075RGTR",
+   "values": 67,
+   "notOnPage": 1
+  },
+  {
+   "mpn": "HDC1080DMBR",
+   "values": 42,
+   "notOnPage": 0
+  },
+  {
+   "mpn": "TPD4E05U06DQAR",
+   "values": 44,
+   "notOnPage": 1
+  },
+  {
+   "mpn": "ATSAMD21G18A-AU",
+   "values": 108,
+   "notOnPage": 24
+  },
+  {
+   "mpn": "STM32F103C8T6",
+   "values": 125,
+   "notOnPage": 0
+  },
+  {
+   "mpn": "LSM6DS3TR-C",
+   "values": 39,
+   "notOnPage": 0
+  },
+  {
+   "mpn": "LIS3DHTR",
+   "values": 47,
+   "notOnPage": 2
+  },
+  {
+   "mpn": "TS5A3159AYZPR",
+   "values": 30,
+   "notOnPage": 0
+  },
+  {
+   "mpn": "OPA2376AIYZDR",
+   "values": 37,
+   "notOnPage": 1
+  },
+  {
+   "mpn": "LM4990ITL",
+   "values": 15,
+   "notOnPage": 0
+  },
+  {
+   "mpn": "MAX17261SEWL+T",
+   "values": 32,
+   "notOnPage": 2
+  },
+  {
+   "mpn": "TS3A24159YZPR",
+   "values": 41,
+   "notOnPage": 0
+  },
+  {
+   "mpn": "BQ51050BYFPR",
+   "values": 81,
+   "notOnPage": 22
+  },
+  {
+   "mpn": "ESP32-WROOM-32",
+   "values": 96,
+   "notOnPage": 1
+  },
+  {
+   "mpn": "ESP32-S3-WROOM-1",
+   "values": 101,
+   "notOnPage": 0
+  },
+  {
+   "mpn": "DS18B20",
+   "values": 18,
+   "notOnPage": 1
+  }
+ ]
+}
