@@ -297,6 +297,11 @@ the check on the placed part), and `propose_recommended` offers the datasheet's 
 (capacitors, pull-ups …) with the page of each value on a card; `place_recommended` places and wires them once
 you agree.
 
+When no library symbol agrees with the datasheet, the agent reads the datasheet and records what it says
+with `propose_part_data`: pins, package dimensions, the recommended land pattern and the ratings the design
+uses, each value with its page. The values are checked against the stored datasheet's text (those not on
+their page are listed) and the form is kept with the part as a proposal until you approve it.
+
 ### Autonomy and gates
 
 The Agent tab sets the project's autonomy (*Ask every time*, *Automatic within limits*, *Full*) and how many

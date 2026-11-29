@@ -127,7 +127,13 @@ export async function serveMcp(version: string): Promise<void> {
       delete rest.project;
       if (NEEDS_GEOMETRY.has(name)) await loadGeometry();
       const session = s;
-      const run = () => runLive(session, () => runTool(session.project, name, rest, toolContext()), TOOLS.find((t) => t.name === name)?.mutates ?? false);
+      // The datasheets a shared project keeps (A3), read from its server, to check forms against (A8).
+      const u0 = new URL(path);
+      const ctx = { ...toolContext(), datasheetPages: async (sha: string) => {
+        const r = await fetch(`${u0.origin}/api/agent/${link.id}/datasheets/${sha}?text=1&token=${encodeURIComponent(link.token)}`).catch(() => null);
+        return r?.ok ? ((await r.json()) as { pages: string[] }).pages : null;
+      } };
+      const run = () => runLive(session, () => runTool(session.project, name, rest, ctx), TOOLS.find((t) => t.name === name)?.mutates ?? false);
       if (!BOUND) return run();
       // Bound to a project for the in-app agent: its changes go through the project's gates (A13).
       session.project.guard = { bulkLimit: limitsOf(session.project.doc).bulkLimit ?? 5 };

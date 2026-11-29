@@ -193,6 +193,7 @@ import { buildFab, fabZip, zip } from '@hassassin/fab';
 import { computeGates, SPEC_FIELDS, type Spec } from './gates.ts';
 import { aiFlowOf, limitsOf, nextStage, STAGE_TITLES, type AiFlow } from './aiFlow.ts';
 import { choiceKey, chooseOps, limitBreaks, type ChoiceCandidate, type ChoiceOffer, type PartChoice } from './partChoice.ts';
+import { checkAgainstText, partDataKey, PartDataError, readPartData, type PartData } from './partData.ts';
 import { comparePins, familyQueries, isPowerNet, mpnMatch, packageFits, pinKey, recommendedKey, type Recommended, type RecommendedPart } from './partPlacement.ts';
 import { checkGate, GateError } from './agentGate.ts';
 import type { Project } from './project.ts';
@@ -206,6 +207,8 @@ export interface ToolContext {
   library?: Library;
   /** Progress of a long tool (autoroute): one line now and then, e.g. "Routing: 27/32 connections, round 2 · 1 s". */
   onProgress?: (line: string) => void;
+  /** The text of each page of a datasheet the project keeps (A3), by its SHA-256; null when it is not kept. */
+  datasheetPages?: (sha256: string) => Promise<string[] | null>;
 }
 
 const DEFAULT_LIBRARY = new Library();
@@ -3292,6 +3295,73 @@ export const TOOLS: ToolDef[] = [
       }
       apply(p, `Recommended parts for ${ref} placed`, [{ op: 'setMeta', key: recommendedKey(ref), value: { ...rec, state: 'placed', by, placed, at: new Date().toISOString() } satisfies Recommended }]);
       return { ref, placed, by, note: 'Placed and wired. Run run_erc, and update_pcb when the schematic is ready.' };
+    },
+  },
+  {
+    name: 'propose_part_data',
+    description:
+      'Record what the datasheet says about a part, in a fixed form: pins (number, name, type, unit), package (name, lead_count, pitch, body_width, body_length, body_height, lead_span, lead_length, lead_width, ep_width, ep_length: each {min, nom, max} in mm), the recommended land pattern when the datasheet gives one, and the absolute maximum and recommended operating values the design uses. EVERY value carries the page you read it on; a value you did not find is left out, never guessed or computed. The values are checked against the text of the stored datasheet (datasheet_sha256 from get_datasheet): those not on their page are listed, so fix the page or the value, or leave it out. The form is kept with the part as a proposal until the user approves it.',
+    mutates: true,
+    input: {
+      type: 'object',
+      properties: {
+        mpn: { type: 'string' },
+        manufacturer: { type: 'string' },
+        datasheet_sha256: { type: 'string', description: 'The stored copy (get_datasheet), so values are checked against its pages' },
+        datasheet: { type: 'string', description: 'Its address' },
+        package: { type: 'object', description: 'name: {value, page}; lead_count: {value, page}; pitch, body_width, body_length, body_height, lead_span, lead_length, lead_width, ep_width, ep_length: {min?, nom?, max?, page} in mm' },
+        pins: { type: 'array', items: { type: 'object', properties: { number: { type: 'string' }, name: { type: 'string' }, type: { type: 'string' }, unit: { type: 'string' }, page: { type: 'number' } }, required: ['number', 'name', 'page'] } },
+        land_pattern: { type: 'object', description: '{page, pad_length, pad_width, row_spacing (pad centre to pad centre across), pitch, ep_width, ep_length} in mm' },
+        abs_max: { type: 'array', items: { type: 'object', properties: { param: { type: 'string' }, min: { type: 'number' }, typ: { type: 'number' }, max: { type: 'number' }, unit: { type: 'string' }, page: { type: 'number' }, conditions: { type: 'string' } }, required: ['param', 'unit', 'page'] } },
+        recommended: { type: 'array', items: { type: 'object', properties: { param: { type: 'string' }, min: { type: 'number' }, typ: { type: 'number' }, max: { type: 'number' }, unit: { type: 'string' }, page: { type: 'number' }, conditions: { type: 'string' } }, required: ['param', 'unit', 'page'] } },
+      },
+      required: ['mpn', 'pins'],
+    },
+    run: async (p, a, ctx) => {
+      const sha = typeof a.datasheet_sha256 === 'string' ? a.datasheet_sha256.toLowerCase() : '';
+      const pages = sha && ctx.datasheetPages ? await ctx.datasheetPages(sha) : null;
+      if (sha && ctx.datasheetPages && !pages) throw new ToolError(`The project keeps no datasheet with SHA-256 ${sha.slice(0, 12)}…: store it with get_datasheet first.`);
+      let form;
+      try {
+        form = readPartData(a, pages ? pages.length : null);
+      } catch (e) {
+        if (e instanceof PartDataError) throw new ToolError(e.message);
+        throw e;
+      }
+      if (!form.pins.length && !form.package) throw new ToolError('The form is empty: give at least the pins or the package.');
+      const nums = new Set<string>();
+      for (const pin of form.pins) {
+        if (nums.has(pin.number)) throw new ToolError(`Pin ${pin.number} is listed twice.`);
+        nums.add(pin.number);
+      }
+      const check: PartData['check'] = pages ? { against: 'datasheet text', ...checkAgainstText(form, pages) } : { against: 'not available', values: 0, notOnPage: [] };
+      const rec: PartData = { ...form, state: 'proposed', by: 'agent', at: new Date().toISOString(), check };
+      apply(p, `Datasheet data of ${form.mpn} (proposed)`, [{ op: 'setMeta', key: partDataKey(form.mpn), value: rec }]);
+      return {
+        mpn: form.mpn,
+        state: 'proposed',
+        pins: form.pins.length,
+        package: form.package?.name?.value ?? null,
+        ratings: form.absMax.length + form.recommended.length,
+        check,
+        note:
+          check.against === 'not available'
+            ? 'Kept as a proposal, but not checked against the datasheet text (no stored copy): store it with get_datasheet and propose again.'
+            : check.notOnPage.length
+              ? `Kept as a proposal; ${check.notOnPage.length} value(s) are not on the page they cite: fix them or leave them out, and propose again.`
+              : `Kept as a proposal; all ${check.values} values are on the pages they cite. The user approves it in the review.`,
+      };
+    },
+  },
+  {
+    name: 'get_part_data',
+    description: 'The datasheet form kept for a part (propose_part_data): its values with their pages, its state (proposed, verified, rejected) and its check against the datasheet text.',
+    mutates: false,
+    input: { type: 'object', properties: { mpn: { type: 'string' } }, required: ['mpn'] },
+    run: (p, a) => {
+      const rec = p.doc.meta[partDataKey(str(a.mpn, 'mpn'))] as PartData | undefined;
+      if (!rec) throw new ToolError(`No datasheet form is kept for ${a.mpn}.`);
+      return rec;
     },
   },
   {

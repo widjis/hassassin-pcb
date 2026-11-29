@@ -339,6 +339,14 @@ export async function startServer(opts: ServerOptions) {
       // A datasheet the datasheets plugin keeps for this project (A3): the stored copy, by its SHA-256.
       const sha = parts[4].toLowerCase();
       if (!/^[0-9a-f]{64}$/.test(sha)) return json(res, 400, { error: 'Not a SHA-256' });
+      if (url.searchParams.get('text') === '1') {
+        // Its text per page, for checking datasheet forms (A8).
+        try {
+          return json(res, 200, JSON.parse(await readFile(join(pluginHost.pluginData('datasheets', id), `${sha}.json`), 'utf8')));
+        } catch {
+          return json(res, 404, { error: 'This project keeps no datasheet with that SHA-256.' });
+        }
+      }
       const file = join(pluginHost.pluginData('datasheets', id), `${sha}.pdf`);
       try {
         const data = await readFile(file);
@@ -528,7 +536,14 @@ export async function startServer(opts: ServerOptions) {
         const session = new AgentSession({
           model: agentModel!,
           runTool: async (name, args) => {
-            const run = () => runLive(live, () => runTool(live.project, name, args, { library }), TOOLS.find((t) => t.name === name)?.mutates ?? false);
+            const datasheetPages = async (sha: string) => {
+              try {
+                return (JSON.parse(await readFile(join(pluginHost.pluginData('datasheets', id), `${sha.replace(/[^0-9a-f]/gi, '')}.json`), 'utf8')) as { pages: string[] }).pages;
+              } catch {
+                return null;
+              }
+            };
+            const run = () => runLive(live, () => runTool(live.project, name, args, { library, datasheetPages }), TOOLS.find((t) => t.name === name)?.mutates ?? false);
             // The project's gates (A13) hold changes that need the user's OK.
             live.project.guard = guardOf(lp);
             try {

@@ -4,7 +4,7 @@
 |---|---|
 | Document | `docs/06-agent-plugins.md` |
 | Version | 0.6 |
-| Status | **Approved on 2026-11-25 (0.6); AM1 done (A1, A2, A14, A3, A12, A13); AM2: A4–A6 built, their live check deferred (no Mouser key); A7 done; AM3 next (A8)** |
+| Status | **Approved on 2026-11-25 (0.6); AM1 done (A1, A2, A14, A3, A12, A13); AM2: A4–A6 built, their live check deferred (no Mouser key); A7 done; AM3: A8 built (tick with A11), A9 next** |
 | Owner | Repository owner (widjis) |
 | Implementer | AI coding agent working in this repository |
 | Based on | Hassassin PCB 0.4.0 (tag `v0.4.0`) |
@@ -656,6 +656,25 @@ can be checked; an item is done only when all of them pass.
     a value not found is left empty, never guessed.
   - The extracted form is a **proposal**, stored with the part, until approved (A10).
   - Acceptance: for the benchmark parts (A11) every filled value has a page that contains it.
+  - *Built (2026-11-29); the acceptance is measured on A11's benchmark parts, so the tick waits for A11.*
+    - **`propose_part_data`**: the fixed form — pins (number, name, type, unit), package (name, lead count,
+      pitch, body width / length / height, lead span / length / width, exposed pad width / length, each as
+      min / nom / max in mm), the recommended land pattern (pad length and width, row spacing, pitch,
+      exposed pad), absolute maximum and recommended operating values (param, min / typ / max, unit,
+      conditions). Every value needs its page (refused without one, or past the datasheet's last page); a
+      value not found is left out; pins listed twice are refused.
+    - **Checked against the datasheet's text**, not the agent's word: with `datasheet_sha256` the tool reads
+      the stored copy's page text (the datasheets plugin's, through the server; the MCP server asks the
+      Hassassin server, `GET /api/agent/:id/datasheets/:sha?text=1`) and lists every value not on the page
+      it cites: numbers as the page writes them (−40, .95, 3,3, 1,234), names and package names with
+      spaces and dashes free. Without a stored copy the form is kept but marked *not checked*.
+    - **Kept with the part** as a proposal (`partData:<MPN>` in the project, state `proposed`, the check's
+      result with it) until the user approves it (A10); `get_part_data` reads it back. The agent's
+      instructions: when no library symbol agrees with the datasheet, read the datasheet and record it
+      with `propose_part_data`, then build the symbol and footprint from it.
+    - Tests: `apps/server/test/partData.test.ts` (a correct form with every value on its page; wrong name,
+      wrong pad width and wrong page listed; refusals; on the server, the agent's form checked against the
+      datasheet text the project keeps).
 - [ ] **A9. Deterministic checks.**
   - Pins: count matches the package name and drawing (for example QFN-32 = 32 + exposed pad), numbers
     unique and complete, names the same in every table of the datasheet that lists them, supply and
