@@ -9,7 +9,7 @@ import {
   type Ruleset,
 } from '@hassassin/core';
 import type { App } from '../app.ts';
-import { partDefOf, placeUnitOps, renameRefOps, setPartPropsOps, switchUnitOps, unitLetter, unitsOf, type FootprintSpec, type Op } from '@hassassin/core';
+import { PART_MARKS, partDefOf, partMarks, placeUnitOps, renameRefOps, setPartMarkOps, setPartPropsOps, switchUnitOps, unitLetter, unitsOf, type FootprintSpec, type Op } from '@hassassin/core';
 import { clear, h } from './dom.ts';
 import { openSymbolEditor } from './symbolEditor.ts';
 import { openFootprintGenerator } from './footprintGen.ts';
@@ -79,6 +79,22 @@ export function mountInspector(app: App, root: HTMLElement, helpRoot: HTMLElemen
     return h('div', { class: 'src' }, ...tags);
   };
 
+  /** What the manufacturer's files leave out (K1): one box per mark, for the whole part. */
+  const marksEl = (ref: string) => {
+    const box = h('div', { class: 'part-marks' });
+    const now = partMarks(app.doc!, ref);
+    for (const m of PART_MARKS) {
+      const input = h('input', { type: 'checkbox' }) as HTMLInputElement;
+      input.checked = now[m.key];
+      input.addEventListener('change', () => {
+        const ops = setPartMarkOps(app.doc!, ref, m.prop, input.checked);
+        if (!ops.length || !app.apply(`${m.label}: ${ref} ${input.checked ? 'on' : 'off'}`, ops)) render();
+      });
+      box.append(h('label', { title: m.help }, input, ` ${m.label}`));
+    }
+    return box;
+  };
+
   /** Editable part properties of a schematic symbol (all units and the board component follow). */
   const partForm = (n: DocNode) => {
     const ref = String(n.props.ref ?? n.name);
@@ -121,16 +137,7 @@ export function mountInspector(app: App, root: HTMLElement, helpRoot: HTMLElemen
         h('label', { class: 'k' }, 'Stored datasheet'),
         h('a', { href: `/api/agent/${app.projectAuth()!.id}/datasheets/${sha.toLowerCase()}?token=${encodeURIComponent(app.projectAuth()!.token)}`, target: '_blank', rel: 'noopener', title: `SHA-256 ${sha}` }, `Open the stored copy ↗`),
       );
-    const dnp = h('input', { type: 'checkbox', 'aria-label': 'Do not populate' }) as HTMLInputElement;
-    dnp.checked = !!n.props.dnp;
-    dnp.addEventListener('change', () =>
-      commit(`DNP ${ref}`, () =>
-        [...doc.nodes.values()]
-          .filter((x) => (x.type === 'symbol' && String(x.props.ref ?? x.name) === ref) || (x.type === 'element' && x.name === ref))
-          .map((x): Op => ({ op: 'setProp', uid: x.uid, key: 'dnp', value: dnp.checked || null })),
-      ),
-    );
-    form.append(h('label', { class: 'k' }, 'DNP'), h('label', {}, dnp, ' do not populate'));
+    form.append(h('span', { class: 'k' }, 'Production'), marksEl(ref));
     // Multi-unit parts: which unit this symbol is, and the units not placed yet (S12).
     const st = unitsOf(doc, n);
     if (st) {
@@ -186,8 +193,11 @@ export function mountInspector(app: App, root: HTMLElement, helpRoot: HTMLElemen
 
     const isPart = n.type === 'symbol' && !n.props.power;
     if (isPart) box.append(partForm(n));
-    const EDITED = new Set(['ref', 'Value', 'MPN', 'Manufacturer', 'Footprint', 'Datasheet', 'dnp', 'MechanicalPads']);
-    const props = Object.entries(n.props).filter(([k, v]) => v !== '' && !(isPart && EDITED.has(k)));
+    const EDITED = new Set(['ref', 'Value', 'MPN', 'Manufacturer', 'Footprint', 'Datasheet', 'MechanicalPads']);
+    // The marks of K1 have their own boxes, on the symbol and on the board component.
+    if (n.type === 'element') box.append(h('div', { class: 'part-form' }, h('span', { class: 'k' }, 'Production'), marksEl(n.name)));
+    const MARKS = new Set<string>(isPart || n.type === 'element' ? PART_MARKS.map((m) => m.prop) : []);
+    const props = Object.entries(n.props).filter(([k, v]) => v !== '' && !MARKS.has(k) && !(isPart && EDITED.has(k)));
     const kv = h('div', { class: 'kv' });
     if (n.type === 'net' && app.doc) {
       let pads = 0;

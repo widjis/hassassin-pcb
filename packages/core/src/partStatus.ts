@@ -9,6 +9,7 @@
  */
 import type { Op } from './commands.ts';
 import type { Doc } from './model.ts';
+import { isMarked } from './partMarks.ts';
 
 export const VERIFICATION = 'Verification';
 
@@ -29,7 +30,7 @@ export function unverifiedParts(doc: Doc): { ref: string; mpn: string; status: P
   const out = new Map<string, { ref: string; mpn: string; status: PartStatus; text: string; uid: string }>();
   for (const type of ['symbol', 'element'] as const)
     for (const n of doc.nodes.values()) {
-      if (n.type !== type || n.props.power || n.props.dnp) continue;
+      if (n.type !== type || n.props.power || isMarked(n.props.dnp)) continue;
       const ref = String(type === 'symbol' ? (n.props.ref ?? n.name) : n.name);
       if (ref.startsWith('#') || out.has(ref)) continue;
       const mpn = mpnOf(n.props);

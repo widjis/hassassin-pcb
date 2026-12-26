@@ -9,6 +9,7 @@
  * (the reverse of the importer).
  */
 import type { Doc, DocNode, Vec2 } from './model.ts';
+import { isMarked, PART_MARKS } from './partMarks.ts';
 import type { StyleEngine } from './style.ts';
 import { allSheets, sheetItems, sheetPath, symbolFrame, type SymbolFrame } from './schematic.ts';
 import { unplace } from './geom.ts';
@@ -141,6 +142,9 @@ function sheetToSym(f: SymbolFrame, p: Vec2): Vec2 {
 
 export function kicadSchematic(doc: Doc, engine: StyleEngine, opts: KicadSchematicOptions = {}): KicadSchematic {
   const warnings: string[] = [];
+  // KiCad 9 has no mark for parts left out of the position file and cannot read a file that has it (K1).
+  const noPos = [...new Set([...doc.nodes.values()].filter((n) => n.type === 'symbol' && !n.props.power && isMarked(n.props.exclude_from_pos_files)).map((n) => String(n.props.ref ?? n.name)))];
+  if (noPos.length) warnings.push(`The schematic needs KiCad 10 or later: ${noPos.join(', ')} left out of the placement file, a mark KiCad 9 does not have`);
   /** The footprint as KiCad looks it up (Library:Name): generic ones mapped where the match is clear. */
   const kicadFootprint = (sym: DocNode, ref: string): string => {
     const fp = String(sym.props.Footprint ?? '');
@@ -294,7 +298,7 @@ export function kicadSchematic(doc: Doc, engine: StyleEngine, opts: KicadSchemat
     const paper = frame?.size ?? (['A4', 'A3', 'A2', 'A1', 'A0'].find((k) => FRAME_SIZES[k]!.x >= maxX + 25 && FRAME_SIZES[k]!.y >= maxY + 25) ?? 'A0');
     const f = frame?.fields;
     const sheetUuid = s === rootSheet ? rootUuid : uuidFor(`sheetfile:${s.uid}`);
-    add(`(version 20250114)`);
+    add(`(version ${noPos.length ? 20260306 : 20250114})`);
     add(`(generator "hassassin_pcb")`);
     add(`(generator_version ${q(opts.version ?? '0.0')})`);
     add(`(uuid ${q(sheetUuid)})`);
@@ -396,7 +400,7 @@ export function kicadSchematic(doc: Doc, engine: StyleEngine, opts: KicadSchemat
       ];
       if (!isPower)
         for (const [k, v] of Object.entries(sym.props))
-          if (!['ref', 'unit', 'libId', 'partId', 'element', 'power', 'Value', 'Footprint', 'Datasheet', 'dnp', 'unitDef', 'mechanicalPads'].includes(k) && (typeof v === 'string' || typeof v === 'number') && String(v) !== '')
+          if (!['ref', 'unit', 'libId', 'partId', 'element', 'power', 'Value', 'Footprint', 'Datasheet', 'unitDef', 'mechanicalPads', ...PART_MARKS.map((m) => m.prop as string)].includes(k) && (typeof v === 'string' || typeof v === 'number') && String(v) !== '')
             parts.push(prop(k, String(v), null, true));
       const pins = isPower
         ? [`(pin "1" (uuid ${q(uuidFor(`pin:${sym.uid}`))}))`]
@@ -406,7 +410,7 @@ export function kicadSchematic(doc: Doc, engine: StyleEngine, opts: KicadSchemat
             .map((p) => `(pin ${q(String(p.props.number ?? p.name))} (uuid ${q(uuidFor(p.uid))}))`);
       const mirror = fr.mirror === 'x' || fr.mirror === 'y' ? ` (mirror ${fr.mirror})` : '';
       add(
-        `(symbol (lib_id ${q(libIdOf.get(sym.uid)!)}) (at ${sp(fr.origin)} ${n(fr.rot)})${mirror} (unit ${unit}) (exclude_from_sim no) (in_bom yes) (on_board yes) (dnp ${sym.props.dnp === true ? 'yes' : 'no'}) (uuid ${q(uuidFor(sym.uid))}) ` +
+        `(symbol (lib_id ${q(libIdOf.get(sym.uid)!)}) (at ${sp(fr.origin)} ${n(fr.rot)})${mirror} (unit ${unit}) (exclude_from_sim no) (in_bom ${isMarked(sym.props.exclude_from_bom) ? 'no' : 'yes'}) (on_board yes)${!isPower && isMarked(sym.props.exclude_from_pos_files) ? ' (in_pos_files no)' : ''} (dnp ${isMarked(sym.props.dnp) ? 'yes' : 'no'}) (uuid ${q(uuidFor(sym.uid))}) ` +
           `${parts.join(' ')} ${pins.join(' ')} (instances (project ${q(project)} (path ${q(instancePath(s))} (reference ${q(ref)}) (unit ${unit})))))`,
       );
     }

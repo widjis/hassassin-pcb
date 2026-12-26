@@ -129,6 +129,8 @@ import {
   addSymbolOp,
   applyOffersOps,
   buildBom,
+  partMarks,
+  setPartMarkOps,
   fpKey,
   genericPart,
   parseOffersCsv,
@@ -792,7 +794,7 @@ export const TOOLS: ToolDef[] = [
   },
   {
     name: 'list_parts',
-    description: 'All parts with reference, value, footprint, MPN, board position/side, and whether they appear in the schematic and on the board.',
+    description: 'All parts with reference, value, footprint, MPN, board position/side, whether they appear in the schematic and on the board, and marks (not populated, left out of BOM or placement).',
     mutates: false,
     input: { type: 'object', properties: {} },
     run: (p) => {
@@ -818,6 +820,12 @@ export const TOOLS: ToolDef[] = [
           });
           parts.set(n.name, x);
         }
+      }
+      for (const [ref, x] of parts) {
+        const m = partMarks(p.doc, ref);
+        if (m.dnp) x.dnp = true;
+        if (m.excludeBom) x.excludedFromBom = true;
+        if (m.excludePos) x.excludedFromPlacement = true;
       }
       return [...parts.values()].sort((a, b) => String(a.ref).localeCompare(String(b.ref), undefined, { numeric: true }));
     },
@@ -3024,9 +3032,9 @@ export const TOOLS: ToolDef[] = [
   },
   {
     name: 'set_part_info',
-    description: 'Set sourcing properties of a part on both schematic and board: mpn, manufacturer, datasheet (its address), datasheet_sha256 (the copy kept by the datasheets plugin), lcsc, mouser (Mouser part number), value, dnp (do not populate), mechanical_pads (pads that need no pin, for the pin ↔ pad check). rename gives the part a new reference (schematic units and board component together).',
+    description: 'Set sourcing properties of a part on both schematic and board: mpn, manufacturer, datasheet (its address), datasheet_sha256 (the copy kept by the datasheets plugin), lcsc, mouser (Mouser part number), value, dnp (do not populate: left out of BOM and placement), exclude_from_bom, exclude_from_placement, mechanical_pads (pads that need no pin, for the pin ↔ pad check). rename gives the part a new reference (schematic units and board component together).',
     mutates: true,
-    input: { type: 'object', properties: { ref: { type: 'string' }, mpn: { type: 'string' }, manufacturer: { type: 'string' }, datasheet: { type: 'string' }, datasheet_sha256: { type: 'string', description: 'SHA-256 of the datasheet stored for this project (get_datasheet)' }, lcsc: { type: 'string' }, mouser: { type: 'string', description: 'Mouser part number' }, value: { type: 'string' }, dnp: { type: 'boolean' }, rename: { type: 'string', description: 'New reference, e.g. R12' }, mechanical_pads: { type: 'string', description: 'Footprint pads that need no symbol pin (mounting tabs, unused exposed pad, no-connect pads), e.g. "MP1, MP2, 25"' } }, required: ['ref'] },
+    input: { type: 'object', properties: { ref: { type: 'string' }, mpn: { type: 'string' }, manufacturer: { type: 'string' }, datasheet: { type: 'string' }, datasheet_sha256: { type: 'string', description: 'SHA-256 of the datasheet stored for this project (get_datasheet)' }, lcsc: { type: 'string' }, mouser: { type: 'string', description: 'Mouser part number' }, value: { type: 'string' }, dnp: { type: 'boolean' }, exclude_from_bom: { type: 'boolean' }, exclude_from_placement: { type: 'boolean', description: 'Not in the pick-and-place file, e.g. soldered by hand' }, rename: { type: 'string', description: 'New reference, e.g. R12' }, mechanical_pads: { type: 'string', description: 'Footprint pads that need no symbol pin (mounting tabs, unused exposed pad, no-connect pads), e.g. "MP1, MP2, 25"' } }, required: ['ref'] },
     run: (p, a) => {
       const ref = str(a.ref, 'ref');
       if (typeof a.datasheet_sha256 === 'string' && a.datasheet_sha256.trim() && !/^[0-9a-f]{64}$/i.test(a.datasheet_sha256.trim())) throw new ToolError('datasheet_sha256 must be the 64-character SHA-256 that get_datasheet returned.');
@@ -3036,7 +3044,8 @@ export const TOOLS: ToolDef[] = [
       // A new MPN brings its own review status (A10), or none.
       if (typeof a.mpn === 'string') props.Verification = a.mpn.trim() ? verificationFor(p.doc, a.mpn.trim()) : null;
       const ops = setPartPropsOps(p.doc, ref, props);
-      if (typeof a.dnp === 'boolean') for (const n of p.doc.nodes.values()) if ((n.type === 'symbol' && String(n.props.ref ?? n.name) === ref) || (n.type === 'element' && n.name === ref)) ops.push({ op: 'setProp', uid: n.uid, key: 'dnp', value: a.dnp || null });
+      const marks = Object.entries({ dnp: 'dnp', exclude_from_bom: 'exclude_from_bom', exclude_from_placement: 'exclude_from_pos_files' } as const).filter(([k]) => typeof a[k] === 'boolean');
+      for (const [k, prop] of marks) ops.push(...setPartMarkOps(p.doc, ref, prop, a[k] as boolean));
       if (!resolveTargets(p, ref).length) throw new ToolError(`No part ${ref}`);
       if (typeof a.rename === 'string' && a.rename.trim() && a.rename.trim() !== ref) {
         try {
@@ -3046,7 +3055,7 @@ export const TOOLS: ToolDef[] = [
         }
       }
       apply(p, `Part info ${ref}`, ops);
-      return { ref: typeof a.rename === 'string' && a.rename.trim() ? a.rename.trim() : ref, set: props, ...(typeof a.dnp === 'boolean' ? { dnp: a.dnp } : {}) };
+      return { ref: typeof a.rename === 'string' && a.rename.trim() ? a.rename.trim() : ref, set: props, ...Object.fromEntries(marks.map(([k]) => [k, a[k]])) };
     },
   },
   {

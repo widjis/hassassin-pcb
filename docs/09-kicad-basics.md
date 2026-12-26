@@ -3,8 +3,8 @@
 | | |
 |---|---|
 | Document | `docs/09-kicad-basics.md` |
-| Version | 0.1 |
-| Status | **Draft, waiting for the owner's approval.** Proposed order: KM1–KM3 before D3 of [07-desktop-app.md](07-desktop-app.md), KM4 after 07 |
+| Version | 0.2 |
+| Status | **Approved on 2026-12-26 (0.2).** Order: KM1–KM3 before D3 of [07-desktop-app.md](07-desktop-app.md), KM4 after 07 |
 | Owner | Repository owner (widjis) |
 | Implementer | AI coding agent working in this repository |
 | Based on | Hassassin PCB at `6b33aa5` (after D2) |
@@ -57,7 +57,7 @@ all of them pass.
 
 ### Milestone KM1 — files that can be trusted
 
-- [ ] **K1. Parts that are not populated.**
+- [x] **K1. Parts that are not populated.**
   - The fabrication BOM and placement file leave out parts marked *Do not populate*. The ZIP's README lists
     them by reference, so the manufacturer sees that they are left out on purpose. Their copper, mask,
     paste and silkscreen stay as they are.
@@ -67,6 +67,23 @@ all of them pass.
   - One function decides what is in the BOM, for the Parts panel, the `bom` tool and the fabrication ZIP.
   - Acceptance: the probe board of the review gives a BOM and placement file without the marked part; the
     panel, the tool and the ZIP list the same parts; the marks survive KiCad → Hassassin → KiCad.
+  - *Built (2026-12-26):* `packages/core/src/partMarks.ts`. The marks are the properties `dnp`,
+    `exclude_from_bom` and `exclude_from_pos_files`; a part has a mark when its symbol or its board component
+    has it. `partEntries` lists every part once, and the Parts panel, the `bom` tool and the ZIP's two files
+    are made from it.
+    - Update PCB sets and clears the first two as in the schematic. The position mark is only set, because
+      KiCad footprints carry it on their own (mounting holes).
+    - `set_part_info` takes `dnp`, `exclude_from_bom` and `exclude_from_placement`; `list_parts` shows them.
+    - The ZIP's README names the parts left out, and parts that are in the BOM but not on the board.
+    - KiCad 9 schematics have no position mark. A schematic with such a part is exported in KiCad 10's
+      format, and the export says so; the others stay readable by KiCad 9.
+    - Tests: `packages/tools/test/part-marks-k1.test.ts` (8), one of them against `kicad-cli` 10.0.7: its
+      position file and BOM leave out the same parts. KiCad 9 is not installed here.
+    - On the solar board, `JP1` ("DO NOT FIT") and the four mounting holes are no longer in the placement
+      file, nor in the BOM; its Gerbers and drill files are the same byte for byte.
+    - Checked in the browser: the boxes in the inspector of a board part, undo, the lines in the Parts
+      panel. The boxes on a schematic symbol use the same code and were not looked at there.
+    - Marks inside a `.kicad_mod` library footprint are not read; only those of placed parts are.
 - [ ] **K2. No wrong drilling.**
   - While blind, buried and micro vias are out of scope (05), the fabrication export refuses a board that
     has them, says how many and where, and writes no ZIP. DRC reports each one as an error, and the import
@@ -207,19 +224,18 @@ that completes it, and adds the commit id after the item name.
 - Every approved change is recorded below, with the date and a short reason, and the document version
   goes up (0.2, 0.3 …).
 
-### Open questions for the owner
+### Owner's answers to the open questions (2026-12-26)
 
-1. **Order:** KM1–KM3 before the desktop work goes on (D3), and KM4 after it (proposed), or only KM1 and KM2
-   before it?
-2. **Theme:** should the app start by following the system (proposed) or stay dark until changed? And should
-   the board canvas turn light too (proposed), or always stay dark as the layer colours are made for that?
-3. **Blind vias:** refuse the fabrication export (proposed), or export with a warning?
+1. Order: KM1–KM3 before the desktop work goes on (D3), KM4 after it.
+2. Theme: the app starts by following the system, and the board canvas turns light too (K7).
+3. Blind vias: the fabrication export is refused until they are converted (K2).
 
 ### Change log
 
 | Version | Date | Change | Approved by |
 |---|---|---|---|
 | 0.1 | 2026-12-26 | First draft, from the review of KiCad's basic features; light and dark theme added by the owner. | Order by the owner in chat ("Tulis rencana dulu"); scope not yet approved |
+| 0.2 | 2026-12-26 | Approved with the three proposals as they were (order, theme, blind vias). | Owner (widjis), in chat: "Setuju, mulai K1" |
 
 ## Approval
 
@@ -227,4 +243,4 @@ By approving, the owner agrees to the scope, the acceptance criteria and the wor
 
 | Role | Name | Date | Version approved |
 |---|---|---|---|
-| Owner | | | |
+| Owner | widjis | 2026-12-26 | 0.2 |

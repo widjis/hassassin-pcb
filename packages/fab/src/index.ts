@@ -1,7 +1,7 @@
 /**
  * Fabrication package: Gerbers, drill files, BOM and pick-and-place, bundled as a ZIP.
  */
-import { unverifiedParts } from '@hassassin/core';
+import { buildBom, partEntries, unverifiedParts } from '@hassassin/core';
 import { collectCopper, type Doc, type StyleEngine, type Vec2 } from '@hassassin/core';
 import { collectHoles, excellon } from './excellon.ts';
 import { copperGerber, graphicsGerber, padLayerGerber, type GerberLayerSpec } from './gerber.ts';
@@ -28,28 +28,15 @@ const csv = (rows: (string | number)[][]) =>
 const safe = (s: string) => s.replace(/[^A-Za-z0-9._-]+/g, '_');
 const layerFile = (l: string) => l.replace(/[^A-Za-z0-9]+/g, '_');
 
+/** The BOM of one board: the same lines as the Parts panel and the `bom` tool. */
 export function bomCsv(doc: Doc): string {
-  const groups = new Map<string, { refs: string[]; value: string; footprint: string; mpn: string; mfr: string }>();
-  for (const n of doc.nodes.values()) {
-    if (n.type !== 'element') continue;
-    const value = String(n.props.Value ?? '');
-    const footprint = String(n.props.Footprint ?? '');
-    const mpn = String(n.props.MPN ?? n.props['Manufacturer Part Number'] ?? n.props.LCSC ?? '');
-    const mfr = String(n.props.Manufacturer ?? n.props.MFR ?? '');
-    const key = [value, footprint, mpn].join('\u0000');
-    const g = groups.get(key) ?? { refs: [], value, footprint, mpn, mfr };
-    g.refs.push(n.name);
-    groups.set(key, g);
-  }
-  const natural = (a: string, b: string) => a.localeCompare(b, undefined, { numeric: true });
-  const rows = [...groups.values()].map((g) => ({ ...g, refs: g.refs.sort(natural) })).sort((a, b) => natural(a.refs[0]!, b.refs[0]!));
-  return csv([['Designators', 'Qty', 'Value', 'Footprint', 'MPN', 'Manufacturer'], ...rows.map((g) => [g.refs.join(' '), g.refs.length, g.value, g.footprint, g.mpn, g.mfr])]);
+  return csv([['Designators', 'Qty', 'Value', 'Footprint', 'MPN', 'Manufacturer'], ...buildBom(doc).lines.map((l) => [l.refs.join(' '), l.qty, l.value, l.footprint, l.mpn, l.manufacturer])]);
 }
 
 export function placementCsv(doc: Doc, engine: StyleEngine): string {
   const rows: (string | number)[][] = [['Designator', 'Value', 'Footprint', 'X (mm)', 'Y (mm)', 'Rotation', 'Side']];
-  const els = [...doc.nodes.values()].filter((n) => n.type === 'element').sort((a, b) => a.name.localeCompare(b.name, undefined, { numeric: true }));
-  for (const n of els) {
+  for (const { ref, marks, element: n } of partEntries(doc).sort((a, b) => a.ref.localeCompare(b.ref, undefined, { numeric: true }))) {
+    if (!n || marks.dnp || marks.excludePos) continue;
     const p = engine.get(n.uid, 'position')?.value as Vec2 | undefined;
     if (!p) continue;
     const rot = Number(engine.get(n.uid, 'rotation')?.value ?? 0);
@@ -57,6 +44,20 @@ export function placementCsv(doc: Doc, engine: StyleEngine): string {
     rows.push([n.name, String(n.props.Value ?? ''), String(n.props.Footprint ?? ''), Number(p.x.toFixed(4)), Number((-p.y).toFixed(4)), Number(rot.toFixed(2)), side]);
   }
   return csv(rows);
+}
+
+/** What the BOM and the placement file leave out, or list without a place on the board (K1). */
+function leftOutNotes(doc: Doc): string[] {
+  const parts = partEntries(doc);
+  const refs = (f: (p: (typeof parts)[number]) => boolean) => parts.filter(f).map((p) => p.ref).sort((a, b) => a.localeCompare(b, undefined, { numeric: true })).join(', ');
+  return (
+    [
+      ['Not populated (DNP), left out of the BOM and the placement file on purpose', refs((p) => p.marks.dnp)],
+      ['Left out of the BOM on purpose', refs((p) => !p.marks.dnp && p.marks.excludeBom)],
+      ['Left out of the placement file on purpose', refs((p) => !p.marks.dnp && p.marks.excludePos)],
+      ['In the BOM but not on the board (run Update PCB)', refs((p) => !p.element && !p.marks.dnp && !p.marks.excludeBom)],
+    ] as const
+  ).flatMap(([text, list]) => (list ? [`${text}: ${list}`] : []));
 }
 
 export function buildFab(doc: Doc, engine: StyleEngine, layerNames: string[], title: string): FabResult {
@@ -70,6 +71,8 @@ export function buildFab(doc: Doc, engine: StyleEngine, layerNames: string[], ti
   // Parts whose symbol and footprint nobody verified against the datasheet (A10) are listed first.
   const unverified = unverifiedParts(doc);
   if (unverified.length) notes.push(`${unverified.length} part(s) not verified: ${unverified.map((u) => `${u.ref} (${u.mpn}, ${u.status})`).join(', ')}`);
+
+  notes.push(...leftOutNotes(doc));
 
   copper.forEach((l, i) => {
     const pos = i === 0 ? 'Top' : i === copper.length - 1 ? 'Bot' : 'Inr';

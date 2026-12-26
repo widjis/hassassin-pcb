@@ -64,3 +64,4 @@ export * from './stitch.ts';
 export * from './sourceTrust.ts';
 export * from './candidates.ts';
 export * from './partStatus.ts';
+export * from './partMarks.ts';

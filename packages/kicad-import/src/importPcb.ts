@@ -294,6 +294,11 @@ export function importKicadPcb(text: string, fileName = 'board.kicad_pcb'): Impo
     }
     const descr = str(child(fp, 'descr')?.[1]);
     if (descr) props.Description = descr;
+    // Marks for the files of the manufacturer (K1); KiCad 5 called parts left out of both "virtual".
+    const attrs = (child(fp, 'attr') ?? []).slice(1).map((a) => str(a));
+    if (attrs.includes('dnp')) props.dnp = true;
+    if (attrs.includes('exclude_from_bom') || attrs.includes('virtual')) props.exclude_from_bom = true;
+    if (attrs.includes('exclude_from_pos_files') || attrs.includes('virtual')) props.exclude_from_pos_files = true;
 
     const el = addNode(doc, comps.uid, {
       ...(uidOf(fp) ? { uid: uidOf(fp)! } : {}),

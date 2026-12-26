@@ -197,6 +197,11 @@ export function importKicadSchematic(input: SchFiles, existing?: Doc): SchImport
           const v = str(p[2]);
           if (k && v !== undefined) props[k === 'Reference' ? 'ref' : k] = v;
         }
+        // Marks for the files of the manufacturer (K1).
+        const flagIs = (k: string, v: string) => str(child(e, k)?.[1]) === v;
+        if (flagIs('dnp', 'yes')) props.dnp = true;
+        if (flagIs('in_bom', 'no')) props.exclude_from_bom = true;
+        if (flagIs('in_pos_files', 'no')) props.exclude_from_pos_files = true;
         const instRef = str(child(child(child(child(e, 'instances') ?? [], 'project') ?? [], 'path') ?? [], 'reference')?.[1]);
         if (instRef && (!props.ref || String(props.ref).includes('?'))) props.ref = instRef;
         if (!lib) {

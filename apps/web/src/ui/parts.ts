@@ -418,6 +418,8 @@ export function mountParts(app: App, root: HTMLElement, hooks: PartsHooks): void
         { class: 'dim', style: 'font-size:11px;margin:4px 0' },
         [bom.missingMpn && `${bom.missingMpn} without MPN`, bom.noOffer && `${bom.noOffer} without price data`, bom.shortStock && `${bom.shortStock} short on stock`].filter(Boolean).join(' · ') || 'Every line has an MPN and a priced offer.',
       ),
+      bom.leftOut.dnp.length ? h('div', { class: 'dim', style: 'font-size:11px;margin:4px 0' }, `Not populated: ${bom.leftOut.dnp.join(', ')}`) : '',
+      bom.leftOut.excluded.length ? h('div', { class: 'dim', style: 'font-size:11px;margin:4px 0' }, `Left out of the BOM: ${bom.leftOut.excluded.join(', ')}`) : '',
     );
     const mpns = [...new Set(bom.lines.map((l) => l.mpn).filter(Boolean))];
     if (hooks.session?.())

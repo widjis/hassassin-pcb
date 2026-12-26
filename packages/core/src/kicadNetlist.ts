@@ -8,6 +8,7 @@
  * library footprints where there is a clear match, so KiCad can find them.
  */
 import type { Doc, DocNode } from './model.ts';
+import { isMarked, PART_MARKS } from './partMarks.ts';
 import type { StyleEngine } from './style.ts';
 import { extractNetlist, noConnectPins } from './netlist.ts';
 import { allSheets, sheetPath } from './schematic.ts';
@@ -155,7 +156,7 @@ export function kicadNetlist(doc: Doc, engine: StyleEngine, opts: KicadNetlistOp
     const ds = str(p.Datasheet);
     if (ds && ds !== '~') line(3, `(datasheet ${q(ds)})`);
     if (p.Description) line(3, `(description ${q(str(p.Description))})`);
-    const fields = Object.entries(p).filter(([k, v]) => !INTERNAL.has(k) && k !== 'dnp' && (typeof v === 'string' || typeof v === 'number') && String(v) !== '');
+    const fields = Object.entries(p).filter(([k, v]) => !INTERNAL.has(k) && !PART_MARKS.some((m) => m.prop === k) && (typeof v === 'string' || typeof v === 'number') && String(v) !== '');
     line(3, '(fields');
     if (fp) line(4, `(field (name "Footprint") ${q(fp)})`);
     if (ds && ds !== '~') line(4, `(field (name "Datasheet") ${q(ds)})`);
@@ -166,7 +167,7 @@ export function kicadNetlist(doc: Doc, engine: StyleEngine, opts: KicadNetlistOp
       line(3, `(property (name "Sheetname") (value ${q(sheetPath(doc, sheet) === '/' ? 'Root' : sheet.name)}))`);
       line(3, `(property (name "Sheetfile") (value ${q(typeof sheet.props.file === 'string' ? sheet.props.file : source)}))`);
     }
-    if (p.dnp === true) line(3, '(property (name "dnp") (value "1"))');
+    for (const m of PART_MARKS) if (isMarked(p[m.prop])) line(3, `(property (name "${m.prop}") (value "1"))`);
     line(3, '(sheetpath');
     line(4, `(names ${q(sheet ? sheetPath(doc, sheet) : '/')})`);
     line(4, `(tstamps ${q(sheet ? sheetStamps(doc, sheet) : '/')})`);

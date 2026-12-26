@@ -799,7 +799,9 @@ $('schKicadBtn').addEventListener('click', () => {
   a.download = `${base}-kicad.zip`;
   a.click();
   setTimeout(() => URL.revokeObjectURL(a.href), 1000);
-  app.say(`Exported ${base}-kicad.zip — ${r.sheets} sheet${r.sheets === 1 ? '' : 's'}, ${r.symbols} parts; open ${r.root} in KiCad${r.warnings.length ? ` · ${r.warnings.length} footprint${r.warnings.length === 1 ? '' : 's'} without a KiCad match` : ''}`);
+  const other = r.warnings.filter((w) => !/no KiCad footprint/.test(w));
+  const noFp = r.warnings.length - other.length;
+  app.say(`Exported ${base}-kicad.zip — ${r.sheets} sheet${r.sheets === 1 ? '' : 's'}, ${r.symbols} parts; open ${r.root} in KiCad${noFp ? ` · ${noFp} footprint${noFp === 1 ? '' : 's'} without a KiCad match` : ''}${other.length ? ` · ${other.join(' · ')}` : ''}`);
 });
 $('backBtn').addEventListener('click', () => {
   if (!app.doc || !app.engine) return app.say('Open or create a project first.');

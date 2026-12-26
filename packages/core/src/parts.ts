@@ -6,6 +6,7 @@
  * "part:<id>" and "fp:<name>"), so a project file is self-contained and two people
  * adding different parts at once never overwrite each other.
  */
+import { partEntries } from './partMarks.ts';
 import { partStatusOf, type PartStatus } from './partStatus.ts';
 import type { Op } from './commands.ts';
 import type { Doc, DocNode, Vec2 } from './model.ts';
@@ -330,6 +331,8 @@ export interface BomResult {
   missingMpn: number;
   noOffer: number;
   shortStock: number;
+  /** Parts that are not in the lines: not populated, or excluded from the BOM (K1). */
+  leftOut: { dnp: string[]; excluded: string[] };
 }
 
 /** Unit price for a quantity (largest break not above it; below the first break, the first). */
@@ -346,27 +349,18 @@ export function unitPrice(o: Offer, qty: number): number | null {
  * distributor plugin for this view (by lower-case MPN), used next to the stored ones and never stored.
  */
 export function buildBom(doc: Doc, boards = 1, live?: Map<string, Offer[]>): BomResult {
-  // Component source: PCB components, plus schematic-only symbols (not yet on the board).
-  const byRef = new Map<string, Record<string, unknown>>();
-  for (const n of doc.nodes.values()) {
-    if (n.type === 'symbol' && !n.props.power) {
-      const ref = String(n.props.ref ?? n.name);
-      if (!byRef.has(ref)) byRef.set(ref, { ...n.props });
-    }
-  }
-  for (const n of doc.nodes.values()) {
-    if (n.type !== 'element') continue;
-    const prev = byRef.get(n.name) ?? {};
-    byRef.set(n.name, { ...prev, ...Object.fromEntries(Object.entries(n.props).filter(([, v]) => v !== '' && v !== undefined)), placeholder: !!n.props.placeholder });
-  }
   const groups = new Map<string, BomLine>();
-  for (const [ref, p] of byRef) {
-    if (ref.startsWith('#') || p.dnp || p['exclude_from_bom']) continue;
+  const leftOut: BomResult['leftOut'] = { dnp: [], excluded: [] };
+  for (const { ref, props: p, marks } of partEntries(doc)) {
+    if (marks.dnp || marks.excludeBom) {
+      leftOut[marks.dnp ? 'dnp' : 'excluded'].push(ref);
+      continue;
+    }
     const mpn = String(p.MPN ?? p['Manufacturer Part Number'] ?? p.LCSC ?? '');
     const value = String(p.Value ?? '');
     const footprint = String(p.Footprint ?? '');
     const key = `${mpn}|${value}|${footprint}`;
-    const line = groups.get(key) ?? { refs: [], value, footprint, mpn, manufacturer: String(p.Manufacturer ?? ''), partId: String(p.partId ?? ''), qty: 0, placeholder: false, issues: [] };
+    const line = groups.get(key) ?? { refs: [], value, footprint, mpn, manufacturer: String(p.Manufacturer ?? p.MFR ?? ''), partId: String(p.partId ?? ''), qty: 0, placeholder: false, issues: [] };
     line.refs.push(ref);
     line.qty++;
     line.placeholder ||= !!p.placeholder;
@@ -375,7 +369,8 @@ export function buildBom(doc: Doc, boards = 1, live?: Map<string, Offer[]>): Bom
     if (!line.status || st === 'unverified' || (st === 'proposed' && line.status === 'verified')) line.status = st;
     groups.set(key, line);
   }
-  const res: BomResult = { lines: [], boards, total: {}, missingMpn: 0, noOffer: 0, shortStock: 0 };
+  for (const l of Object.values(leftOut)) l.sort((a, b) => a.localeCompare(b, undefined, { numeric: true }));
+  const res: BomResult = { lines: [], boards, total: {}, missingMpn: 0, noOffer: 0, shortStock: 0, leftOut };
   const byMpn = new Map<string, PartDef>();
   for (const p of projectParts(doc)) if (p.properties?.MPN && p.offers?.length) byMpn.set(p.properties.MPN.toLowerCase(), p);
   for (const line of groups.values()) {

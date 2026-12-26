@@ -7,12 +7,15 @@
  *     board, or a placeholder when the footprint is not known,
  *   - a component whose footprint changed in the schematic (or that still has a
  *     placeholder) is rebuilt in place with the new footprint, keeping position/rotation,
- *   - part properties (value, MPN, manufacturer…) are copied onto the component,
+ *   - part properties (value, MPN, manufacturer…) are copied onto the component; "do not populate" and
+ *     "exclude from BOM" are set and cleared as in the schematic, "exclude from position files" is only set
+ *     (KiCad footprints carry it on their own, e.g. mounting holes),
  *   - components only on the PCB are reported, never deleted.
  */
 import type { Op } from './commands.ts';
 import type { Doc, DocNode, Vec2 } from './model.ts';
 import { newUid } from './model.ts';
+import { isMarked, PART_MARKS, type PartMark } from './partMarks.ts';
 import type { StyleEngine } from './style.ts';
 import type { Netlist } from './netlist.ts';
 import { emptyBox, growBox } from './geom.ts';
@@ -54,6 +57,7 @@ interface SymInfo {
   value: string;
   footprint: string;
   props: Record<string, string>;
+  marks: Set<PartMark>;
   pins: { number: string; name: string }[];
 }
 
@@ -62,8 +66,9 @@ function symbolsByRef(doc: Doc): Map<string, SymInfo> {
   for (const n of doc.nodes.values()) {
     if (n.type !== 'symbol' || n.props.power) continue;
     const ref = String(n.props.ref ?? n.name);
-    const info = out.get(ref) ?? { ref, value: String(n.props.Value ?? ''), footprint: String(n.props.Footprint ?? ''), props: {}, pins: [] };
+    const info = out.get(ref) ?? { ref, value: String(n.props.Value ?? ''), footprint: String(n.props.Footprint ?? ''), props: {}, marks: new Set<PartMark>(), pins: [] };
     for (const k of SYNCED_PROPS) if (n.props[k] !== undefined && n.props[k] !== '' && info.props[k] === undefined) info.props[k] = String(n.props[k]);
+    for (const m of PART_MARKS) if (isMarked(n.props[m.prop])) info.marks.add(m.prop);
     for (const c of n.children) {
       const p = doc.nodes.get(c);
       if (p?.type === 'pin') info.pins.push({ number: String(p.props.number ?? p.name), name: String(p.props.pinName ?? '') });
@@ -71,6 +76,15 @@ function symbolsByRef(doc: Doc): Map<string, SymInfo> {
     out.set(ref, info);
   }
   return out;
+}
+
+/** The marks (K1) that differ between the schematic and the board component, with their new value. */
+function markChanges(sym: SymInfo, props: DocNode['props']): [PartMark, true | null][] {
+  return PART_MARKS.flatMap(({ prop }): [PartMark, true | null][] => {
+    const want = sym.marks.has(prop);
+    if (want === isMarked(props[prop]) || (!want && prop === 'exclude_from_pos_files')) return [];
+    return [[prop, want || null]];
+  });
 }
 
 /** A simple stand-in footprint until a real one is chosen (Phase 5). */
@@ -209,6 +223,11 @@ export function planSync(doc: Doc, engine: StyleEngine, netlist: Netlist, opts: 
         report.propChanges++;
       }
     }
+    const marks = markChanges(sym, el.props);
+    for (const [k, v] of marks) {
+      ops.push({ op: 'setProp', uid: el.uid, key: k, value: v });
+      report.propChanges++;
+    }
     // Footprint swap: placeholder, or the schematic names a different footprint.
     const differs = sym.footprint && fpBase(String(el.props.Footprint ?? '')) !== fpBase(sym.footprint);
     if (el.props.placeholder || differs) {
@@ -220,6 +239,7 @@ export function planSync(doc: Doc, engine: StyleEngine, netlist: Netlist, opts: 
         root.rules = el.rules.filter((r) => ['position', 'rotation', 'side'].includes(r.name) || !root.rules.some((x) => x.name === r.name)).concat(root.rules.filter((r) => !el.rules.some((x) => x.name === r.name)));
         const { placeholder: _ph, ...keep } = el.props;
         root.props = { ...keep, ...sym.props, Footprint: sym.footprint };
+        for (const [k, v] of marks) if (v) root.props[k] = v; else delete root.props[k];
         ops.push({ op: 'remove', uid: el.uid }, { op: 'add', parent: el.parent!, index: parent ? parent.children.indexOf(el.uid) : 0, tree: { nodes } });
         report.footprintsChanged.push(ref);
         const pads = new Set<string>();
@@ -285,6 +305,7 @@ export function planSync(doc: Doc, engine: StyleEngine, netlist: Netlist, opts: 
       ? footprintNodes(fp, { ref, value: info.value, copper: opts.copper, props: { ...info.props, Footprint: info.footprint }, position: origin, netOf: (pin) => want(ref, pin) })
       : placeholderFootprint(info, origin, (pin) => want(ref, pin));
     if (!fp) for (const [k, v] of Object.entries(info.props)) nodes[0]!.props[k] = v;
+    for (const k of info.marks) nodes[0]!.props[k] = true;
     if (fp) {
       const pads = new Set(nodes.filter((n) => n.type === 'pad').map((n) => String(n.props.number)));
       for (const pin of info.pins) if (!pads.has(pin.number)) report.missingPads.push(`${ref}.${pin.number}`);

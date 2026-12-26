@@ -107,7 +107,7 @@ between blocks.
 | bom | read | BOM and price for N boards; parts without MPN, price or stock |
 | place_part | write | Place a library part (every unit) on the schematic |
 | assign_footprint | write | Change a footprint; the board is updated in place |
-| set_part_info | write | MPN, manufacturer, datasheet, LCSC, value, DNP; `rename` for a new reference |
+| set_part_info | write | MPN, manufacturer, datasheet, LCSC, value; marks: not populated (`dnp`), `exclude_from_bom`, `exclude_from_placement`; `rename` for a new reference |
 | import_offers / set_offer | write | Price and stock data (CSV / by hand) |
 | import_kicad_library | write | Copy `.kicad_sym` / `.kicad_mod` into the project |
 | auto_place / autoroute | write | Automatic placement and routing (vias never land on pads) |

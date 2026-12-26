@@ -16,6 +16,7 @@
  *   that use it, and the board's minimum values (trace width, annular ring, hole to hole, edge clearance).
  */
 import type { Doc, DocNode, Vec2 } from './model.ts';
+import { isMarked, PART_MARKS } from './partMarks.ts';
 import type { StyleEngine } from './style.ts';
 import { uuidFor } from './kicadNetlist.ts';
 import { kicadFootprintFor } from './footprints.ts';
@@ -318,11 +319,12 @@ export function kicadPcb(doc: Doc, engine: StyleEngine, opts: KicadPcbOptions = 
     if (!refDone) lines.push(`    (property "Reference" ${q(el.name)} (at 0 0 ${n(angle(rot))}) (layer ${q(fab)}) (hide yes) (uuid ${q(uuidFor(`${el.uid}#ref`))}) (effects (font (size 1 1) (thickness 0.15))${bottom ? ' (justify mirror)' : ''}))`);
     let i = 0;
     for (const [k, v] of Object.entries(el.props)) {
-      if (['Footprint', 'Description', 'locked', 'ref', 'partId', 'number'].includes(k) || typeof v !== 'string' && typeof v !== 'number') continue;
+      if (['Footprint', 'Description', 'locked', 'ref', 'partId', 'number', ...PART_MARKS.map((m) => m.prop as string)].includes(k) || typeof v !== 'string' && typeof v !== 'number') continue;
       if (!/^[\w .-]+$/.test(k) || k === 'Reference') continue;
       lines.push(`    (property ${q(k)} ${q(String(v))} (at 0 0 ${n(angle(rot))}) (layer ${q(fab)}) (hide yes) (uuid ${q(uuidFor(`${el.uid}#${i++}`))}) (effects (font (size 1 1) (thickness 0.15))${bottom ? ' (justify mirror)' : ''}))`);
     }
-    if (anyPad) lines.push(`    (attr ${through ? 'through_hole' : 'smd'})`);
+    const attrs = [anyPad ? (through ? 'through_hole' : 'smd') : '', ...PART_MARKS.map((m) => (isMarked(el.props[m.prop]) ? m.prop : ''))].filter(Boolean);
+    if (attrs.length) lines.push(`    (attr ${attrs.join(' ')})`);
     out.push(...lines, ...body, '  )');
   }
 
