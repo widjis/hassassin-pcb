@@ -19,6 +19,7 @@ import {
   type RuleDecl,
   type Vec2,
 } from '@hassassin/core';
+import { LeftOut } from './leftOut.ts';
 import { child, children, flag, head, isList, num, parseSExpr, str, type SList } from './sexpr.ts';
 
 export type LayerKind = 'copper' | 'silk' | 'mask' | 'paste' | 'fab' | 'courtyard' | 'edge' | 'adhesive' | 'user';
@@ -111,6 +112,10 @@ export function importKicadPcb(text: string, fileName = 'board.kicad_pcb'): Impo
 
   const warnings: ImportWarning[] = [];
   const stats: Record<string, number> = { footprints: 0, pads: 0, traces: 0, arcs: 0, vias: 0, zones: 0, graphics: 0, texts: 0, nets: 0 };
+  const left = new LeftOut('board');
+  left.unread(root, 'board');
+  left.titleBlock(root, ['title']);
+  left.setup(root);
   const doc = createDoc(systemDefaults());
   doc.meta.source = fileName;
   doc.meta.kicadVersion = str(child(root, 'version')?.[1]);
@@ -188,8 +193,10 @@ export function importKicadPcb(text: string, fileName = 'board.kicad_pcb'): Impo
 
   /** Graphics (fp_* or gr_*) -> node, transformed by `tf`. */
   const addGraphic = (parentUid: string, g: SList, kind: string, tf: (p: Vec2) => Vec2, rotOffset: number) => {
-    const layer = str(child(g, 'layer')?.[1]);
+    // Copper that is also open in the solder mask is written as (layers "F.Cu" "F.Mask").
+    const layer = str(child(g, 'layer')?.[1]) ?? layersOf(g)[0];
     if (!layer) return;
+    left.graphic(g, kind);
     const common: RuleDecl[] = [rule('layer', layer)];
     const w = strokeWidth(g);
     if (w !== undefined) common.push(rule('strokeWidth', w));
@@ -229,7 +236,7 @@ export function importKicadPcb(text: string, fileName = 'board.kicad_pcb'): Impo
         const m = P('mid');
         const e = P('end');
         if (s && m && e) mk('arc', [rule('start', s), rule('mid', m), rule('end', e)]);
-        else warnings.push({ message: 'Skipped an arc in the old (center/angle) form.' });
+        else left.item('arc in the old form', { made: /\.(Cu|SilkS|Mask|Paste)$|^Edge/.test(layer) });
         break;
       }
       case 'poly': {
@@ -278,6 +285,7 @@ export function importKicadPcb(text: string, fileName = 'board.kicad_pcb'): Impo
   // Footprints.
   for (const fp of children(root, 'footprint').concat(children(root, 'module'))) {
     stats.footprints!++;
+    left.part(fp);
     const at = child(fp, 'at');
     const origin = xy(at) ?? { x: 0, y: 0 };
     const rot = num(at?.[3]) ?? 0;
@@ -319,6 +327,7 @@ export function importKicadPcb(text: string, fileName = 'board.kicad_pcb'): Impo
       const h = head(e)!;
       if (h === 'pad') {
         stats.pads!++;
+        left.pad(e);
         const padAt = child(e, 'at');
         const local = xy(padAt) ?? { x: 0, y: 0 };
         const size = xy(child(e, 'size')) ?? { x: 0, y: 0 };
@@ -389,6 +398,7 @@ export function importKicadPcb(text: string, fileName = 'board.kicad_pcb'): Impo
     const id = uidOf(e);
     if (h === 'via') {
       stats.vias!++;
+      left.via(e);
       const rules: RuleDecl[] = [rule('position', xy(child(e, 'at')) ?? { x: 0, y: 0 }), rule('layers', layersOf(e))];
       const size = num(child(e, 'size')?.[1]);
       const drill = num(child(e, 'drill')?.[1]);
@@ -399,10 +409,11 @@ export function importKicadPcb(text: string, fileName = 'board.kicad_pcb'): Impo
       addNode(doc, parent.uid, { ...(id ? { uid: id } : {}), type: 'via', rules });
     } else {
       h === 'arc' ? stats.arcs!++ : stats.traces!++;
+      left.track(e);
       const rules: RuleDecl[] = [
         rule('start', xy(child(e, 'start')) ?? { x: 0, y: 0 }),
         rule('end', xy(child(e, 'end')) ?? { x: 0, y: 0 }),
-        rule('layer', str(child(e, 'layer')?.[1]) ?? 'F.Cu'),
+        rule('layer', str(child(e, 'layer')?.[1]) ?? layersOf(e).find((l) => copper.includes(l)) ?? 'F.Cu'),
       ];
       const w = num(child(e, 'width')?.[1]);
       if (w !== undefined) rules.push(rule('traceWidth', w));
@@ -423,6 +434,7 @@ export function importKicadPcb(text: string, fileName = 'board.kicad_pcb'): Impo
       continue;
     }
     stats.zones!++;
+    left.zone(z);
     const net = netName(z);
     const zoneLayers = child(z, 'layers') ? layersOf(z) : [str(child(z, 'layer')?.[1]) ?? 'F.Cu'];
     const outline = pts(child(child(z, 'polygon') ?? [], 'pts'));
@@ -462,6 +474,7 @@ export function importKicadPcb(text: string, fileName = 'board.kicad_pcb'): Impo
     });
   }
 
+  left.save(doc);
   if (teardropZones) warnings.push({ message: `Left out ${teardropZones} teardrop zone${teardropZones === 1 ? '' : 's'}; set the teardrops rule (Board panel, set_teardrops) to make teardrops again.` });
   const partial = nonThroughVias(doc, new StyleEngine(doc), copper);
   if (partial.length) warnings.push({ message: `${partialViaText(partial, 3)}. No fabrication files can be made until they are through vias (Review, or convert_vias).` });

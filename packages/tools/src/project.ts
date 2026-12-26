@@ -8,6 +8,7 @@ import {
   createDoc,
   hasClipper,
   History,
+  importReportMessage,
   newProjectOps,
   parseDoc,
   setClipper,
@@ -85,9 +86,11 @@ export function openProject(files: InputFile[]): Project {
     for (const f of schs) for (const m of f.text.matchAll(/\(property "Sheet ?file" "([^"]+)"/g)) referenced.add(m[1]!.split('/').pop()!);
     const base = (n: string) => n.split('/').pop()!;
     const root = schs.find((f) => pcb && base(f.name) === base(pcb.name).replace(/\.kicad_pcb$/i, '.kicad_sch')) ?? schs.find((f) => !referenced.has(base(f.name))) ?? schs[0]!;
-    importKicadSchematic({ files: map, root: base(root.name) }, doc);
+    warnings.push(...importKicadSchematic({ files: map, root: base(root.name) }, doc).warnings);
     if (!pcb) name = base(root.name).replace(/\.kicad_sch$/i, '');
   }
+  const left = importReportMessage(doc);
+  if (left) warnings.unshift(left);
   const p = wrapProject(doc, layers, name);
   if (warnings.length) p.importWarnings = warnings;
   return p;

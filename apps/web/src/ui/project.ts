@@ -2,6 +2,7 @@
  * Project panel: the requirements document and the stage gates
  * (requirements → schematic → components → layout → review → fabrication).
  */
+import { importReport, importReportLines } from '@hassassin/core';
 import { aiFlowOf, AI_STAGES, computeGates, SPEC_FIELDS as FIELDS, STAGE_TITLES, type AiStage, type Spec } from '@hassassin/tools';
 import type { App } from '../app.ts';
 import { clear, h } from './dom.ts';
@@ -78,6 +79,17 @@ export function mountProject(app: App, root: HTMLElement): void {
         app.apply(`Edit ${f.label.toLowerCase()}`, [{ op: 'setMeta', key: 'spec', value: next }]);
       });
       root.append(h('label', { class: 'spec-field' }, h('span', {}, f.label, f.required ? h('span', { style: 'color:var(--accent)' }, ' *') : ''), input));
+    }
+    // What the KiCad files held that is not in this project (K3).
+    const report = importReport(doc);
+    if (report) {
+      root.append(
+        h('div', { class: 'section-title' }, h('span', {}, 'Not taken over from KiCad'), h('button', { style: 'padding:0 6px;font-size:11px', title: 'Remove this list from the project (Undo brings it back)', onclick: () => app.apply('Clear the import list', [{ op: 'setMeta', key: 'importReport', value: null }]) }, 'clear')),
+      );
+      const made = / \(changes the made board\)$/;
+      const lines = importReportLines(report, { minor: true });
+      for (const [title, list] of [['Changes the made board', lines.filter((l) => made.test(l))], ['Other', lines.filter((l) => !made.test(l))]] as const)
+        if (list.length) root.append(h('div', { style: 'font-size:12px;padding:0 2px' }, title), h('ul', { class: 'import-left dim' }, ...list.map((l) => h('li', {}, l.replace(made, '')))));
     }
   };
   for (const ev of ['doc', 'change', 'drc', 'collab', 'comments'] as const) app.on(ev, render);

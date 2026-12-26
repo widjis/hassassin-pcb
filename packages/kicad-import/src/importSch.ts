@@ -7,6 +7,7 @@
  * are flipped when stored as symbol-local coordinates.
  */
 import { addNode, createDoc, symToSheet, systemDefaults, type Doc, type DocNode, type Mirror, type PropValue, type RuleDecl, type Vec2 } from '@hassassin/core';
+import { LeftOut } from './leftOut.ts';
 import { child, children, flag, head, isList, num, parseSExpr, str, writeSExpr, type SList } from './sexpr.ts';
 
 export type SymGraphic =
@@ -150,6 +151,18 @@ export function importKicadSchematic(input: SchFiles, existing?: Doc): SchImport
   for (const n of doc.nodes.values()) if (n.type === 'element') elementsByRef.set(n.name, n.uid);
   const container = addNode(doc, doc.rootId, { type: 'schematic', name: 'Schematic' });
   const parsed = new Map<string, SList>();
+  const left = new LeftOut('schematic');
+  const counted = new Set<SList>();
+  /** Items that are not read (K3); a file used by several sheets counts once. */
+  const countLeftOut = (root: SList): void => {
+    if (counted.has(root)) return;
+    counted.add(root);
+    left.unread(root, 'sheet');
+    left.titleBlock(root);
+    left.library(children(child(root, 'lib_symbols') ?? [], 'symbol'));
+    for (const s of children(root, 'symbol')) left.symbol(s);
+    for (const s of children(root, 'sheet')) left.sheet(s);
+  };
   const getFile = (name: string): SList | undefined => {
     if (parsed.has(name)) return parsed.get(name);
     const text = input.files[name] ?? input.files[name.split('/').pop()!];
@@ -165,6 +178,7 @@ export function importKicadSchematic(input: SchFiles, existing?: Doc): SchImport
     const root = getFile(file);
     if (!root) return void warnings.push(`Missing sheet file ${file}`);
     sheets++;
+    countLeftOut(root);
     const texts: { at: Vec2; text: string; size: number }[] = [];
     const sheet = addNode(doc, parent.uid, { type: 'sheet', name, props: { file } });
     const libs = parseLibSymbols(root, warnings);
@@ -320,5 +334,6 @@ export function importKicadSchematic(input: SchFiles, existing?: Doc): SchImport
   };
 
   loadSheet(input.root, container, 'Root', 0);
+  left.save(doc);
   return { doc, sheets, symbols, warnings };
 }

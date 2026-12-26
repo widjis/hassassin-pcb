@@ -103,13 +103,33 @@ all of them pass.
       which KiCad 9 can read too. KiCad 10.0.7 makes the expected drill file per layer pair from it.
     - The export still does not stop for other DRC errors, such as a short that the conversion makes.
     - Tests: `packages/tools/test/vias-k2.test.ts` (7). Checked in the browser on a four-layer probe board.
-- [ ] **K3. The import says what it left out.**
+- [x] **K3. The import says what it left out.**
   - Every kind of item in a KiCad board or schematic that is not read is counted and listed after opening
     ("2 dimensions, 1 image, 1 group"), in the app, the CLI and the agent's import tool, and kept in the
     project so it can be read later. Values that change the made board (mask and paste margins) are listed
     by name.
   - Acceptance: a test file with one of every unsupported item gives a complete list; a board with none
     gives no message.
+  - *Built (2026-12-26):* `packages/kicad-import/src/leftOut.ts` knows the kinds that are read and names the
+    rest; a kind it does not know is listed under its own name in the file. The report is
+    `packages/core/src/importReport.ts`, kept in the project (meta `importReport`).
+    - After opening, the app shows the first six in a message and the whole list in the Project panel, those
+      that change the made board first. *clear* removes the list, with undo. The CLI's and MCP's import give
+      all of it, `project_status` gives it later (`notTakenOver`).
+    - Also listed, beyond the plan: keep-out and copper areas inside footprints, values and fields printed on
+      the board, pads with cut corners, off-centre holes or several shapes, special fonts and knockout, via
+      tenting and filling, lock marks, net ties, title blocks, sheets and symbols with marks.
+    - 3D model links, and pour settings that only matter when pours are filled again (minimum width, thermal
+      gap, islands), are in the list but give no message on their own: nearly every board has them.
+    - Values of 0 are not listed, as 0 is what is made here. Not listed either: the paper size, plot settings,
+      origins, and the project's own files (`.kicad_pro`, `.kicad_dru`), which are not opened.
+    - Repaired on the way: a trace or line on copper that is also open in the solder mask lost its layer: the
+      trace went to `F.Cu`, the line was dropped. Both keep their layer now.
+    - The schematic importer's warnings (missing sheet file, unknown symbol) are shown too; they only went to
+      the browser console.
+    - Tests: `packages/tools/test/import-report-k3.test.ts` (8). Run on 60 boards and 80 schematics on this
+      Mac (own projects and KiCad's templates): every one opens. 20 of the boards have a keep-out area inside
+      a footprint, which is not enforced here.
 
 ### Milestone KM2 — basic drawing
 

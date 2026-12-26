@@ -66,3 +66,4 @@ export * from './candidates.ts';
 export * from './partStatus.ts';
 export * from './partMarks.ts';
 export * from './viaSpan.ts';
+export * from './importReport.ts';

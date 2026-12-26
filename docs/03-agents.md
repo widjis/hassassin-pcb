@@ -71,7 +71,7 @@ between blocks.
 
 | Tool | Read/write | What it does |
 |---|---|---|
-| project_status | read | Overview, check results, stage gates, requirements, board size |
+| project_status | read | Overview, check results, stage gates, requirements, board size, what a KiCad import left out (`notTakenOver`) |
 | query | read | Find objects with a selector; quote names with ( ) : , or spaces, e.g. `net#"Net-(U1-SW1)" > trace` |
 | inspect | read | Every computed rule and where its value comes from |
 | list_parts | read | Parts in the schematic and on the board |

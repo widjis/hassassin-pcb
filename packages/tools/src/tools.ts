@@ -131,6 +131,8 @@ import {
   buildBom,
   partMarks,
   nonThroughVias,
+  importReport,
+  importReportLines,
   throughViaOps,
   setPartMarkOps,
   fpKey,
@@ -756,6 +758,8 @@ export const TOOLS: ToolDef[] = [
             ...(notApplied ? { notApplied, hint: 'Review with classify_nets, then apply=true so the per-class rules take effect.' } : {}),
           };
         })(),
+        // K3: what the KiCad files held that is not in this project.
+        ...(importReport(p.doc) ? { notTakenOver: importReportLines(importReport(p.doc)!, { minor: true }) } : {}),
         spec: p.doc.meta.spec ?? {},
       };
     },

@@ -633,3 +633,6 @@ details.step pre { margin: 2px 9px 6px 28px; max-height: 220px; overflow: auto; 
 .files-name { display: flex; gap: 8px; align-items: center; font-size: 13px; }
 .files-name input { flex: 1; background: var(--bg); color: inherit; border: 1px solid var(--line); border-radius: 6px; padding: 6px 8px; }
 .files-name .dim { margin: 0; }
+
+/* What a KiCad import left out (K3), in the Project panel. */
+.import-left { margin: 0 0 8px; padding: 0 2px 0 18px; font-size: 11.5px; line-height: 1.5; }

@@ -103,7 +103,7 @@ let msgTimer = 0;
 app.on('status', () => {
   msg.textContent = app.message;
   clearTimeout(msgTimer);
-  if (app.message && app.mode !== 'route') msgTimer = window.setTimeout(() => (msg.textContent = ''), 4000);
+  if (app.message && app.mode !== 'route') msgTimer = window.setTimeout(() => (msg.textContent = ''), Math.max(4000, app.message.length * 60)); // time to read a long one
 });
 
 const loaded = () => {

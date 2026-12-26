@@ -70,6 +70,7 @@ import { type WaivedViolation,
   type RouteSnapshot,
   type Vec2,
   throughViaOps,
+  importReportMessage,
 } from '@hassassin/core';
 import { importKicadPcb, importKicadSchematic, type LayerInfo } from '@hassassin/kicad-import';
 import { buildFab, fabZip } from '@hassassin/fab';
@@ -227,9 +228,11 @@ export class App {
       for (const f of schs) for (const m of f.text.matchAll(/\(property "Sheet ?file" "([^"]+)"/g)) referenced.add(m[1]!.split('/').pop()!);
       const root = schs.find((f) => pcb && f.name === pcb.name.replace(/\.kicad_pcb$/i, '.kicad_sch')) ?? schs.find((f) => !referenced.has(f.name)) ?? schs[0]!;
       const r = importKicadSchematic({ files: map, root: root.name }, doc);
-      for (const w of r.warnings) console.warn('[schematic]', w);
+      warnings.push(...r.warnings);
       if (!pcb) name = root.name.replace(/\.kicad_sch$/i, '');
     }
+    const left = importReportMessage(doc, 6);
+    if (left) warnings.unshift(left);
     this.setDoc(doc, layers, name, stats);
     if (schs.length && !pcb) this.setSpace('schematic');
     if (warnings.length) this.say(warnings.join(' · '));
@@ -291,6 +294,7 @@ export class App {
     let doc: Doc;
     let layers: LayerInfo[];
     let stats: Record<string, number> = {};
+    const warnings: string[] = [];
     if (/\.hpcb$/i.test(fileName) || text.trimStart().startsWith('{')) {
       doc = parseDoc(text);
       layers = (doc.meta.layers as LayerInfo[]) ?? [];
@@ -299,9 +303,11 @@ export class App {
       doc = res.doc;
       layers = res.layers;
       stats = res.stats;
-      for (const w of res.warnings) console.warn('[import]', w.message);
+      const left = importReportMessage(doc, 6);
+      warnings.push(...(left ? [left] : []), ...res.warnings.map((w) => w.message));
     }
     this.setDoc(doc, layers, fileName.replace(/\.(kicad_pcb|hpcb)$/i, ''), stats);
+    if (warnings.length) this.say(warnings.join(' · '));
   }
 
   /** Swap in a new copy of the document (from the server) without resetting the view. */
