@@ -867,9 +867,9 @@ can be checked; an item is done only when all of them pass.
         mm across the row and 0.4 mm in pad length against KiCad's IPC pads, within the fit tolerances (the
         manufacturer's land pattern differs from IPC's).
       - Families with at least 5 parts and none wrong but passed: SOT and BGA. They are **not switched on**
-        (`CLEARED_FAMILIES` stays empty) until the owner decides: the forms came from a benchmark agent, not
-        the app's own agent, and almost none of them can rest on two footprint paths, which automatic
-        proposals also need.
+        (`CLEARED_FAMILIES` stays empty; owner's decision, 2026-12-26: every family stays manual for now):
+        the forms came from a benchmark agent, not the app's own agent, and almost none of them can rest on
+        two footprint paths, which automatic proposals also need.
       - `apps/cli/bench/datasheets-recorded.json` keeps the results (numbers only) as the recorded baseline:
         `node apps/cli/bench/datasheets.ts --forms <folder> --baseline apps/cli/bench/datasheets-recorded.json`.
 
