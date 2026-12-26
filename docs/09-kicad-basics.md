@@ -1,0 +1,230 @@
+# Work agreement: the basics a KiCad user expects
+
+| | |
+|---|---|
+| Document | `docs/09-kicad-basics.md` |
+| Version | 0.1 |
+| Status | **Draft, waiting for the owner's approval.** Proposed order: KM1–KM3 before D3 of [07-desktop-app.md](07-desktop-app.md), KM4 after 07 |
+| Owner | Repository owner (widjis) |
+| Implementer | AI coding agent working in this repository |
+| Based on | Hassassin PCB at `6b33aa5` (after D2) |
+
+This document proposes closing the gaps between Hassassin and the basic features of KiCad, found in a review
+on 2026-12-26. It starts with three faults in files the app writes or reads, because those can spoil a
+manufactured board. Once approved (see [Approval](#approval)), the implementer works through it in order;
+changes only happen through the [change process](#9-change-process).
+
+## 1. Goal
+
+Someone who knows KiCad can draw a two- or four-layer board in Hassassin from nothing without missing a basic
+tool, and the files sent to the manufacturer say exactly what the project says. Whatever an imported KiCad
+project loses is told to the user, never dropped in silence.
+
+## 2. Background
+
+The review compared KiCad's basic features with the code, and ran a small made-up board through the KiCad
+import and the fabrication output. The app itself was not opened for it.
+
+**Faults** (F1–F3 seen in the probe's output unless noted):
+
+| | What happens | Where |
+|---|---|---|
+| F1 | A part marked *Do not populate* is still in the BOM and the pick-and-place file of the fabrication ZIP. The BOM in the Parts panel leaves it out. The mark, and KiCad's *exclude from BOM / position files*, are lost on importing a board (and, by reading the code, a schematic) | `packages/fab/src/index.ts`, `importPcb.ts`, `importSch.ts` |
+| F2 | A blind via of an imported board is written to the one plated drill file as an ordinary through hole, with no message, so it would be drilled through every layer | `packages/fab/src/excellon.ts` |
+| F3 | Images and dimensions of a KiCad board are left out on import with no warning; so are the groups | `importPcb.ts` |
+
+**Missing:**
+
+| Area | Today |
+|---|---|
+| No-connect marks | Imported, checked, copied and exported, but nothing in the editor or the tools creates one; an unused pin stays an ERC error unless waived |
+| Copper layers | A new project has F.Cu and B.Cu and nothing adds more. `set_stackup` accepts inner layers, but the board keeps two |
+| Cut-outs | Understood by pours, the router and DRC when imported; no tool draws one |
+| Colours | Dark only (`color-scheme: dark`). Panels use 10 shared colours; about 85 other lines of the stylesheet, the schematic and the board canvas have their own |
+| Footprints | Made from dimensions or a pad list; no drawing of pads and lines |
+| Board on paper | PDF / SVG for the schematic only |
+| Many parts at once | Properties are edited part by part |
+| Finding things | The selector box finds objects; no text search and replace in the schematic |
+| Mask and paste | Openings are always the pad's size, vias always covered; KiCad's margins are not read |
+| 3D | Boxes; no component models and no STEP export |
+| Drawing aids | No dimensions, pictures or DXF import; no groups or arrays |
+| Library updates | A placed part is not refreshed when its library part changes |
+
+## 3. Scope
+
+Four milestones, in order. Each item has acceptance criteria that can be checked; an item is done only when
+all of them pass.
+
+### Milestone KM1 — files that can be trusted
+
+- [ ] **K1. Parts that are not populated.**
+  - The fabrication BOM and placement file leave out parts marked *Do not populate*. The ZIP's README lists
+    them by reference, so the manufacturer sees that they are left out on purpose. Their copper, mask,
+    paste and silkscreen stay as they are.
+  - The three marks (do not populate, exclude from BOM, exclude from position files) are read from
+    `.kicad_pcb` and `.kicad_sch`, kept by the schematic → board sync, shown in the inspector and written
+    back on export.
+  - One function decides what is in the BOM, for the Parts panel, the `bom` tool and the fabrication ZIP.
+  - Acceptance: the probe board of the review gives a BOM and placement file without the marked part; the
+    panel, the tool and the ZIP list the same parts; the marks survive KiCad → Hassassin → KiCad.
+- [ ] **K2. No wrong drilling.**
+  - While blind, buried and micro vias are out of scope (05), the fabrication export refuses a board that
+    has them, says how many and where, and writes no ZIP. DRC reports each one as an error, and the import
+    warns about them.
+  - An action turns them into through vias, one undo step; DRC then shows any clash this makes.
+  - Acceptance: the probe board is refused with the via named; after converting, it exports, and a trace
+    of another net under the via is a DRC error.
+- [ ] **K3. The import says what it left out.**
+  - Every kind of item in a KiCad board or schematic that is not read is counted and listed after opening
+    ("2 dimensions, 1 image, 1 group"), in the app, the CLI and the agent's import tool, and kept in the
+    project so it can be read later. Values that change the made board (mask and paste margins) are listed
+    by name.
+  - Acceptance: a test file with one of every unsupported item gives a complete list; a board with none
+    gives no message.
+
+### Milestone KM2 — basic drawing
+
+- [ ] **K4. No-connect marks.**
+  - A tool in the schematic palette and a key place the X on a pin (again: takes it off); the agent and
+    CLI get the same as a tool. It moves with its part, and wiring the pin removes it.
+  - The ERC list offers *Mark as not connected* on an unconnected pin.
+  - Acceptance: a marked pin has no ERC error; marking a connected pin is refused; the mark reaches KiCad
+    in the exported schematic (`kicad-cli` ERC agrees).
+- [ ] **K5. Copper layers.**
+  - New project asks for 2, 4, 6 or 8 copper layers (2 as default); the Board panel changes it later. The
+    layer list, the stackup and the rules that name layers follow in one undo step.
+  - Removing a layer that holds copper is refused with a list of what is on it.
+  - `set_stackup` changes the board's layers instead of leaving a stackup that does not match them.
+  - Acceptance: a new four-layer project is routed with GND and power pours inside, DRC 0; its Gerbers have
+    four copper files in the right order; `kicad-cli` opens the exported board and its DRC agrees; two
+    people with the project open both see the new layers.
+- [ ] **K6. Cut-outs in the board.**
+  - Rectangle, circle and polygon cut-outs, drawn like the outline, with the same handles; also as a tool
+    for agents. Changing the outline keeps them.
+  - A cut-out outside the board, crossing its edge or crossing another cut-out is a DRC error.
+  - Acceptance: pours, the autorouter and DRC keep their distance from a drawn cut-out; it is in the
+    outline Gerber and the KiCad export, and shows as a hole in the 3D view.
+- [ ] **K7. Light and dark.**
+  - *Light*, *Dark* and *Follow the system*, in the app's menu, kept per user on this machine and never in
+    the project file. Applied at once, without reloading.
+  - Every colour of the interface comes from one named list per theme; the schematic, the board canvas,
+    the 3D view and the dialogs included. Layer and net colours the user chose stay, and are checked to
+    be readable on both backgrounds.
+  - Acceptance: no fixed colour left outside the list (a test looks for them); text reaches WCAG AA
+    contrast (4.5:1) in both themes; screenshots of every panel in both; following the system works while
+    the app is open.
+
+### Milestone KM3 — everyday work
+
+- [ ] **K8. Footprint editor.**
+  - Opens a footprint of the project (or a new one) on its own canvas: place, move, number and size pads;
+    lines, circles, arcs and text on silkscreen, fabrication and courtyard; grid, measuring, undo.
+  - Starts from the generator's result as well, so a generated footprint can be finished by hand.
+  - Saving updates the placed copies the user chooses; a verified part becomes `proposed` again (06, A10).
+  - Acceptance: a connector with uneven pads and a slot is drawn from its datasheet, placed and exported;
+    its pads match in KiCad; the pin ↔ pad check runs on saving.
+- [ ] **K9. The board on paper.**
+  - PDF and SVG of chosen layers, one page per layer or combined, 1:1 or fitted, mirrored for the bottom,
+    colour or black, with a drill map and the title block; also as a CLI command and agent tool.
+  - Acceptance: a 1:1 PDF measures right within 0.1 mm over 100 mm (read from the file); layers and drill
+    positions agree with the Gerbers.
+- [ ] **K10. Table of parts.**
+  - All parts in one table: reference, value, footprint, MPN, manufacturer, the marks of K1 and any other
+    property. Sort, filter, group equal parts, edit many at once, paste from a spreadsheet, export CSV.
+  - One change is one undo step, and goes to schematic and board together.
+  - Acceptance: a value and footprint changed on 20 parts at once is right on both sides and undone by one
+    undo; 500 parts scroll smoothly.
+- [ ] **K11. Find and replace.**
+  - Cmd/Ctrl+F in the schematic finds references, values, labels, pin names, properties and notes on every
+    sheet, and jumps to each; replace one or all, for labels, values, properties and notes. On the board
+    it finds parts, nets and texts.
+  - Replacing a label shows the nets it joins or splits before it is applied.
+  - Acceptance: a net renamed across three sheets keeps the same pins; a replacement that would join two
+    nets says so first.
+
+### Milestone KM4 — after the desktop app (07)
+
+- [ ] **K12. Mask and paste openings.** Margins for the board, a part or a pad; vias covered or open; read
+  from and written to KiCad. Acceptance: openings match `kicad-cli`'s Gerbers on a board with margins; DRC
+  reports a mask bridge narrower than the minimum.
+- [ ] **K13. 3D models and STEP.** Component models read from the user's KiCad installation or a file, shown
+  in the 3D view, and a STEP export of the board with its parts. Acceptance: the exported file opens in a
+  CAD program with the right size and positions. The library for reading STEP is chosen, with its license
+  and size, before work starts.
+- [ ] **K14. Dimensions, pictures and DXF.** Dimension lines that follow what they measure, a picture turned
+  into silkscreen, and a board outline from a DXF file; K3's list gets shorter. Acceptance: a dimension and
+  a picture survive KiCad → Hassassin → KiCad; a DXF outline has the size of its drawing.
+- [ ] **K15. Groups and arrays.** Group objects so they move as one; repeat a selection in a grid or a circle.
+  Acceptance: a grouped block keeps its shape on moving; a 5 × 4 array has the exact pitch.
+- [ ] **K16. Update from the library.** Show which placed parts differ from their library part, what changed,
+  and update the chosen ones. Acceptance: a changed pad size reaches the chosen parts only, traces are
+  kept, and the change is one undo step.
+
+## 4. Out of scope
+
+- SPICE simulation; blind, buried and micro vias as a feature (K2 only prevents wrong output);
+  panelization; ODB++ / IPC-2581.
+- Import from or export to Altium, Eagle, EasyEDA or OrCAD.
+- Copying KiCad's look, wording or icons (clean room, below).
+- User-made colour themes: K7 has two.
+
+K13 takes up component models and STEP export, which [05-pcb-improvements.md](05-pcb-improvements.md) left out.
+
+## 5. Working rules (binding for the implementer)
+
+The working rules of [04-schematic-improvements.md](04-schematic-improvements.md) section 5 and rules 1–3 of
+[05-pcb-improvements.md](05-pcb-improvements.md) section 5 apply unchanged, plus:
+
+1. **Never wrong in silence:** when a file cannot say what the project says, the export stops or tells the
+   user; when an import cannot read something, it lists it.
+2. **A fault gets its test first:** K1–K3 begin with a test that fails as described in section 2.
+3. **Old projects keep opening** and look the same in the dark theme.
+
+## 6. Verification
+
+| Kind | Used for |
+|---|---|
+| Automated tests (Vitest) | Every item: file contents (K1, K2, K5, K6, K9, K12), import lists (K3), ERC and netlist identity (K4, K11), undo and sync (K5, K10, K16), contrast and stray colours (K7) |
+| KiCad check (`kicad-cli`) | K1, K4, K5, K6, K8, K12, K14: exported files opened, their checks and Gerbers compared |
+| Browser check | Every interactive item, with screenshots in the milestone notes; from K7 on, in both themes |
+| Real boards | The solar MPPT board and the RGB sleep lamp keep 0 DRC errors, and their files change only where an item says so |
+
+## 7. Definition of done (per milestone)
+
+- Every item of the milestone checked in this document, with its acceptance criteria met.
+- `pnpm typecheck` clean, `pnpm test` passing, `pnpm build` succeeding.
+- `docs/02-roadmap.md`, `docs/03-agents.md` (new tools) and the README updated.
+- A tagged release with notes listing what changed and what is still limited.
+
+## 8. Progress tracking
+
+The checkboxes in [section 3](#3-scope) are the status. The implementer ticks an item in the same commit
+that completes it, and adds the commit id after the item name.
+
+## 9. Change process
+
+- Adding, removing or changing an item needs the owner's approval in writing (chat or commit).
+- Every approved change is recorded below, with the date and a short reason, and the document version
+  goes up (0.2, 0.3 …).
+
+### Open questions for the owner
+
+1. **Order:** KM1–KM3 before the desktop work goes on (D3), and KM4 after it (proposed), or only KM1 and KM2
+   before it?
+2. **Theme:** should the app start by following the system (proposed) or stay dark until changed? And should
+   the board canvas turn light too (proposed), or always stay dark as the layer colours are made for that?
+3. **Blind vias:** refuse the fabrication export (proposed), or export with a warning?
+
+### Change log
+
+| Version | Date | Change | Approved by |
+|---|---|---|---|
+| 0.1 | 2026-12-26 | First draft, from the review of KiCad's basic features; light and dark theme added by the owner. | Order by the owner in chat ("Tulis rencana dulu"); scope not yet approved |
+
+## Approval
+
+By approving, the owner agrees to the scope, the acceptance criteria and the working rules above.
+
+| Role | Name | Date | Version approved |
+|---|---|---|---|
+| Owner | | | |
