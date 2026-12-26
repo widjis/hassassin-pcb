@@ -51,9 +51,11 @@ export function defaultStackup(copper: string[], thickness = 1.6, opts: { flex?:
   } else {
     // Prepreg near the outer layers, cores in between.
     const inner = n - 2;
-    const pre = 0.2;
-    const coreTotal = thickness - 0.03 - 2 * 0.035 - inner * 0.0175 - 2 * pre;
     const cores = Math.max(1, inner - 1);
+    const dielectric = Math.max(0.02 * (n - 1), thickness - 0.03 - 2 * 0.035 - inner * 0.0175);
+    // A thin board with many layers has no room for 0.2 mm prepreg: then every dielectric is the same.
+    const pre = dielectric - 0.4 < 0.05 * cores ? +(dielectric / (n - 1)).toFixed(3) : 0.2;
+    const coreTotal = dielectric - 2 * pre;
     copper.forEach((c, i) => {
       layers.push(i === 0 || i === n - 1 ? cu(c) : cu(c, 0.5));
       if (i === n - 1) return;

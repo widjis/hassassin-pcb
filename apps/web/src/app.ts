@@ -4,16 +4,16 @@
  */
 import { type WaivedViolation,
   computeRatsnest,
+  copperLayersOps,
+  copperNames,
   createDoc,
   extractNetlist,
   fpKey,
   hasClipper,
-  newProjectOps,
   planSync,
   pinPadCheck,
   runErc,
   systemDefaults,
-  applyOps,
   boardItemsInRect,
   BOX_KINDS,
   isBoardMovable,
@@ -73,6 +73,7 @@ import { type WaivedViolation,
   importReportMessage,
 } from '@hassassin/core';
 import { importKicadPcb, importKicadSchematic, type LayerInfo } from '@hassassin/kicad-import';
+import { DEFAULT_LAYERS, newProject } from '@hassassin/tools';
 import { buildFab, fabZip } from '@hassassin/fab';
 import { commentsContainer, ensureComments, opsAllowed, type SyncClient, type SyncTarget } from '@hassassin/sync';
 import { cssColor, HIGHLIGHT, layerColor, QUERY_HIGHLIGHT, type RGBA } from './render/colors.ts';
@@ -91,11 +92,6 @@ type Event = 'opened' | 'parts' | 'doc' | 'change' | 'selection' | 'layers' | 'r
 export type Space = 'layout' | 'schematic';
 
 const DEFAULT_HIDDEN = new Set(['paste', 'mask', 'adhesive', 'courtyard', 'fab', 'user']);
-const DEFAULT_LAYERS: LayerInfo[] = [
-  ['F.Cu', 'copper', 'front'], ['B.Cu', 'copper', 'back'], ['F.SilkS', 'silk', 'front'], ['B.SilkS', 'silk', 'back'],
-  ['F.Mask', 'mask', 'front'], ['B.Mask', 'mask', 'back'], ['F.Paste', 'paste', 'front'], ['B.Paste', 'paste', 'back'],
-  ['F.CrtYd', 'courtyard', 'front'], ['F.Fab', 'fab', 'front'], ['Edge.Cuts', 'edge', 'none'],
-].map(([name, kind, side], index) => ({ name: name!, kind: kind as LayerInfo['kind'], side: side as LayerInfo['side'], index }));
 const DELETABLE = new Set(['element', 'via', 'trace', 'line', 'arc', 'circle', 'polygon', 'rectangle', 'text', 'fill', 'zone']);
 
 interface MoveState {
@@ -238,11 +234,10 @@ export class App {
     if (warnings.length) this.say(warnings.join(' · '));
   }
 
-  newProject(): void {
-    const doc = createDoc(systemDefaults());
-    doc.meta.layers = DEFAULT_LAYERS;
-    applyOps(doc, newProjectOps(doc));
-    this.setDoc(doc, DEFAULT_LAYERS, 'untitled', {});
+  /** A new project with 2, 4, 6 or 8 copper layers. */
+  newProject(copper = 2): void {
+    const { doc, layers } = newProject('untitled', copper);
+    this.setDoc(doc, layers, 'untitled', {});
     this.setSpace('schematic');
     this.say('New project: add parts with A, draw wires with W, then “Update PCB”.');
   }
@@ -408,7 +403,8 @@ export class App {
     this.docVersion++;
     if (remote && this.move) this.endMove();
     this.engine.recompute();
-    if (res.global) this.scene.rebuildAll();
+    if (this.layersChanged()) this.scene.setCopper(this.copper);
+    else if (res.global) this.scene.rebuildAll();
     else this.scene.update(res.touched);
     for (const u of [...this.selection]) if (!this.doc.nodes.has(u)) this.selection.delete(u);
     if (this.inspected.kind === 'node' && !this.doc.nodes.has(this.inspected.uid)) this.inspected = { kind: 'none' };
@@ -421,6 +417,41 @@ export class App {
     if ([...res.touched].some((u) => this.doc!.nodes.get(u)?.type === 'comment') || res.global) this.emit('comments');
     if (res.global) this.emit('rules');
     this.emit('inspect');
+  }
+
+  /** Take the board's layers from the document again when an edit (here, an undo, or someone else) changed them (K5). */
+  private layersChanged(): boolean {
+    const now = this.doc?.meta.layers as LayerInfo[] | undefined;
+    if (!now?.length || now === this.layers) return false;
+    const had = new Set(this.layers.map((l) => l.name));
+    if (now.length === had.size && now.every((l) => had.has(l.name))) return ((this.layers = now), false);
+    this.layers = now;
+    this.copper = now.filter((l) => l.kind === 'copper').map((l) => l.name);
+    for (const l of now) if (!had.has(l.name) && !DEFAULT_HIDDEN.has(l.kind)) this.visible.add(l.name);
+    for (const l of had) if (!now.some((x) => x.name === l)) this.visible.delete(l);
+    if (!this.copper.includes(this.activeLayer)) {
+      this.route.cancel();
+      this.activeLayer = this.copper[0] ?? 'F.Cu';
+    }
+    this.emit('layers');
+    this.emit('mode');
+    return true;
+  }
+
+  /** Change the number of copper layers (K5). Refused, with what is in the way, while a layer that goes is used. */
+  setCopperLayers(count: number): boolean {
+    if (!this.doc || !this.engine || count === this.copper.length) return false;
+    const r = copperLayersOps(this.doc, this.engine, this.layers, copperNames(count));
+    if (r.held.length) return (this.say(`${r.held.join('; ')}. Move or remove it first; the layers stay as they are.`), false);
+    const limits = this.doc.meta.agentLimits as Record<string, unknown> | undefined;
+    // The person decided: the agent's limit on layers is this number now.
+    if (limits?.layers) r.ops.push({ op: 'setMeta', key: 'agentLimits', value: { ...limits, layers: count } });
+    const key = newUid('layers');
+    if (!this.apply(`${count} copper layers`, r.ops, key)) return false;
+    if (r.refill && this.poursFilled()) this.refillPours({ mergeKey: key, quiet: true });
+    this.history?.seal();
+    this.say(`The board has ${count} copper layers now.${r.added.length ? ` New: ${r.added.join(', ')}.` : ''}`);
+    return true;
   }
 
   private uploadLayers(force: boolean): void {

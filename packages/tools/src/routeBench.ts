@@ -307,8 +307,8 @@ export async function fixtureBus(): Promise<Project> {
  * two pull-ups, two decoupling capacitors, an LED with its resistor, VCC as a routed net and GND poured on
  * B.Cu. For looking at the router's choices on something busier than one bus (P8f).
  */
-export async function fixtureMcu(): Promise<Project> {
-  const p = newProject('fixture-mcu');
+export async function fixtureMcu(copper = 2): Promise<Project> {
+  const p = newProject('fixture-mcu', copper);
   await runTool(p, 'add_part', { kind: 'ic', pins: 33, x: 60, y: 0, package: 'qfn-32-5x5-p0.5-ep3.5' });
   await runTool(p, 'add_part', { kind: 'connector', pins: 10, x: 0, y: 0, package: 'header-2x05-p2.54' });
   await runTool(p, 'add_part', { kind: 'connector', pins: 6, x: 120, y: 0, package: 'header-1x06-p2.54' });

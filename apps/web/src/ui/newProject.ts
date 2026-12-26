@@ -3,6 +3,7 @@
  * the project through its stages, stopping after each for the user's go-ahead) and **AI Assisted** (the
  * schematic, the agent on demand).
  */
+import { COPPER_COUNTS } from '@hassassin/core';
 import { AUTONOMY_LABEL, DEFAULT_LIMITS, projectNameFrom, SPEC_FIELDS, wizardPrompt, type AgentLimits, type Autonomy, type Spec } from '@hassassin/tools';
 import type { App } from '../app.ts';
 import type { Collab } from '../collab.ts';
@@ -48,9 +49,17 @@ export function openNewProjectDialog(app: App, collab: Collab, loaded: () => voi
   dlg.addEventListener('close', () => dlg.remove());
   let status: Status | null = null;
 
+  /** Copper layers of an AI Assisted project; AI Full asks among its limits. */
+  let copper = 2;
+  const layerSelect = (value: number, on: (n: number) => void) => {
+    const sel = h('select', { title: 'Two layers suit most small boards. Four give a ground plane and room to route, and cost more to make.' }, ...COPPER_COUNTS.map((v) => h('option', { value: String(v), ...(v === value ? { selected: true } : {}) }, `${v} layers`))) as HTMLSelectElement;
+    sel.addEventListener('change', () => on(Number(sel.value)));
+    return sel;
+  };
+
   const assisted = () => {
     dlg.close();
-    app.newProject();
+    app.newProject(copper);
     app.apply('AI Assisted', [{ op: 'setMeta', key: 'aiFlow', value: { mode: 'assisted', stage: 'requirements', waiting: false } }]);
     loaded();
   };
@@ -79,6 +88,7 @@ export function openNewProjectDialog(app: App, collab: Collab, loaded: () => voi
       h('h3', {}, 'New project'),
       h('p', { class: 'dim' }, 'How do you want to work on it? You can change this later in the Project panel.'),
       h('div', { class: 'np-choices' }, full, asst),
+      h('label', { class: 'np-field' }, h('span', {}, 'Copper layers (AI Assisted; the wizard of AI Full asks later)'), layerSelect(copper, (n) => (copper = n)), h('span', { class: 'dim' }, 'The Board panel changes it later.')),
       h('div', { class: 'row' }, h('button', { onclick: () => dlg.close() }, 'Cancel')),
     );
   };
@@ -137,8 +147,7 @@ export function openNewProjectDialog(app: App, collab: Collab, loaded: () => voi
       const budget = h('input', { placeholder: 'e.g. USD 10 per board (parts)' }) as HTMLInputElement;
       budget.value = limits.budget ?? '';
       budget.addEventListener('input', () => (limits.budget = budget.value || undefined));
-      const layers = h('select', {}, ...[2, 4].map((v) => h('option', { value: String(v), ...(v === limits.layers ? { selected: true } : {}) }, `${v} layers`))) as HTMLSelectElement;
-      layers.addEventListener('change', () => (limits.layers = Number(layers.value)));
+      const layers = layerSelect(limits.layers ?? 2, (n) => (limits.layers = n));
       const size = h('input', { placeholder: 'e.g. 50 × 40 mm, or leave to the AI' }) as HTMLInputElement;
       size.value = limits.boardSize ?? '';
       size.addEventListener('input', () => (limits.boardSize = size.value || undefined));
@@ -192,7 +201,7 @@ export function openNewProjectDialog(app: App, collab: Collab, loaded: () => voi
   const start = async () => {
     if (userName && !userName.startsWith('Guest ')) store.set('hassassin:user:name', userName);
     store.set('hassassin:agent:backend', backend);
-    app.newProject();
+    app.newProject(COPPER_COUNTS.includes(limits.layers ?? 2) ? limits.layers : 2);
     const fullSpec: Partial<Spec> = { ...spec, goal: description.trim() };
     app.apply('AI Full: wizard', [
       { op: 'setMeta', key: 'spec', value: fullSpec },

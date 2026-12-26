@@ -104,6 +104,11 @@ import {
   isGroundNet,
   symbolFrame,
   symToSheet,
+  COPPER_COUNTS,
+  copperLayersOps,
+  copperNames,
+  copperOrderProblem,
+  copperStackOf,
   defaultStackup,
   diffImpedance,
   diffPairs,
@@ -2007,20 +2012,34 @@ export const TOOLS: ToolDef[] = [
   },
   {
     name: 'set_stackup',
-    description: 'Set the stackup: either a preset (thickness in mm, flex=true for a polyimide flex build) for the current copper layers, or the full `layers` list [{name, kind: copper|dielectric|mask, thickness (mm), material, er, flex}]. Copper names must match the board layers.',
+    description: 'Set the number of copper layers and the stackup. `copper_layers` (2, 4, 6 or 8) changes the board: new inner layers go above B.Cu, plated holes and keep-outs on every layer follow, and a layer that holds copper cannot be taken away (the answer says what is on it). `thickness` (mm) and `flex` (polyimide) choose a preset for those layers. Or give the full `layers` list, top to bottom [{name, kind: copper|dielectric|mask, thickness (mm), material, er, flex}]: the board gets exactly its copper layers (F.Cu, In1.Cu …, B.Cu). More layers cost more to make: stay within the project\'s limit unless the user agrees. On four layers and more, give GND an inner plane with rule pourLayers.',
     mutates: true,
-    input: { type: 'object', properties: { thickness: { type: 'number' }, flex: { type: 'boolean' }, layers: { type: 'array', items: { type: 'object' } } } },
+    input: { type: 'object', properties: { copper_layers: { type: 'number', description: '2, 4, 6 or 8' }, thickness: { type: 'number' }, flex: { type: 'boolean' }, layers: { type: 'array', items: { type: 'object' } } } },
     run: (p, a) => {
-      let st: Stackup;
+      let st: Stackup | undefined;
+      let next = p.copper;
       if (Array.isArray(a.layers) && a.layers.length) {
         const layers = (a.layers as Record<string, unknown>[]).map((l) => ({ name: String(l.name), kind: (['copper', 'dielectric', 'mask'].includes(String(l.kind)) ? l.kind : 'dielectric') as 'copper', thickness: num(l.thickness, 'thickness'), ...(l.material ? { material: String(l.material) } : {}), ...(l.er !== undefined ? { er: num(l.er, 'er') } : {}), ...(l.flex ? { flex: true } : {}) }));
-        const cuNames = layers.filter((l) => l.kind === 'copper').map((l) => l.name);
-        const missing = p.copper.filter((c) => !cuNames.includes(c));
-        if (missing.length) throw new ToolError(`The stackup is missing copper layers: ${missing.join(', ')}`);
         st = { layers, thickness: +layers.reduce((s, l) => s + l.thickness, 0).toFixed(3) };
-      } else st = defaultStackup(p.copper, optNum(a.thickness, 'thickness') ?? 1.6, { flex: !!a.flex });
-      apply(p, 'Set stackup', [{ op: 'setMeta', key: 'stackup', value: st }]);
-      return st;
+        next = copperStackOf(st);
+        const problem = copperOrderProblem(next);
+        if (problem) throw new ToolError(problem);
+      } else {
+        const n = optNum(a.copper_layers, 'copper_layers');
+        if (n !== undefined && !COPPER_COUNTS.includes(n)) throw new ToolError('copper_layers must be 2, 4, 6 or 8.');
+        const t = optNum(a.thickness, 'thickness');
+        if (n !== undefined && n !== p.copper.length) next = copperNames(n);
+        const now = stackupOf(p.doc, p.copper);
+        // Only the number of layers given: the stackup follows it and keeps its thickness.
+        if (n === undefined || t !== undefined || a.flex !== undefined) st = defaultStackup(next, t ?? (n === undefined ? 1.6 : now.thickness), { flex: a.flex === undefined && n !== undefined ? now.layers.some((l) => l.flex) : !!a.flex });
+      }
+      const r = copperLayersOps(p.doc, p.engine, p.layers, next, st);
+      if (r.held.length) throw new ToolError(`These layers still hold something, so nothing was changed. ${r.held.join('; ')}. Move or remove it first.`);
+      const key = newUid('layers');
+      apply(p, r.added.length || r.removed.length ? `${next.length} copper layers` : 'Set stackup', r.ops, key);
+      if (r.refill) apply(p, 'Refill pours', refillOps(p.doc, p.engine, p.copper).ops, key);
+      p.history.seal();
+      return { ...stackupOf(p.doc, p.copper), copperLayers: p.copper, ...(r.added.length ? { added: r.added } : {}), ...(r.removed.length ? { removed: r.removed } : {}) };
     },
   },
   {

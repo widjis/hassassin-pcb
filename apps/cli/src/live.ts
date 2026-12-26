@@ -3,7 +3,7 @@
  * collaboration server. Tool edits go to everyone who has it open, labelled as an agent.
  */
 import { SyncClient, type User } from '@hassassin/sync';
-import { DEFAULT_LAYERS, wrapProject, type Project } from '@hassassin/tools';
+import { DEFAULT_LAYERS, refreshLayers, wrapProject, type Project } from '@hassassin/tools';
 import type { LayerInfo } from '@hassassin/kicad-import';
 
 export interface LiveLink {
@@ -42,8 +42,14 @@ export async function openLive(link: LiveLink, user?: Partial<User>): Promise<Li
         const fresh = wrapProject(doc, layers, holder.project?.name ?? 'live');
         if (holder.project) Object.assign(holder.project, fresh);
         else holder.project = fresh;
+        // `fresh` is copied into the project above, so its own listener does not reach it.
+        fresh.history.onChange(() => refreshLayers(holder.project!));
       },
-      changed: () => holder.project?.engine.recompute(),
+      changed: () => {
+        if (!holder.project) return;
+        holder.project.engine.recompute();
+        refreshLayers(holder.project);
+      },
     },
   });
   await client.connect();

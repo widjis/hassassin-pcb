@@ -3,6 +3,7 @@
  * impedance calculator, and routed lengths (differential pairs, length-match groups) with length tuning.
  */
 import {
+  COPPER_COUNTS,
   defaultStackup,
   isTeardrop,
   newUid,
@@ -250,6 +251,12 @@ export function mountBoard(app: App, root: HTMLElement, onRouting?: (running: bo
     const applyPreset = () => app.apply('Set stackup', [{ op: 'setMeta', key: 'stackup', value: defaultStackup(app.copper, Number(thick.value), { flex: flexBox.checked }) }]);
     thick.addEventListener('change', applyPreset);
     flexBox.addEventListener('change', applyPreset);
+    const count = h('select', { title: 'Number of copper layers. New inner layers go above B.Cu; a layer that holds copper cannot be taken away.' });
+    const n = app.copper.length;
+    for (const c of [...new Set([...COPPER_COUNTS, n])].sort((a, b) => a - b)) count.append(h('option', { value: String(c), ...(c === n ? { selected: true } : {}), ...(COPPER_COUNTS.includes(c) ? {} : { disabled: true }) }, String(c)));
+    count.addEventListener('change', () => {
+      if (!app.setCopperLayers(Number(count.value))) count.value = String(app.copper.length);
+    });
     const table = h('table', { class: 'stack' });
     for (const l of st.layers) {
       const er = h('input', { value: l.er !== undefined ? String(l.er) : '', style: 'width:42px', title: 'Relative permittivity' });
@@ -264,6 +271,7 @@ export function mountBoard(app: App, root: HTMLElement, onRouting?: (running: bo
     }
     root.append(
       h('div', { class: 'section-title', style: 'margin-top:12px' }, h('span', {}, `Stackup · ${st.thickness} mm${custom ? '' : ' (default)'}`)),
+      h('div', { style: 'display:flex;gap:8px;align-items:center;font-size:12px;margin-bottom:6px' }, 'Copper layers', count),
       h('div', { style: 'display:flex;gap:8px;align-items:center;font-size:12px' }, 'Preset', thick, h('label', { style: 'display:flex;gap:4px;align-items:center' }, flexBox, 'flex (polyimide)')),
       table,
     );

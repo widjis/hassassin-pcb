@@ -288,6 +288,12 @@ export class SceneCache {
     this.textCache = null;
   }
 
+  /** The board has other copper layers now. */
+  setCopper(copper: string[]): void {
+    this.copper = copper;
+    this.rebuildAll();
+  }
+
   rebuildAll(): void {
     this.nodes.clear();
     for (const n of this.doc.nodes.values()) this.emit(n);

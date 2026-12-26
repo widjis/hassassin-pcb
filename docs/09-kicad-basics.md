@@ -175,7 +175,7 @@ all of them pass.
       a connected pin.
     - Tests: `packages/tools/test/no-connect-k4.test.ts` (6), one of them against KiCad's ERC: the same number
       of open pins before (8) and after three marks (5). Checked in the browser.
-- [ ] **K5. Copper layers.**
+- [x] **K5. Copper layers.**
   - New project asks for 2, 4, 6 or 8 copper layers (2 as default); the Board panel changes it later. The
     layer list, the stackup and the rules that name layers follow in one undo step.
   - Removing a layer that holds copper is refused with a list of what is on it.
@@ -183,6 +183,23 @@ all of them pass.
   - Acceptance: a new four-layer project is routed with GND and power pours inside, DRC 0; its Gerbers have
     four copper files in the right order; `kicad-cli` opens the exported board and its DRC agrees; two
     people with the project open both see the new layers.
+  - *Built (2026-12-26):* `packages/core/src/copperLayers.ts`.
+    - *New project* asks for the copper layers (AI Full asks among its limits, and now uses the answer); the
+      Board panel has *Copper layers* above the stackup; agents and the CLI use `set_stackup` with
+      `copper_layers`, or a full `layers` list, which now sets the board's layers too.
+    - New inner layers go above B.Cu, and the highest-numbered ones go first when there are fewer. Plated
+      holes, keep-outs on every layer, pours on `*` and project rules follow, in one undo step. The stackup
+      becomes the preset for the new number with the same thickness; outer copper and mask keep their own
+      thickness, but dielectrics changed by hand go back to the preset.
+    - A layer that holds a trace, a pour (or a rule asking for one), a drawing or the end of a blind via
+      cannot go; the message lists it with the nets.
+    - A copper-layer limit for the agent follows the person's choice in the Board panel; with no limit set, it
+      is what the board has.
+    - Tests: `packages/tools/test/copper-layers-k5.test.ts` (10), one routing the 33-pin MCU board on four
+      layers with GND and VCC inside: DRC 0, Gerbers L1 to L4 in order, KiCad's DRC without errors or open
+      connections. `apps/server/test/live.test.ts`: two people see each other's change.
+    - Found, not fixed: on that dense board, planes filled *before* autorouting leave one or two connections
+      open (a ground via lands in the bus corridor). Routing first and pouring after finishes it.
 - [ ] **K6. Cut-outs in the board.**
   - Rectangle, circle and polygon cut-outs, drawn like the outline, with the same handles; also as a tool
     for agents. Changing the outline keeps them.

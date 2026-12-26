@@ -5,6 +5,7 @@
 import type { AgentGuard } from './agentGate.ts';
 import {
   applyOps,
+  copperNames,
   createDoc,
   hasClipper,
   History,
@@ -15,6 +16,7 @@ import {
   stringifyDoc,
   StyleEngine,
   systemDefaults,
+  withCopper,
   type Doc,
 } from '@hassassin/core';
 import { importKicadPcb, importKicadSchematic, type LayerInfo } from '@hassassin/kicad-import';
@@ -40,6 +42,14 @@ export interface Project {
   guard?: AgentGuard;
 }
 
+/** Take the project's layers from its document again: they change with the board (K5), here or by someone else. */
+export function refreshLayers(p: Project): void {
+  const l = p.doc.meta.layers as LayerInfo[] | undefined;
+  if (!l || l === p.layers) return;
+  p.layers = l;
+  p.copper = l.filter((x) => x.kind === 'copper').map((x) => x.name);
+}
+
 /** Wrap a document as a tool-ready project (style engine + history). */
 export function wrapProject(doc: Doc, layers: LayerInfo[], name: string): Project {
   if (!doc.meta.layers) doc.meta.layers = layers;
@@ -48,6 +58,7 @@ export function wrapProject(doc: Doc, layers: LayerInfo[], name: string): Projec
   const p: Project = { name, doc, engine, history, layers, copper: layers.filter((l) => l.kind === 'copper').map((l) => l.name), dirty: false };
   history.onChange(() => {
     engine.recompute();
+    refreshLayers(p);
     p.dirty = true;
   });
   return p;
@@ -96,11 +107,13 @@ export function openProject(files: InputFile[]): Project {
   return p;
 }
 
-export function newProject(name = 'untitled'): Project {
+/** An empty project with 2, 4, 6 or 8 copper layers. */
+export function newProject(name = 'untitled', copper = 2): Project {
+  const layers = withCopper(DEFAULT_LAYERS, copperNames(copper));
   const doc = createDoc(systemDefaults());
-  doc.meta.layers = DEFAULT_LAYERS;
+  doc.meta.layers = layers;
   applyOps(doc, newProjectOps(doc));
-  return wrapProject(doc, DEFAULT_LAYERS, name);
+  return wrapProject(doc, layers, name);
 }
 
 export function saveProject(p: Project): string {

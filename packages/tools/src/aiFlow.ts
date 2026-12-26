@@ -99,8 +99,11 @@ export function aiFlowOf(doc: Doc | null | undefined): AiFlow | null {
 
 export function limitsOf(doc: Doc | null | undefined): AgentLimits {
   const v = (doc?.meta.agentLimits ?? {}) as Partial<AgentLimits>;
+  // With no limit set, the layers the board has.
+  const copper = Array.isArray(doc?.meta.layers) ? (doc.meta.layers as { kind: string }[]).filter((l) => l.kind === 'copper').length : 0;
   return {
     ...DEFAULT_LIMITS,
+    ...(copper ? { layers: copper } : {}),
     ...v,
     distributors: Array.isArray(v.distributors) ? v.distributors.map(String) : DEFAULT_LIMITS.distributors,
     autonomy: v.autonomy === 'ask' || v.autonomy === 'full' ? v.autonomy : 'auto',

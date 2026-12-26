@@ -29,6 +29,7 @@ export * from './parts.ts';
 export * from './autoroute.ts';
 export * from './autoplace.ts';
 export * from './stackup.ts';
+export * from './copperLayers.ts';
 export * from './lengths.ts';
 export * from './schematicEdit.ts';
 export * from './noConnect.ts';

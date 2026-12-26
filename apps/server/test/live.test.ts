@@ -5,7 +5,8 @@ import { join } from 'node:path';
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
 import { createDoc, History, toFile, type Doc } from '@hassassin/core';
 import { SyncClient } from '@hassassin/sync';
-import { newProject } from '@hassassin/tools';
+import { newProject, runTool } from '@hassassin/tools';
+import { openLive, runLive } from '../../cli/src/live.ts';
 import { startServer } from '../src/server.ts';
 
 const BIN = join(import.meta.dirname, '..', '..', 'cli', 'bin', 'hassassin.mjs');
@@ -88,5 +89,21 @@ describe('agents on live projects', () => {
     child.stdin.end();
     await new Promise((r) => child.on('close', r));
     o.sc.close();
+  });
+
+  it('a change of the copper layers reaches the others, who can then use the new ones (K5)', async () => {
+    const s = await shared();
+    const person = (name: string) => openLive({ ws: `ws://127.0.0.1:${srv.port}/ws`, id: s.id, token: s.tokens.edit }, { id: name, name });
+    const [a, b] = [await person('a'), await person('b')];
+    await runLive(a, () => runTool(a.project, 'set_stackup', { copper_layers: 4 }), true);
+    expect(a.project.copper).toEqual(['F.Cu', 'In1.Cu', 'In2.Cu', 'B.Cu']);
+    await wait(150);
+    expect(b.project.copper).toEqual(a.project.copper);
+    expect(b.project.layers.map((l) => l.name)).toEqual(a.project.layers.map((l) => l.name));
+    await runLive(b, () => runTool(b.project, 'set_stackup', { copper_layers: 2 }), true);
+    await wait(150);
+    expect(a.project.copper).toEqual(['F.Cu', 'B.Cu']);
+    a.client.close();
+    b.client.close();
   });
 });

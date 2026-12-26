@@ -114,7 +114,7 @@ between blocks.
 | auto_place / autoroute | write | Automatic placement and routing (vias never land on pads) |
 | get_board_outline / set_board_outline | read / write | Board shape: read the (simplified) points / set a size or polygon |
 | delete | write | Delete objects (uid, list, ref, selector); `purge_disabled` clears disabled leftovers |
-| get_stackup / set_stackup | read / write | Layer stackup (including a flex preset) |
+| get_stackup / set_stackup | read / write | Number of copper layers (`copper_layers` 2, 4, 6 or 8) and the stackup (including a flex preset); refused while a layer that goes holds copper |
 | impedance | read | Impedance from a width, or the width for a target impedance |
 | net_lengths / tune_length | read / write | Net lengths, differential pairs and skew, serpentines |
 | convert_vias | write | Make blind, buried and micro vias go through the whole board (all, or `targets`); run `run_drc` after it |
