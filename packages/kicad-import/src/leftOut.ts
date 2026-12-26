@@ -132,7 +132,12 @@ export class LeftOut {
     if (flag(fp, 'locked')) this.item('lock mark');
     if (child(fp, 'net_tie_pad_groups')) this.item('net tie');
     this.margins(fp, 'part');
-    for (const z of children(fp, 'zone')) this.item(child(z, 'keepout') ? 'keep-out area inside a footprint' : 'copper area inside a footprint', { made: true });
+    for (const z of children(fp, 'zone')) {
+      const ko = child(z, 'keepout');
+      if (!ko) this.item('copper area inside a footprint', { made: true });
+      // An area that forbids parts keeps their pads out too.
+      else if (str(child(ko, 'pads')?.[1]) === 'not_allowed' && str(child(ko, 'footprints')?.[1]) !== 'not_allowed') this.item('keep-out of pads');
+    }
     // Of a part's own texts only the reference is drawn; the others are kept as its properties.
     for (const t of children(fp, 'property').concat(children(fp, 'fp_text').filter((x) => str(x[1]) === 'value'))) {
       const hidden = flag(t, 'hide') || flag(child(t, 'effects') ?? [], 'hide');

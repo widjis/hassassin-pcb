@@ -11,7 +11,7 @@
  * - Pours become zones with their outline and settings and with our fill as the zone's filled polygons, so
  *   the board opens filled as it is here. KiCad keeps the holes of a filled polygon joined to its outline
  *   by zero-width cuts, so each hole is joined to the outline that way ("fractured").
- * - Keep-out areas become rule areas; teardrops become teardrop zones of their net.
+ * - Keep-out areas become rule areas, those of a part inside its footprint; teardrops become teardrop zones of their net.
  * - The project file carries one net class per set of rules (clearance, trace width, via) with the nets
  *   that use it, and the board's minimum values (trace width, annular ring, hole to hole, edge clearance).
  */
@@ -21,7 +21,7 @@ import type { StyleEngine } from './style.ts';
 import { uuidFor } from './kicadNetlist.ts';
 import { kicadFootprintFor } from './footprints.ts';
 import { boardOutline, clearanceFor, collectCopper, netNameOf, type PolyWithHoles } from './copper.ts';
-import { elementOf } from './frames.ts';
+import { elementOf, frameOf, toWorld } from './frames.ts';
 import { isTeardrop } from './teardrops.ts';
 import { pointInPolygon } from './geom.ts';
 
@@ -311,6 +311,12 @@ export function kicadPcb(doc: Doc, engine: StyleEngine, opts: KicadPcbOptions = 
         } else if (['line', 'arc', 'circle', 'polygon', 'rectangle'].includes(k.type)) {
           const s = graphic(k, 'fp');
           if (s) (body.push(`    ${s}`), stats.graphics++);
+        } else if (k.type === 'zone') {
+          // KiCad keeps the outline of a part's area in board coordinates, unlike the part's pads.
+          const layers = expand(get(k.uid, 'layers')).filter((l) => known(l, 'a keep-out'));
+          const f = frameOf(doc, engine, k);
+          const ring = ((get(k.uid, 'points') as Vec2[] | undefined) ?? []).map((p) => toWorld(f, p));
+          if (layers.length && ring.length >= 3) (body.push(`    ${ruleArea(k, layers, ring)}`), stats.keepouts++);
         }
         walk(k);
       }
@@ -326,6 +332,15 @@ export function kicadPcb(doc: Doc, engine: StyleEngine, opts: KicadPcbOptions = 
     const attrs = [anyPad ? (through ? 'through_hole' : 'smd') : '', ...PART_MARKS.map((m) => (isMarked(el.props[m.prop]) ? m.prop : ''))].filter(Boolean);
     if (attrs.length) lines.push(`    (attr ${attrs.join(' ')})`);
     out.push(...lines, ...body, '  )');
+  }
+
+  function ruleArea(z: DocNode, layers: string[], ring: Vec2[]): string {
+    const raw = get(z.uid, 'keepoutOf');
+    const forbid = new Set(Array.isArray(raw) ? (raw as string[]) : typeof raw === 'string' ? raw.split(/[\s,]+/) : ['traces', 'vias', 'pours']);
+    const a = (k: string) => (forbid.has(k) ? 'not_allowed' : 'allowed');
+    const layerExpr = layers.length === 1 ? `(layer ${q(layers[0]!)})` : `(layers ${layers.map(q).join(' ')})`;
+    const name = z.name ? ` (name ${q(z.name)})` : '';
+    return `(zone (net 0) (net_name "") ${layerExpr} (uuid ${q(uuidFor(z.uid))})${name} (hatch edge 0.5) (connect_pads (clearance 0)) (min_thickness 0.25) (keepout (tracks ${a('traces')}) (vias ${a('vias')}) (pads ${z.props.padsForbidden === true ? 'not_allowed' : 'allowed'}) (copperpour ${a('pours')}) (footprints ${a('parts')})) (fill (thermal_gap 0.5) (thermal_bridge_width 0.5)) (polygon ${pts(ring)}))`;
   }
 
   function pad(k: DocNode, rot: number): string | null {
@@ -424,7 +439,8 @@ export function kicadPcb(doc: Doc, engine: StyleEngine, opts: KicadPcbOptions = 
   let topPriority = 0;
   for (const z of doc.nodes.values()) if (z.type === 'fill') topPriority = Math.max(topPriority, numOf(z.uid, 'pourPriority', 0));
   for (const z of doc.nodes.values()) {
-    if (z.type !== 'fill' && z.type !== 'zone') continue;
+    // Areas of a part are written in its footprint, above.
+    if (z.type !== 'fill' && (z.type !== 'zone' || elementOf(doc, z))) continue;
     const layers = expand(get(z.uid, 'layers')).filter((l) => known(l, `a ${z.type === 'fill' ? 'pour' : 'keep-out'}`));
     if (!layers.length) continue;
     const own = (get(z.uid, 'points') as Vec2[] | undefined) ?? [];
@@ -437,10 +453,7 @@ export function kicadPcb(doc: Doc, engine: StyleEngine, opts: KicadPcbOptions = 
     const name = z.name ? ` (name ${q(z.name)})` : '';
     if (z.type === 'zone') {
       stats.keepouts++;
-      const raw = get(z.uid, 'keepoutOf');
-      const forbid = new Set(Array.isArray(raw) ? (raw as string[]) : typeof raw === 'string' ? raw.split(/[\s,]+/) : ['traces', 'vias', 'pours']);
-      const a = (k: string) => (forbid.has(k) ? 'not_allowed' : 'allowed');
-      out.push(`  (zone (net 0) (net_name "") ${layerExpr} (uuid ${q(uuidFor(z.uid))})${name} (hatch edge 0.5) (connect_pads (clearance 0)) (min_thickness 0.25) (keepout (tracks ${a('traces')}) (vias ${a('vias')}) (pads allowed) (copperpour ${a('pours')}) (footprints ${a('parts')})) (fill (thermal_gap 0.5) (thermal_bridge_width 0.5)) (polygon ${pts(ring)}))`);
+      out.push(`  ${ruleArea(z, layers, ring)}`);
       continue;
     }
     stats.zones++;

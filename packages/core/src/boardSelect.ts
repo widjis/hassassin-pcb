@@ -77,7 +77,7 @@ function shapeOf(doc: Doc, engine: StyleEngine, copper: string[], n: DocNode): S
     const d = Number(engine.get(n.uid, 'viaDiameter')?.value ?? 0.6);
     return { uid: n.uid, kind: 'vias', layers: expand(engine.get(n.uid, 'layers')?.value, copper), paths: [{ pts: [c], closed: false, pad: d / 2 }] };
   }
-  if (n.type === 'zone' || n.type === 'fill') {
+  if ((n.type === 'zone' && parent?.type !== 'element') || n.type === 'fill') {
     const pts = (engine.get(n.uid, 'points')?.value as Vec2[] | undefined) ?? [];
     if (pts.length < 3) return undefined;
     return { uid: n.uid, kind: 'pours', layers: expand(engine.get(n.uid, 'layers')?.value, copper), paths: [{ pts, closed: true, pad: 0, filled: true }] };
@@ -195,10 +195,10 @@ export function movablePoints(engine: StyleEngine, n: DocNode): Record<string, V
   return out;
 }
 
-/** Board items a selection drags along: parts, traces, vias, pours and graphics not inside a part. */
+/** Board items a selection drags along: parts, traces, vias, pours, and keep-outs and graphics not inside a part. */
 export function isBoardMovable(doc: Doc, n: DocNode): boolean {
-  if (['element', 'trace', 'via', 'zone', 'fill'].includes(n.type)) return true;
-  return GRAPHICS.has(n.type) && (n.parent ? doc.nodes.get(n.parent)?.type !== 'element' : true);
+  if (['element', 'trace', 'via', 'fill'].includes(n.type)) return true;
+  return (n.type === 'zone' || GRAPHICS.has(n.type)) && (n.parent ? doc.nodes.get(n.parent)?.type !== 'element' : true);
 }
 
 /**

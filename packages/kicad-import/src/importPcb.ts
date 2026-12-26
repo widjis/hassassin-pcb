@@ -17,8 +17,10 @@ import {
   type NodeType,
   type PropValue,
   type RuleDecl,
+  toLocal,
   type Vec2,
 } from '@hassassin/core';
+import { forbiddenIn, padsForbidden } from './importLib.ts';
 import { LeftOut } from './leftOut.ts';
 import { child, children, flag, head, isList, num, parseSExpr, str, type SList } from './sexpr.ts';
 
@@ -373,6 +375,12 @@ export function importKicadPcb(text: string, fileName = 'board.kicad_pcb'): Impo
         addNode(doc, el.uid, { ...(uidOf(e) ? { uid: uidOf(e)! } : {}), type: 'pad', name: str(e[1]) ?? '', props: padProps, rules });
       } else if (h === 'property' && str(e[1]) === 'Reference') {
         addGraphic(el.uid, e, 'text', tf, -rot);
+      } else if (h === 'zone' && child(e, 'keepout')) {
+        // A keep-out area of the part. KiCad writes its outline in board coordinates, unlike the part's pads.
+        const zoneLayers = child(e, 'layers') ? layersOf(e) : [str(child(e, 'layer')?.[1]) ?? 'F.Cu'];
+        const f = { origin, rot, elementUid: el.uid };
+        const points = pts(child(child(e, 'polygon') ?? [], 'pts')).map((p) => toLocal(f, p)).map((p) => ({ x: Math.round(p.x * 1e6) / 1e6, y: Math.round(p.y * 1e6) / 1e6 }));
+        if (points.length >= 3) addNode(doc, el.uid, { ...(uidOf(e) ? { uid: uidOf(e)! } : {}), type: 'zone', name: str(child(e, 'name')?.[1]) ?? '', props: padsForbidden(e) ? { padsForbidden: true } : {}, rules: [rule('layers', zoneLayers), rule('points', points), rule('keepoutOf', forbiddenIn(e))] });
       } else if (graphicKind[h] && h !== 'fp_text') {
         addGraphic(el.uid, e, graphicKind[h]!, tf, -rot);
       } else if (h === 'fp_text' && str(e[1]) !== 'value') {
@@ -456,12 +464,7 @@ export function importKicadPcb(text: string, fileName = 'board.kicad_pcb'): Impo
     // Pour priority, and what a keep-out area forbids (P6).
     const prio = num(child(z, 'priority')?.[1]);
     if (prio !== undefined && prio !== 0) rules.push(rule('pourPriority', prio));
-    const ko = child(z, 'keepout');
-    if (ko) {
-      const no = (k: string) => str(child(ko, k)?.[1]) === 'not_allowed';
-      const forbid = [no('tracks') && 'traces', no('vias') && 'vias', no('copperpour') && 'pours', no('footprints') && 'parts'].filter(Boolean) as string[];
-      rules.push(rule('keepoutOf', forbid));
-    }
+    if (child(z, 'keepout')) rules.push(rule('keepoutOf', forbiddenIn(z)));
     const zfill = child(z, 'fill');
     const bridge = num(child(zfill ?? [], 'thermal_bridge_width')?.[1]);
     if (bridge !== undefined) rules.push(rule('thermalSpokeWidth', bridge));

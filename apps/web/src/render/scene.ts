@@ -175,7 +175,9 @@ export function emitNode(doc: Doc, e: StyleEngine, node: DocNode, copper: string
       return;
     }
     case 'zone': {
-      const outline = (e.get(uid, 'points')?.value as Vec2[]) ?? [];
+      // An area of a part has its outline in the part's frame.
+      const f = frameOf(doc, e, node);
+      const outline = ((e.get(uid, 'points')?.value as Vec2[]) ?? []).map((p) => toWorld(f, p));
       for (const l of expand(listOf(e, uid, 'layers'), copper)) {
         const out = sink(l);
         if (out) polyline(out, outline, 0.08, true);

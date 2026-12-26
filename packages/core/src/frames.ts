@@ -39,6 +39,8 @@ export function frameOf(doc: Doc, engine: StyleEngine, node: DocNode): Frame {
 }
 
 export const toWorld = (f: Frame, p: Vec2): Vec2 => place(p, f.origin, f.rot);
+/** The way back: a board point in the frame's own coordinates. */
+export const toLocal = (f: Frame, p: Vec2): Vec2 => place({ x: p.x - f.origin.x, y: p.y - f.origin.y }, { x: 0, y: 0 }, -f.rot);
 
 /** World-space pad description used by rendering, picking and connectivity. */
 export interface PadGeom {

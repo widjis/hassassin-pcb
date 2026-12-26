@@ -116,7 +116,7 @@ all of them pass.
     - After opening, the app shows the first six in a message and the whole list in the Project panel, those
       that change the made board first. *clear* removes the list, with undo. The CLI's and MCP's import give
       all of it, `project_status` gives it later (`notTakenOver`).
-    - Also listed, beyond the plan: keep-out and copper areas inside footprints, values and fields printed on
+    - Also listed, beyond the plan: copper areas inside footprints (keep-out areas too, until K3a), values and fields printed on
       the board, pads with cut corners, off-centre holes or several shapes, special fonts and knockout, via
       tenting and filling, lock marks, net ties, title blocks, sheets and symbols with marks.
     - 3D model links, and pour settings that only matter when pours are filled again (minimum width, thermal
@@ -129,7 +129,28 @@ all of them pass.
       the browser console.
     - Tests: `packages/tools/test/import-report-k3.test.ts` (8). Run on 60 boards and 80 schematics on this
       Mac (own projects and KiCad's templates): every one opens. 20 of the boards have a keep-out area inside
-      a footprint, which is not enforced here.
+      a footprint, which was not enforced here (repaired in K3a).
+- [x] **K3a. Keep-out areas inside footprints.** (Added 2026-12-26, found by K3.)
+  - A radio module's footprint carries the area under its antenna where no copper may lie. It is read with the
+    part, from a board and from a KiCad library, and moves, turns and flips with it.
+  - Acceptance: DRC, the routers, pours and the autoplacer keep to it; KiCad finds the same violations in our
+    export as in the original.
+  - *Built (2026-12-26):* the area is a `zone` node inside the part, with its outline in the part's frame;
+    `keepoutAreas` gives it in board coordinates to everything that already uses keep-outs.
+    - KiCad writes these outlines in board coordinates in a board file, unlike the part's pads, and in the
+      footprint's own in a library file (checked with KiCad 10 on file versions 2021 to 2024). Both ways are
+      read, and the export writes them back inside the footprint.
+    - The area does not count against its own part. The autoplacer keeps other parts out of it, wherever the
+      module goes; a part that already lies in one is not moved by itself, DRC names it.
+    - It is drawn on the board as other keep-outs are, and in the preview of a footprint. It is not selected
+      or reshaped on its own.
+    - Not checked: pads of other parts, where an area forbids pads but not parts (listed after opening; the
+      mark goes back to KiCad). Copper areas inside footprints are still not read. A project saved before this
+      has no such areas: open the KiCad board again.
+    - Tests: `packages/tools/test/part-keepouts-k3a.test.ts` (9). On this Mac's boards with such areas (GPS
+      Tracker, the RGB lamp, the LCR controller, the Pico adapter, an ESP32 board) every area is where KiCad
+      has it, before and after an export. A trace and a via put in GPS Tracker's antenna area on purpose: 2
+      errors here, 2 in KiCad on the original, 2 in KiCad on our export.
 
 ### Milestone KM2 — basic drawing
 

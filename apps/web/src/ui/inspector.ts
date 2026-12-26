@@ -214,7 +214,7 @@ export function mountInspector(app: App, root: HTMLElement, helpRoot: HTMLElemen
     kv.append(h('div', { class: 'k' }, 'UID'), h('div', { class: 'v dim', style: 'font-size:11px' }, n.uid));
     box.append(kv);
     // Board items (P5): flip a part to the other side; lock or unlock.
-    if (['element', 'trace', 'via', 'fill', 'zone'].includes(n.type)) {
+    if (['element', 'trace', 'via', 'fill'].includes(n.type) || (n.type === 'zone' && app.node(n.parent ?? '')?.type !== 'element')) {
       const side = String(engine.get(n.uid, 'side')?.value ?? 'top');
       box.append(
         h(

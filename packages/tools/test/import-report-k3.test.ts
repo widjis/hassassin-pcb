@@ -41,6 +41,7 @@ const FULL = `${PLAIN}
     (pad "2" thru_hole circle (at 2 0) (size 2 2) (drill 1 (offset 0.3 0)) (layers "*.Cu") (uuid "b"))
     (pad "3" smd custom (at 4 0) (size 0.2 0.2) (layers "F.Cu") (primitives (gr_poly (pts (xy 0 0) (xy 1 0) (xy 1 1)) (width 0) (fill yes)) (gr_circle (center 0 0) (end 1 0) (width 0.1))) (uuid "c"))
     (zone (net 0) (net_name "") (layer "F.Cu") (uuid "z") (hatch edge 0.5) (min_thickness 0.25) (keepout (tracks not_allowed) (vias not_allowed) (pads allowed) (copperpour not_allowed) (footprints allowed)) (fill) (polygon (pts (xy 0 0) (xy 1 0) (xy 1 1))))
+    (zone (net 1) (net_name "A") (layer "F.Cu") (uuid "zc") (hatch edge 0.5) (min_thickness 0.25) (fill yes) (polygon (pts (xy 0 0) (xy 1 0) (xy 1 1))))
     (model "\${KICAD9_3DMODEL_DIR}/x.step" (offset (xyz 0 0 0))))
   (zone (net 1) (net_name "A") (layer "B.Cu") (uuid "z1") (hatch edge 0.5) (connect_pads (clearance 0.2)) (min_thickness 0.25) (fill yes (mode hatch) (thermal_gap 0.5) (thermal_bridge_width 0.5) (smoothing fillet) (radius 1)) (polygon (pts (xy 0 0) (xy 9 0) (xy 9 9))))`;
 const SETUP = '(setup (stackup (layer "F.Cu" (type "copper"))) (pad_to_mask_clearance 0.05) (solder_mask_min_width 0.1) (pad_to_paste_clearance_ratio -0.1) (tenting (front yes) (back no)) (filling yes))';
@@ -54,11 +55,11 @@ describe('K3: the import says what it left out', () => {
     expect(items(r)).toEqual({
       dimension: 2, image: 1, group: 1, target: 1, 'Bézier curve': 2, 'text box': 2, table: 1, 'title block': 1,
       'length-tuning pattern': 1, 'arc in the old form': 1, 'knockout text': 1, 'text in a special font': 1, 'text aligned to its top or bottom': 1,
-      '“gizmo” item': 1, 'lock mark': 2, 'net tie': 1, 'keep-out area inside a footprint': 1, 'value or field printed on the board': 1,
+      '“gizmo” item': 1, 'lock mark': 2, 'net tie': 1, 'copper area inside a footprint': 1, 'value or field printed on the board': 1,
       'pad with cut corners': 1, 'pad with its hole off centre': 1, 'custom pad of several shapes': 1, '3D model link': 1, stackup: 1,
     });
     expect(r.items.filter((i) => i.made).map((i) => i.what).sort()).toEqual([
-      'Bézier curve', 'arc in the old form', 'custom pad of several shapes', 'image', 'keep-out area inside a footprint', 'knockout text',
+      'Bézier curve', 'arc in the old form', 'custom pad of several shapes', 'image', 'copper area inside a footprint', 'knockout text',
       'pad with cut corners', 'pad with its hole off centre', 'target', 'text aligned to its top or bottom', 'text box', 'text in a special font', 'value or field printed on the board',
     ].sort());
   });

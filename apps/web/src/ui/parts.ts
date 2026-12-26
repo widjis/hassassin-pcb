@@ -72,6 +72,18 @@ export function drawFootprint(c: HTMLCanvasElement, fp: FootprintSpec): void {
     ctx.stroke();
   }
   ctx.globalAlpha = 1;
+  // Keep-out areas that come with the part, as on the board: a dashed red outline.
+  ctx.save();
+  ctx.strokeStyle = 'rgba(255,90,90,0.85)';
+  ctx.setLineDash([5, 3]);
+  ctx.lineWidth = 1;
+  for (const k of fp.keepouts ?? []) {
+    ctx.beginPath();
+    k.points.forEach((p, i) => (i ? ctx.lineTo(...P(p)) : ctx.moveTo(...P(p))));
+    ctx.closePath();
+    ctx.stroke();
+  }
+  ctx.restore();
   const pad = (p: FpPad) => {
     ctx.save();
     ctx.translate(...P(p.at));

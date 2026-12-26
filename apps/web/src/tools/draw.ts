@@ -481,7 +481,7 @@ export class DrawTool {
     // Keep-out areas: a red dashed outline with a light hatch, so they read as "nothing here".
     if (app.doc && app.engine)
       for (const z of keepoutAreas(app.doc, app.engine, app.copper)) {
-        if (!z.layers.some((l) => app.visible.has(l))) continue;
+        if (!z.forbid.size || !z.layers.some((l) => app.visible.has(l))) continue;
         const pts = z.poly.map(S);
         ctx.save();
         ctx.beginPath();

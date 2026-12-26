@@ -3,11 +3,14 @@
  * they apply to (`layers`, `*` = every copper layer) and what they forbid there (`keepoutOf`: traces,
  * vias, pours, parts; default traces vias pours, as in KiCad). The autorouter, the interactive router, the
  * autoplacer, the pour fill and DRC read them through this module.
+ *
+ * An area inside a part (the antenna area of a radio module) keeps its outline in the part's frame, so it moves,
+ * turns and flips with it. It holds for everything but the part itself (docs/09-kicad-basics.md, K3a).
  */
 import { componentExtent } from './autoplace.ts';
 import { difference, fromIPath, hasClipper, intersect, toIAreas } from './clip.ts';
 import type { CopperShape } from './copper.ts';
-import { padGeom } from './frames.ts';
+import { elementOf, frameOf, padGeom, toWorld } from './frames.ts';
 import { distToSegment, emptyBox, growBox, pointInPolygon, segSegDist } from './geom.ts';
 import type { Doc, DocNode, Vec2 } from './model.ts';
 import type { StyleEngine } from './style.ts';
@@ -19,6 +22,8 @@ export const KEEPOUT_DEFAULT: KeepoutKind[] = ['traces', 'vias', 'pours'];
 export interface KeepoutArea {
   uid: string;
   name: string;
+  /** The part (element) the area belongs to, if any. */
+  part?: string;
   layers: string[];
   poly: Vec2[];
   forbid: Set<KeepoutKind>;
@@ -34,7 +39,16 @@ export function keepoutAreas(doc: Doc, engine: StyleEngine, copper: string[]): K
     const layers = (Array.isArray(raw) ? (raw as string[]) : ['*']).flatMap((l) => (l === '*' || l === '*.Cu' ? copper : [l]));
     const k = engine.get(n.uid, 'keepoutOf')?.value;
     const forbid = new Set<KeepoutKind>((Array.isArray(k) ? (k as string[]) : KEEPOUT_DEFAULT).filter((x): x is KeepoutKind => (KEEPOUT_KINDS as readonly string[]).includes(x)));
-    out.push({ uid: n.uid, name: n.name, layers, poly, forbid });
+    const el = elementOf(doc, n);
+    const f = frameOf(doc, engine, n);
+    out.push({
+      uid: n.uid,
+      name: el ? `of ${el.name}${n.name ? ` (${n.name})` : ''}` : n.name,
+      ...(el ? { part: el.uid } : {}),
+      layers,
+      poly: el ? poly.map((p) => toWorld(f, p)) : poly,
+      forbid,
+    });
   }
   return out;
 }
@@ -152,7 +166,7 @@ export function keepoutHits(doc: Doc, engine: StyleEngine, copper: string[], sha
         { x: pos.x + e.minX, y: pos.y + e.maxY },
       ];
       const side = partSide(doc, engine, el, copper);
-      for (const k of partZones) if (k.layers.some((l) => side.includes(l)) && polygonsOverlap(box, k.poly)) hit(k, el.uid, side[0] ?? '', 'parts', pos);
+      for (const k of partZones) if (k.part !== el.uid && k.layers.some((l) => side.includes(l)) && polygonsOverlap(box, k.poly)) hit(k, el.uid, side[0] ?? '', 'parts', pos);
     }
   return hits;
 }

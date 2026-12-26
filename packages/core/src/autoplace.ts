@@ -157,6 +157,9 @@ function boardDistance(outline: Vec2[]): (p: Vec2) => number {
   };
 }
 
+/** The corners of a box, in order. */
+const cornersOf = (b: Box): Vec2[] => [{ x: b.minX, y: b.minY }, { x: b.maxX, y: b.minY }, { x: b.maxX, y: b.maxY }, { x: b.minX, y: b.maxY }];
+
 /** Eight points on a box's outline: corners and side middles. */
 const samples = (b: { minX: number; minY: number; maxX: number; maxY: number }): Vec2[] => {
   const mx = (b.minX + b.maxX) / 2, my = (b.minY + b.maxY) / 2;
@@ -182,11 +185,21 @@ export function planAutoplace(doc: Doc, engine: StyleEngine, copper: string[], o
   let ox0 = Infinity, oy0 = Infinity, ox1 = -Infinity, oy1 = -Infinity;
   for (const q of outline) (ox0 = Math.min(ox0, q.x)), (oy0 = Math.min(oy0, q.y)), (ox1 = Math.max(ox1, q.x)), (oy1 = Math.max(oy1, q.y));
   // Keep-out areas that forbid parts (P6; on the top side, where parts are placed).
-  const partZones = keepoutAreas(doc, engine, copper).filter((k) => k.forbid.has('parts') && k.layers.includes(copper[0] ?? 'F.Cu'));
+  const allZones = keepoutAreas(doc, engine, copper).filter((k) => k.forbid.has('parts') && k.layers.includes(copper[0] ?? 'F.Cu'));
+  const partZones = allZones.filter((k) => !k.part);
+  // Areas of parts (the antenna area of a module), relative to the part: they go where it goes, and keep the
+  // other parts out (K3a).
+  const areasOf = new Map<string, Vec2[][]>();
+  for (const k of allZones) {
+    const el = k.part ? doc.nodes.get(k.part) : undefined;
+    if (!el) continue;
+    const at = posOf(el);
+    (areasOf.get(el.uid) ?? areasOf.set(el.uid, []).get(el.uid)!).push(k.poly.map((p) => ({ x: p.x - at.x, y: p.y - at.y })));
+  }
+  const areasAt = (el: DocNode, p: Vec2, turn = 0) => (areasOf.get(el.uid) ?? []).map((a) => a.map((c) => place(c, p, turn)));
   const inKeepout = (b: Box) => {
     if (!partZones.length) return false;
-    const r = [{ x: b.minX, y: b.minY }, { x: b.maxX, y: b.minY }, { x: b.maxX, y: b.maxY }, { x: b.minX, y: b.maxY }];
-    return partZones.some((k) => polygonsOverlap(r, k.poly));
+    return partZones.some((k) => polygonsOverlap(cornersOf(b), k.poly));
   };
   const inside = (b: Box) => {
     if (inKeepout(b)) return false;
@@ -210,6 +223,10 @@ export function planAutoplace(doc: Doc, engine: StyleEngine, copper: string[], o
   const toPlace = elements.filter((e) => !e.props.locked && (opts.refs ? wanted.has(e.name) : opts.all || !onBoard(e)));
   const fixed = elements.filter((e) => !toPlace.includes(e));
   const placedBoxes: Box[] = fixed.map((e) => boxAt(e, posOf(e)));
+  const placedAreas: Vec2[][] = fixed.flatMap((e) => areasAt(e, posOf(e)));
+  /** Whether a part here would lie in the area of a placed part, or a placed part in its area. */
+  const areaClash = (el: DocNode, p: Vec2, turn: number, b: Box) =>
+    areasOf.size > 0 && (placedAreas.some((a) => polygonsOverlap(cornersOf(b), a)) || areasAt(el, p, turn).some((a) => placedBoxes.some((o) => polygonsOverlap(cornersOf(o), a))));
 
   // Connectivity weights between components (shared nets, small nets weigh more).
   const netsOf = new Map<string, Set<string>>();
@@ -277,7 +294,7 @@ export function planAutoplace(doc: Doc, engine: StyleEngine, copper: string[], o
         for (const c of cands) {
           const p = { x: Math.round(c.x * 20) / 20, y: Math.round(c.y * 20) / 20 };
           const b = boxAt(el, p, t);
-          if (!overlaps(b) && inside(b)) {
+          if (!overlaps(b) && inside(b) && !areaClash(el, p, t, b)) {
             found = p;
             break;
           }
@@ -293,6 +310,7 @@ export function planAutoplace(doc: Doc, engine: StyleEngine, copper: string[], o
       continue;
     }
     placedBoxes.push(boxAt(el, found, turn));
+    placedAreas.push(...areasAt(el, found, turn));
     positions.set(el.uid, found);
     if (turn) turned.set(el.uid, turn);
     ops.push({ op: 'setRule', uid: el.uid, name: 'position', decl: { name: 'position', value: found } });
@@ -300,7 +318,7 @@ export function planAutoplace(doc: Doc, engine: StyleEngine, copper: string[], o
     report.placed.push({ ref: el.name, at: found, ...(turn ? { rotation: (rot0 + turn) % 360 } : {}) });
   }
   if (opts.improve === false || !report.placed.length) return { ops, report };
-  const better = improvePlacement(doc, engine, copper, outline, { fixed, moving: toPlace.filter((e) => !fixed.includes(e)), positions, turned, failed: new Set(toPlace.filter((e) => !positions.has(e.uid)).map((e) => e.uid)), centre, ext, sp, inside, edgeDist, inKeepout, opts });
+  const better = improvePlacement(doc, engine, copper, outline, { fixed, moving: toPlace.filter((e) => !fixed.includes(e)), positions, turned, failed: new Set(toPlace.filter((e) => !positions.has(e.uid)).map((e) => e.uid)), centre, ext, sp, inside, edgeDist, inKeepout, areasOf, opts });
   if (!better) return { ops, report };
   const out: Op[] = [];
   const placed: AutoplaceReport['placed'] = [];
@@ -360,7 +378,7 @@ function improvePlacement(
   engine: StyleEngine,
   copper: string[],
   outline: Vec2[],
-  ctx: { fixed: DocNode[]; moving: DocNode[]; positions: Map<string, Vec2>; turned: Map<string, number>; failed: Set<string>; centre: Vec2; ext: Map<string, Box>; sp: number; inside: (b: Box) => boolean; edgeDist: (p: Vec2) => number; inKeepout: (b: Box) => boolean; opts: AutoplaceOptions },
+  ctx: { fixed: DocNode[]; moving: DocNode[]; positions: Map<string, Vec2>; turned: Map<string, number>; failed: Set<string>; centre: Vec2; ext: Map<string, Box>; sp: number; inside: (b: Box) => boolean; edgeDist: (p: Vec2) => number; inKeepout: (b: Box) => boolean; areasOf: Map<string, Vec2[][]>; opts: AutoplaceOptions },
 ): { moves: { el: DocNode; at: Vec2; rot: number }[]; unplaced: string[]; ratsnest: { greedy: number; improved: number }; decoupling: { cap: string; ic: string; pin: string }[]; clusters: { block: string; parts: string[] }[]; atEdge: string[] } | undefined {
   const { sp, opts } = ctx;
   const all = [...ctx.fixed, ...ctx.moving];
@@ -520,6 +538,26 @@ function improvePlacement(
     return { minX: x0, minY: y0, maxX: x1, maxY: y1 };
   };
   const bxs = parts.map(boxOf);
+  // Areas of parts, back in the part's own frame: other parts stay out of them (K3a).
+  const ownAreas = parts.map((q) => (ctx.areasOf.get(q.el.uid) ?? []).map((a) => a.map((c) => place(c, { x: 0, y: 0 }, -q.rot0))));
+  const withAreas = parts.filter((q) => ownAreas[q.i]!.length).map((q) => q.i);
+  const areasNow = (q: Part) => ownAreas[q.i]!.map((a) => a.map((c) => place(c, q.pos, q.rot)));
+  /** Overlap of part j's box with the areas of part w (their bounding boxes), as an area to make small. */
+  const inAreas = (w: number, others: Iterable<number>) => {
+    let c = 0;
+    for (const a of areasNow(parts[w]!)) {
+      let x0 = Infinity, y0 = Infinity, x1 = -Infinity, y1 = -Infinity;
+      for (const p of a) (x0 = Math.min(x0, p.x)), (y0 = Math.min(y0, p.y)), (x1 = Math.max(x1, p.x)), (y1 = Math.max(y1, p.y));
+      for (const j of others) {
+        if (j === w) continue;
+        const b = bxs[j]!;
+        const dx = Math.min(b.maxX, x1) - Math.max(b.minX, x0), dy = Math.min(b.maxY, y1) - Math.max(b.minY, y0);
+        if (dx > 0 && dy > 0) c += (dx + 0.2) * (dy + 0.2);
+      }
+    }
+    return c;
+  };
+  const everyPart = parts.map((q) => q.i);
   // A little more than the spacing (0.05 mm), so the result stays legal once snapped to the 0.05 mm grid.
   const overlap = (a: Box, b: Box) => {
     const w = Math.min(a.maxX, b.maxX) + sp + 0.05 - Math.max(a.minX, b.minX);
@@ -590,6 +628,7 @@ function improvePlacement(
     for (const k of ch) {
       const b = bxs[k]!;
       c += W_OUT * outside(b) + edgeCost(parts[k]!, b);
+      for (const w of withAreas) c += W_OV * inAreas(w, w === k ? everyPart : [k]);
       const ax0 = b.minX - m, ax1 = b.maxX + m, ay0 = b.minY - m, ay1 = b.maxY + m;
       for (let j = 0; j < bxs.length; j++) {
         if (j === k || (inCh[j] === stamp && j < k)) continue;
@@ -708,6 +747,8 @@ function improvePlacement(
   const legalize = (): string[] => {
     const legal: Box[] = parts.filter((q) => !q.movable).map((q) => bxs[q.i]!);
     const unplaced: string[] = [];
+    const areas: Vec2[][] = parts.filter((q) => !q.movable).flatMap(areasNow);
+    const areaClash = (q: Part, b: Box) => withAreas.length > 0 && (areas.some((a) => polygonsOverlap(cornersOf(b), a)) || areasNow(q).some((a) => legal.some((o) => polygonsOverlap(cornersOf(o), a))));
     const clash = (b: Box) => legal.some((o) => b.minX < o.maxX + sp && b.maxX > o.minX - sp && b.minY < o.maxY + sp && b.maxY > o.minY - sp);
     const area = (q: Part) => (bxs[q.i]!.maxX - bxs[q.i]!.minX) * (bxs[q.i]!.maxY - bxs[q.i]!.minY);
     const order = mov.slice().sort((a, b) => (a.lead === undefined ? 0 : 1) - (b.lead === undefined ? 0 : 1) || area(b) - area(a));
@@ -728,9 +769,10 @@ function improvePlacement(
           for (const c of cands) {
             q.pos = { x: Math.round(c.x * 20) / 20, y: Math.round(c.y * 20) / 20 };
             const b = boxOf(q);
-            if (!clash(b) && ctx.inside(b)) {
+            if (!clash(b) && ctx.inside(b) && !areaClash(q, b)) {
               bxs[q.i] = b;
               legal.push(b);
+              areas.push(...areasNow(q));
               ok = true;
               break;
             }

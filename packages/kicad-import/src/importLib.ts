@@ -5,7 +5,7 @@
  * Formats are read from KiCad's public file-format documentation and example files.
  * The library files themselves stay on the user's machine; nothing is bundled.
  */
-import type { FootprintSpec, FpGraphic, FpPad, PadKind, PadShape, PartDef, PartUnit, Vec2 } from '@hassassin/core';
+import type { FootprintSpec, FpGraphic, FpKeepout, FpPad, KeepoutKind, PadKind, PadShape, PartDef, PartUnit, Vec2 } from '@hassassin/core';
 import { child, children, flag, head, isList, num, parseSExpr, str, type SList } from './sexpr.ts';
 import { parseSymbolDefs } from './importSch.ts';
 
@@ -15,6 +15,15 @@ const xy = (l: SList | undefined): Vec2 | undefined => {
   const y = num(l[2]);
   return x === undefined || y === undefined ? undefined : { x, y };
 };
+
+/** What a KiCad rule area forbids, of the kinds known here. */
+export const forbiddenIn = (zone: SList): KeepoutKind[] => {
+  const no = (k: string) => str(child(child(zone, 'keepout') ?? [], k)?.[1]) === 'not_allowed';
+  return ([['tracks', 'traces'], ['vias', 'vias'], ['copperpour', 'pours'], ['footprints', 'parts']] as const).filter(([k]) => no(k)).map(([, v]) => v);
+};
+
+/** Whether it also forbids pads: not checked here, kept so that it goes back to KiCad. */
+export const padsForbidden = (zone: SList): boolean => str(child(child(zone, 'keepout') ?? [], 'pads')?.[1]) === 'not_allowed';
 
 const hidden = (l: SList) => flag(l, 'hide') || str(child(l, 'hide')?.[1]) === 'yes' || flag(child(l, 'effects') ?? [], 'hide') || str(child(child(l, 'effects') ?? [], 'hide')?.[1]) === 'yes';
 
@@ -26,6 +35,7 @@ export function parseKicadFootprint(input: string | SList, lib = ''): FootprintS
   const name = str(fp[1]) ?? 'footprint';
   const pads: FpPad[] = [];
   const graphics: FpGraphic[] = [];
+  const keepouts: FpKeepout[] = [];
   const width = (g: SList) => num(child(child(g, 'stroke') ?? [], 'width')?.[1]) ?? num(child(g, 'width')?.[1]) ?? 0.12;
   const filled = (g: SList) => {
     const f = child(g, 'fill');
@@ -66,6 +76,15 @@ export function parseKicadFootprint(input: string | SList, lib = ''): FootprintS
         if (ring.length >= 3) pad.points = ring;
       }
       pads.push(pad);
+    } else if (k === 'zone' && child(e, 'keepout')) {
+      // In a library file the outline is in the footprint's own coordinates (on a board: in the board's).
+      const points = (child(child(e, 'polygon') ?? [], 'pts') ?? []).filter(isList).map((p) => xy(p)).filter((p): p is Vec2 => !!p);
+      const named = (child(e, 'layers') ?? child(e, 'layer') ?? []).slice(1).map((x) => str(x) ?? '').filter(Boolean);
+      // Every copper layer KiCad has (F, B and 30 inner ones): the area holds on whatever layers the board has.
+      const all = named.includes('*.Cu') || named.filter((l) => /^In\d+\.Cu$/.test(l)).length >= 30;
+      const layers = [...(all ? ['*'] : []), ...named.flatMap((l) => (l === 'F&B.Cu' ? ['F.Cu', 'B.Cu'] : [l])).filter((l) => !(all && l.endsWith('.Cu')))];
+      const name = str(child(e, 'name')?.[1]);
+      if (points.length >= 3) keepouts.push({ layers, points, forbid: forbiddenIn(e), ...(padsForbidden(e) ? { padsForbidden: true } : {}), ...(name ? { name } : {}) });
     } else if (k === 'fp_line') {
       const a = xy(child(e, 'start'));
       const b = xy(child(e, 'end'));
@@ -106,6 +125,7 @@ export function parseKicadFootprint(input: string | SList, lib = ''): FootprintS
     ...(tags ? { tags: tags.split(/\s+/).filter(Boolean) } : {}),
     pads,
     graphics,
+    ...(keepouts.length ? { keepouts } : {}),
     source: lib ? `kicad:${lib}` : 'kicad',
   };
 }

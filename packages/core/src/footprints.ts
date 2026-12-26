@@ -7,6 +7,7 @@
 import type { DocNode, RuleDecl, Vec2 } from './model.ts';
 import { generateFootprint } from './footprintGen.ts';
 import { newUid } from './model.ts';
+import type { KeepoutKind } from './keepout.ts';
 
 export type PadShape = 'rect' | 'roundrect' | 'circle' | 'oval' | 'trapezoid' | 'custom';
 export type PadKind = 'smd' | 'through' | 'npth' | 'edge';
@@ -35,12 +36,25 @@ export type FpGraphic =
   | { kind: 'poly'; layer: string; w: number; pts: Vec2[]; fill?: boolean }
   | { kind: 'text'; layer: string; at: Vec2; text: string; size: number; rot?: number; hidden?: boolean };
 
+export interface FpKeepout {
+  /** Layers it holds on; `*` = every copper layer. */
+  layers: string[];
+  points: Vec2[];
+  /** What it forbids: traces, vias, pours, parts. */
+  forbid: KeepoutKind[];
+  /** It also forbids pads: not checked here, kept for the export to KiCad. */
+  padsForbidden?: boolean;
+  name?: string;
+}
+
 export interface FootprintSpec {
   name: string;
   description?: string;
   tags?: string[];
   pads: FpPad[];
   graphics: FpGraphic[];
+  /** Keep-out areas that come with the part (under the antenna of a radio module). */
+  keepouts?: FpKeepout[];
   /** Where it came from: "generic", "kicad:<lib>", "project". */
   source?: string;
   /** Parameters it was generated from (footprint generator), for editing. */
@@ -386,7 +400,7 @@ export function footprintChildren(fp: FootprintSpec, elUid: string, o: Pick<Plac
   const copper = o.copper ?? ['F.Cu', 'B.Cu'];
   const nodes: DocNode[] = [];
   const node = (type: DocNode['type'], name: string, rules: RuleDecl[], props: DocNode['props'] = {}): DocNode => {
-    const n: DocNode = { uid: newUid(type === 'pad' ? 'pad' : type === 'text' ? 'tx' : 'gr'), type, name, props, rules, parent: elUid, children: [] };
+    const n: DocNode = { uid: newUid(type === 'pad' ? 'pad' : type === 'text' ? 'tx' : type === 'zone' ? 'zn' : 'gr'), type, name, props, rules, parent: elUid, children: [] };
     nodes.push(n);
     return n;
   };
@@ -435,6 +449,12 @@ export function footprintChildren(fp: FootprintSpec, elUid: string, o: Pick<Plac
       }
     }
   }
+  for (const k of fp.keepouts ?? [])
+    node('zone', k.name ?? '', [
+      { name: 'layers', value: k.layers.filter((l) => !l.endsWith('.Cu') || copper.includes(l)) },
+      { name: 'points', value: k.points },
+      { name: 'keepoutOf', value: k.forbid },
+    ], k.padsForbidden ? { padsForbidden: true } : {});
   return nodes;
 }
 
@@ -467,5 +487,6 @@ export function footprintBox(fp: FootprintSpec) {
     else if (g.kind === 'circle') pts.push({ x: g.c.x - g.r, y: g.c.y - g.r }, { x: g.c.x + g.r, y: g.c.y + g.r });
     else if (g.kind === 'poly') pts.push(...g.pts);
   }
+  for (const k of fp.keepouts ?? []) pts.push(...k.points);
   return bbox(fp.pads, pts);
 }
