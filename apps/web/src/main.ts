@@ -7,7 +7,8 @@ import type { DrawKind } from './tools/draw.ts';
 import { closeShortcuts, toggleShortcuts } from './ui/shortcuts.ts';
 import { CORNER_MODES, VIA_PRESETS, WIDTH_PRESETS, type RouteMode } from './tools/route.ts';
 import { isTrackpadScroll, SchematicView } from './sch/view.ts';
-import { Collab } from './collab.ts';
+import { Collab, HttpError } from './collab.ts';
+import { askFile } from './ui/files.ts';
 import { mountCollabBar, mountComments, mountHistory, openShareDialog } from './ui/collabUi.ts';
 import { BEND_STYLES, BOX_KINDS, LAYOUT_GRIDS, unverifiedParts, type BoxKind, type DocNode, type Vec2 } from '@hassassin/core';
 import { mountProject } from './ui/project.ts';
@@ -107,7 +108,7 @@ app.on('status', () => {
 
 const loaded = () => {
   $('dropHint').classList.add('hidden');
-  $('docTitle').textContent = app.fileName;
+  app.emit('mode'); // the title, with its mark for unsaved changes
   sch.sheetUid = null;
   sch.fit();
 };
@@ -123,13 +124,90 @@ const loadFiles = async (list: FileList | File[]) => {
   const files = await Promise.all([...list].map(async (f) => ({ name: f.name, text: await f.text() })));
   try {
     app.loadProject(files);
+    kicadDir = undefined;
     loaded();
   } catch (e) {
     alert(`Could not open the files:\n${(e as Error).message}`);
   }
 };
 
-const save = () => {
+/** Where the Save dialog starts: next to the KiCad file the project came from. */
+let kicadDir: string | undefined;
+const openPath = async (path: string) => {
+  try {
+    const r = await collab.openPath(path);
+    if ('files' in r) {
+      app.loadProject(r.files);
+      loaded();
+      kicadDir = r.dir;
+      return;
+    }
+    loaded();
+    kicadDir = undefined;
+    if (r.changedOutside) app.say('The file was changed since Hassassin last saved it: this is the file as it is now. What the project had is in History.');
+    else if (r.unsaved && !confirm(`“${app.fileName}” has changes that were not saved to its file.\n\nOK: go on with them.\nCancel: go back to the saved file (they are kept in History).`)) await collab.revertToFile();
+  } catch (e) {
+    alert(`Could not open ${path}:\n${(e as Error).message}`);
+  }
+};
+const openDialog = async () => {
+  if (app.dirty && !collab.file && !confirm(`“${app.fileName}” is not saved to a file yet. Open another project anyway?`)) return;
+  const browser = () => $<HTMLInputElement>('fileInput').click();
+  let path: string | null;
+  try {
+    path = await askFile({ mode: 'open', onBrowser: browser });
+  } catch {
+    return browser(); // no local server: the browser's own picker, as before
+  }
+  if (path) await openPath(path);
+};
+
+/** Save to the project's file; asks where the first time, and always for "Save as". */
+let saving = false;
+const save = async (as = false) => {
+  if (!app.doc || saving) return;
+  if (collab.file === undefined) return download();
+  saving = true;
+  let path: string | undefined;
+  let note: string | undefined;
+  try {
+    for (let ask = as || !collab.file; ; ) {
+      if (ask) {
+        const p = await askFile({ mode: 'save', name: app.fileName || 'project', ...(kicadDir ? { dir: kicadDir } : {}), ...(note ? { note } : {}) });
+        if (!p) return;
+        path = p;
+      }
+      let overwrite = false;
+      for (;;) {
+        try {
+          const file = await collab.save(path, overwrite);
+          kicadDir = undefined;
+          return app.say(`Saved ${file}`);
+        } catch (e) {
+          const code = e instanceof HttpError ? e.code : '';
+          if ((code === 'exists' || code === 'changed') && confirm(`${(e as Error).message}\n\nReplace it?`)) {
+            overwrite = true;
+            continue;
+          }
+          if (code !== 'exists' && code !== 'other-project') {
+            if (code !== 'changed') alert(`Not saved: ${(e as Error).message}`);
+            return;
+          }
+          note = (e as Error).message;
+          ask = true;
+          break;
+        }
+      }
+    }
+  } catch (e) {
+    alert(`Not saved: ${(e as Error).message}`);
+  } finally {
+    saving = false;
+  }
+};
+
+/** The project file alone through the browser: without a local server, or as a copy to send. */
+const download = () => {
   if (!app.doc) return;
   const blob = new Blob([app.serialize()], { type: 'application/json' });
   const a = document.createElement('a');
@@ -137,10 +215,12 @@ const save = () => {
   a.download = `${app.fileName || 'board'}.hpcb`;
   a.click();
   setTimeout(() => URL.revokeObjectURL(a.href), 1000);
-  app.dirty = false;
-  collab.saved();
-  app.emit('mode');
-  app.say(`Saved ${a.download}`);
+  if (!collab.file) {
+    app.dirty = false;
+    collab.saved();
+    app.emit('mode');
+  }
+  app.say(`Downloaded ${a.download}`);
 };
 
 let autosaveTimer = 0;
@@ -625,7 +705,10 @@ const layerBtn = $<HTMLButtonElement>('layerBtn');
 layerBtn.addEventListener('click', () => app.toggleActiveLayer());
 $('undoBtn').addEventListener('click', () => app.undo());
 $('redoBtn').addEventListener('click', () => app.redo());
-$('saveBtn').addEventListener('click', save);
+$('saveBtn').addEventListener('click', () => void save());
+$('saveAsBtn').addEventListener('click', () => void save(true));
+$('downloadBtn').addEventListener('click', download);
+$('openBtn').addEventListener('click', () => void openDialog());
 $('pourBtn').addEventListener('click', () => app.refillPours());
 $('unpourBtn').addEventListener('click', () => app.unfillPours());
 const autorouteBtn = $<HTMLButtonElement>('autorouteBtn');
@@ -1104,7 +1187,7 @@ window.addEventListener('keydown', (e) => {
   const mod = e.metaKey || e.ctrlKey;
   if (mod && e.key.toLowerCase() === 's') {
     e.preventDefault();
-    return save();
+    return void save(e.shiftKey);
   }
   // Ctrl+\ hides / shows the left (agent) panel, also from the chat box.
   if (mod && e.key === '\\') return void (e.preventDefault(), toggleLeft());

@@ -21,7 +21,7 @@
  */
 import { spawn, type ChildProcess } from 'node:child_process';
 import { existsSync, readdirSync, readFileSync, statSync } from 'node:fs';
-import { appendFile, chmod, mkdir, readFile, writeFile } from 'node:fs/promises';
+import { appendFile, chmod, cp, mkdir, readFile, rm, writeFile } from 'node:fs/promises';
 import { dirname, isAbsolute, join, resolve } from 'node:path';
 import { createInterface } from 'node:readline';
 import type { AgentMode } from '@hassassin/tools';
@@ -93,6 +93,13 @@ export interface PluginLogEntry {
   ok: boolean;
   bytes: number;
   hosts: string[];
+}
+
+/** Append one JSONL file to another and remove it. */
+export async function moveLines(from: string, to: string): Promise<void> {
+  if (from === to || !existsSync(from)) return;
+  await appendFile(to, await readFile(from));
+  await rm(from);
 }
 
 const ID = /^[a-z][a-z0-9-]{1,30}$/;
@@ -233,6 +240,9 @@ export class PluginHost {
   private dataDir: string;
   private builtinDir: string | null;
 
+  /** The companion folder of a project saved on this machine (D2): its plugin data and log are kept there. */
+  companion: (project: string) => string | null = () => null;
+
   /** `builtinDir`: folder of the plugins bundled with Hassassin (`<dir>/<id>/plugin.json`); null for none. */
   constructor(dataDir: string, builtinDir: string | null = null) {
     this.dataDir = dataDir;
@@ -345,7 +355,28 @@ export class PluginHost {
    * projects.
    */
   pluginData(plugin: string, project: string): string {
+    const folder = this.companion(project);
+    return folder ? join(folder, 'plugins', plugin) : this.ownData(plugin, project);
+  }
+  private ownData(plugin: string, project: string): string {
     return join(this.dataDir, 'plugin-data', plugin, project.replace(/[^\w-]/g, '_'));
+  }
+
+  /**
+   * Bring what was kept here for a project into its companion folder. While an agent works (`keep`) a plugin
+   * may still write to the old place: the copy there stays until this is called again after the reply.
+   */
+  async moveToCompanion(project: string, keep: boolean): Promise<void> {
+    const folder = this.companion(project);
+    if (!folder) return;
+    const root = join(this.dataDir, 'plugin-data');
+    for (const plugin of existsSync(root) ? readdirSync(root) : []) {
+      const from = this.ownData(plugin, project);
+      if (!existsSync(from)) continue;
+      await cp(from, join(folder, 'plugins', plugin), { recursive: true });
+      if (!keep) await rm(from, { recursive: true });
+    }
+    await moveLines(this.ownLog(project), this.logFile(project));
   }
 
   launch(m: PluginManifest, project?: string): { command: string; args: string[]; env: Record<string, string> } {
@@ -439,6 +470,10 @@ export class PluginHost {
   // ---------------------------------------------------------------- log
 
   private logFile(project: string): string {
+    const folder = this.companion(project);
+    return folder ? join(folder, 'plugin-log.jsonl') : this.ownLog(project);
+  }
+  private ownLog(project: string): string {
     return join(this.dataDir, 'plugin-log', `${project.replace(/[^\w-]/g, '_')}.jsonl`);
   }
 
@@ -447,7 +482,7 @@ export class PluginHost {
     let args = JSON.stringify(e.args ?? {});
     for (const s of this.secrets(e.plugin)) args = args.split(s).join('[secret]');
     const entry: PluginLogEntry = { at: new Date().toISOString(), chat: e.chat, by: e.by, plugin: e.plugin, tool: e.tool, args: args.length > 500 ? `${args.slice(0, 500)}…` : args, ok: e.ok, bytes: e.bytes, hosts: m?.hosts ?? [] };
-    await mkdir(join(this.dataDir, 'plugin-log'), { recursive: true });
+    await mkdir(dirname(this.logFile(project)), { recursive: true });
     await appendFile(this.logFile(project), `${JSON.stringify(entry)}\n`);
   }
 

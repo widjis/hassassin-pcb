@@ -9,6 +9,10 @@
  *   POST /api/projects/:id/restore?token=  {versionId}         → ok             (edit)
  *   POST /api/projects/:id/fork?token=     {name, history}     → {id, tokens}   (any role)
  *   POST /api/projects/:id/invite?token=                     → {id, tokens}   (edit; a local project gets links)
+ *   POST /api/projects/:id/save?token=     {path?, overwrite?} → {id, token, file}   (edit, this machine only)
+ *   POST /api/projects/:id/revert?token=                       → ok: back to the project's file (same)
+ *   POST /api/files/list  {dir?}                               → folders and project files (this machine only)
+ *   POST /api/files/open  {path}                               → {id, token, unsaved, …} or {files} for KiCad (same)
  *   POST /api/projects/:id/public?token=   {role}              → ok             (edit)
  *   GET  /api/library/parts?q=             search (team library + installed KiCad libraries)
  *   GET  /api/library/part?id=              → part
@@ -22,11 +26,13 @@
  */
 import { createServer, type IncomingMessage, type ServerResponse } from 'node:http';
 import { appendFile, mkdir, readFile, stat } from 'node:fs/promises';
-import { extname, join, normalize } from 'node:path';
+import { dirname, extname, isAbsolute, join, normalize } from 'node:path';
 import { fromFile, toFile, type DocFile } from '@hassassin/core';
 import { opsAllowed, type ClientMsg, type Presence, type Role, type ServerMsg, type User } from '@hassassin/sync';
 import { WebSocketServer, type WebSocket } from 'ws';
-import { Store, agentEdits, planUndo, type LiveProject } from './store.ts';
+import { Store, agentEdits, planUndo, publicInfo, type LiveProject } from './store.ts';
+import { appendChat, readChat, readChats, type ChatEvent } from './chatStore.ts';
+import { FileProblem, kicadFiles, listFolder, projectPath } from './projectFolder.ts';
 import { KicadSystemLibrary, Library, type LibrarySource } from '@hassassin/tools';
 import { kicadSystemLibrary, nodeLibFs, resetKicadSystemLibrary } from '../../../packages/tools/src/nodeLib.ts';
 import { downloadKicadLibraries, downloadedKicadLibraries, KICAD_LIBRARY_LICENSE, KICAD_REPOS, type DownloadProgress } from '../../../packages/tools/src/kicadDownload.ts';
@@ -36,7 +42,7 @@ import { anthropicModel, hasAnthropicCredentials } from '../../../packages/tools
 import { openLive, runLive, type LiveSession } from '../../cli/src/live.ts';
 import { CLI_LABEL, CliAgentSession, cliStatus, LoginJob, type CliId } from './cliAgents.ts';
 import { fileURLToPath } from 'node:url';
-import { McpClient, PluginHost, pluginNote, pluginToolName, type ActivePlugin } from './plugins.ts';
+import { moveLines, McpClient, PluginHost, pluginNote, pluginToolName, type ActivePlugin } from './plugins.ts';
 import { Catalog } from './catalog.ts';
 import { autonomyNote, choiceOf, chooseOps, GateError, limitsOf, recommendedKey, type GateInfo, type Recommended } from '@hassassin/tools';
 import type { Op } from '@hassassin/core';
@@ -82,6 +88,8 @@ interface Chat {
   /** Who started it, and the transcript so far (for people who open the project later). */
   by: string;
   events: Record<string, unknown>[];
+  /** Events of the reply now running, written to the project's data when it ends. */
+  unsaved: Record<string, unknown>[];
   /** Name the agent's edits carry in the log (as the collaboration server stores it). */
   agentUser: string;
   /** Each reply's range of transactions, so its edits can be undone together. */
@@ -146,6 +154,7 @@ export async function startServer(opts: ServerOptions) {
   const chats = new Map<string, Chat>();
   const builtinDir = opts.builtinPlugins !== undefined ? opts.builtinPlugins : fileURLToPath(new URL('../../../plugins', import.meta.url));
   const pluginHost = new PluginHost(opts.dataDir, builtinDir);
+  pluginHost.companion = (id) => store.companion(id);
   const catalog = new Catalog({ dataDir: opts.dataDir, builtinDir, ...(opts.allowLocalPluginDownloads ? { allowLocal: true } : {}) });
 
   /** A change of a project's document made by the server for an agent (switching a plugin on). */
@@ -155,9 +164,32 @@ export async function startServer(opts: ServerOptions) {
     broadcast(lp, { t: 'tx', seq, clientId: 'server', user, label, ops });
   };
   /** The decisions agents made on their own per project (A13): `<data>/agent-log/<project>.jsonl`. */
-  const decisionFile = (project: string) => join(opts.dataDir, 'agent-log', `${project.replace(/[^\w-]/g, '_')}.jsonl`);
+  const ownDecisions = (project: string) => join(opts.dataDir, 'agent-log', `${project.replace(/[^\w-]/g, '_')}.jsonl`);
+  const decisionFile = (project: string) => {
+    const folder = store.companion(project);
+    return folder ? join(folder, 'decisions.jsonl') : ownDecisions(project);
+  };
+  /** Everything the server kept elsewhere for a project joins its companion folder (D2). */
+  const moveToCompanion = async (project: string) => {
+    if (!store.companion(project)) return;
+    await pluginHost.moveToCompanion(project, [...chats.values()].some((c) => c.project === project && c.abort));
+    await moveLines(ownDecisions(project), decisionFile(project));
+  };
+  /** Keep events of a conversation with the project (secrets of plugins removed). */
+  const keepChat = async (c: Chat, events: ChatEvent[]) => {
+    const secrets = pluginHost.manifests().manifests.flatMap((m) => pluginHost.secrets(m.id));
+    const scrub = (l: string) => secrets.reduce((s, x) => s.split(x).join('[secret]'), l);
+    await appendChat(store.dataDir(c.project), { chat: c.id, by: c.by, backend: c.backend, agentUser: c.agentUser, at: new Date().toISOString() }, events, scrub).catch((e) => log(`chat of ${c.project}: ${(e as Error).message}`));
+  };
+  /** An event outside a running reply (a card answered): shown to everyone and kept. */
+  const lateEvent = (c: Chat, lp: LiveProject, e: ChatEvent) => {
+    c.events.push(e);
+    broadcast(lp, { t: 'agent', chat: c.id, by: c.by, backend: c.backend, event: e });
+    if (!c.abort) void keepChat(c, [e]);
+    else c.unsaved.push(e);
+  };
   const logDecisions = async (project: string, entry: Record<string, unknown>) => {
-    await mkdir(join(opts.dataDir, 'agent-log'), { recursive: true });
+    await mkdir(dirname(decisionFile(project)), { recursive: true });
     await appendFile(decisionFile(project), `${JSON.stringify(entry)}\n`);
   };
   const readDecisions = async (project: string, last: number) => {
@@ -184,10 +216,7 @@ export async function startServer(opts: ServerOptions) {
   const pluginCard = (c: Chat | undefined, lp: LiveProject, card: Record<string, unknown>) => {
     const e = { type: 'plugin_request', ...card };
     if (c?.emit) return c.emit(e);
-    if (c) {
-      c.events.push(e);
-      broadcast(lp, { t: 'agent', chat: c.id, by: c.by, backend: c.backend, event: e });
-    }
+    if (c) lateEvent(c, lp, e);
   };
 
   /**
@@ -221,6 +250,17 @@ export async function startServer(opts: ServerOptions) {
     c?.decisions?.push({ kind: 'plugin', what: `switched on ${m.name || plugin}${installed ? '' : ' (installed from the catalog)'}`, ...(reason ? { reason } : {}) });
     if (c) c.pluginsChanged = [...(c.pluginsChanged ?? []), plugin];
     return { plugin, state: 'on', note: 'Switched on for this project. Finish this step; the reply continues with its tools right after.' };
+  };
+  /** The replies of a conversation that is only on disk any more, for undoing one of them. */
+  const storedTurns = async (project: string, chat: string): Promise<Pick<Chat, 'agentUser' | 'turns'> | null> => {
+    const c = await readChat(store.dataDir(project), chat);
+    if (!c) return null;
+    const turns: Chat['turns'] = new Map();
+    for (const e of c.events) {
+      if (e.type === 'edits' && typeof e.from === 'number' && typeof e.to === 'number') turns.set(String(e.turn), { from: e.from, to: e.to, undone: false });
+      else if (e.type === 'undone' && turns.has(String(e.turn))) turns.get(String(e.turn))!.undone = true;
+    }
+    return { agentUser: c.agentUser, turns };
   };
   let boundPort = opts.port;
   const sweep = setInterval(() => {
@@ -264,7 +304,7 @@ export async function startServer(opts: ServerOptions) {
     if (c) (c.pendingGates ??= new Map()).set(id, gate);
     const e = { type: 'gate', id, ...gate, state: 'ask' };
     if (c?.emit) c.emit(e);
-    else if (c) (c.events.push(e), broadcast(lp, { t: 'agent', chat: c.id, by: c.by, backend: c.backend, event: e }));
+    else if (c) lateEvent(c, lp, e);
     return { allowed: false };
   };
   /** A project an agent works on carries the gates of its project's limits. */
@@ -330,11 +370,12 @@ export async function startServer(opts: ServerOptions) {
     if (parts[3] === 'undo') {
       // Undo every edit one agent reply made, as one change (POST {chat, turn}).
       if (role !== 'edit') return json(res, 403, { error: 'Only editors can undo changes.' });
-      const ch = chats.get(String(b.chat ?? ''));
-      const turn = ch?.project === id ? ch.turns.get(String(b.turn ?? '')) : undefined;
-      if (!ch || !turn) return json(res, 410, { error: 'This reply is no longer known to the server (it restarted). Restore a version from History instead.' });
+      const live = chats.get(String(b.chat ?? ''));
+      const ch = live?.project === id ? live : await storedTurns(id, String(b.chat ?? ''));
+      const turn = ch?.turns.get(String(b.turn ?? ''));
+      if (!ch || !turn) return json(res, 410, { error: 'This reply is no longer known to the server (its conversation is not kept). Restore a version from History instead.' });
       if (turn.undone) return json(res, 409, { error: 'Already undone.' });
-      if (ch.session.running) return json(res, 409, { error: 'Wait until the agent has finished.' });
+      if (live?.project === id && live.session.running) return json(res, 409, { error: 'Wait until the agent has finished.' });
       const plan = planUndo(lp, turn.from, turn.to, ch.agentUser);
       if ('error' in plan) return json(res, 409, plan);
       const who = String((b.user as { name?: string } | undefined)?.name ?? 'Someone').slice(0, 40);
@@ -347,6 +388,9 @@ export async function startServer(opts: ServerOptions) {
         return json(res, 409, { error: `Could not undo: ${(e as Error).message}` });
       }
       turn.undone = true;
+      const undone = { type: 'undone', turn: String(b.turn), by: who };
+      if (live?.project === id) lateEvent(live, lp, undone);
+      else await appendChat(store.dataDir(id), { chat: String(b.chat), by: '', backend: '', agentUser: ch.agentUser, at: '' }, [undone]);
       log(`${who} undid ${plan.count} agent change(s) on ${id}`);
       return json(res, 200, { ok: true, undone: plan.count });
     }
@@ -390,8 +434,7 @@ export async function startServer(opts: ServerOptions) {
       const allow = b.decision === 'allow';
       if (allow) (c.gateOks ??= []).push({ kind: g.kind, max: g.count, until: Date.now() + 15 * 60 * 1000 });
       const e = { type: 'gate', id: gid, state: allow ? 'allowed' : 'declined', by: String((b.user as { name?: string } | undefined)?.name ?? '').slice(0, 40) };
-      c.events.push(e);
-      broadcast(lp, { t: 'agent', chat: c.id, by: c.by, backend: c.backend, event: e });
+      lateEvent(c, lp, e);
       return json(res, 200, { ok: true });
     }
     if (parts[3] === 'decisions') {
@@ -417,8 +460,7 @@ export async function startServer(opts: ServerOptions) {
       const done = (state: string, extra: Record<string, unknown> = {}) => {
         if (c) {
           const e = { type: 'plugin_request', id: String(b.request ?? ''), plugin, state, ...extra };
-          c.events.push(e);
-          broadcast(lp, { t: 'agent', chat: c.id, by: c.by, backend: c.backend, event: e });
+          lateEvent(c, lp, e);
         }
       };
       if (b.decision !== 'install') return (done('declined'), json(res, 200, { ok: true }));
@@ -531,7 +573,10 @@ export async function startServer(opts: ServerOptions) {
     }
     if (parts[3] === 'chats') {
       // Recent agent conversations on this project, newest last.
-      const list = [...chats.values()].filter((c) => c.project === id).sort((x, y) => x.lastUsed - y.lastUsed).slice(-5);
+      // Those only on disk any more (before a restart, or on another machine) come with them.
+      const mine = [...chats.values()].filter((c) => c.project === id);
+      const stored = (await readChats(store.dataDir(id), 5)).filter((s) => !mine.some((c) => c.id === s.chat)).map((s) => ({ ...s, id: s.chat, abort: null, startedAt: undefined }));
+      const list = [...stored, ...mine].sort((x, y) => x.lastUsed - y.lastUsed).slice(-5);
       return json(res, 200, list.map((c) => ({ chat: c.id, by: c.by, backend: c.backend, running: !!c.abort, ...(c.abort && c.startedAt ? { since: c.startedAt } : {}), events: c.events.slice(-600) })));
     }
     const backend: Backend = isCli(b.backend) ? b.backend : 'api';
@@ -572,7 +617,7 @@ export async function startServer(opts: ServerOptions) {
             }
           },
         });
-        chat = { id: chatId, project: id, backend, session, live, abort: null, lastUsed: Date.now(), by: who || 'Someone', events: [], agentUser: agentName.slice(0, 40), turns: new Map(), pluginClients: new Map() };
+        chat = { id: chatId, project: id, backend, session, live, abort: null, lastUsed: Date.now(), by: who || 'Someone', events: [], unsaved: [], agentUser: agentName.slice(0, 40), turns: new Map(), pluginClients: new Map() };
       } else {
         const st = await cliStatus(backend);
         if (!st.installed) return json(res, 503, { error: `${CLI_LABEL[backend]} is not installed here (run pnpm install).` });
@@ -581,7 +626,7 @@ export async function startServer(opts: ServerOptions) {
         const link = (t: string | undefined) => `http://127.0.0.1:${boundPort}/?p=${id}&t=${t ?? tok}`;
         const cliName = `${agentName} · ${backend === 'claude' ? 'Claude Code' : 'Codex'}`;
         const session = new CliAgentSession({ cli: backend, editLink: link(role === 'edit' ? tok : undefined), viewLink: link(tokenFor('view') ?? tok), workDir: join(opts.dataDir, 'agent-work', chatId), agentName: cliName });
-        chat = { id: chatId, project: id, backend, session, live: null, abort: null, lastUsed: Date.now(), by: who || 'Someone', events: [], agentUser: cliName.slice(0, 40), turns: new Map(), pluginClients: new Map() };
+        chat = { id: chatId, project: id, backend, session, live: null, abort: null, lastUsed: Date.now(), by: who || 'Someone', events: [], unsaved: [], agentUser: cliName.slice(0, 40), turns: new Map(), pluginClients: new Map() };
       }
       chats.set(chatId, chat);
     }
@@ -592,13 +637,14 @@ export async function startServer(opts: ServerOptions) {
     const c0 = chat;
     const mirror = (e: Record<string, unknown>) => {
       c0.events.push(e);
+      c0.unsaved.push(e);
       if (c0.events.length > 1200) c0.events.splice(0, c0.events.length - 1200);
       broadcast(lp, { t: 'agent', chat: chatId, by: c0.by, backend, event: e });
     };
     // Plugin calls are logged per project (tool, arguments with secrets removed, result size).
     const pluginCalls = new Map<string, { plugin: string; tool: string; input: unknown }>();
     const pluginLogs: Promise<unknown>[] = [];
-    const send = (e: AgentEvent | { type: 'chat'; chat: string; mode: AgentMode; backend: Backend } | { type: 'edits'; turn: string; count: number; labels: string[] }) => {
+    const send = (e: AgentEvent | { type: 'chat'; chat: string; mode: AgentMode; backend: Backend } | { type: 'edits'; turn: string; from: number; to: number; count: number; labels: string[] }) => {
       if (!res.destroyed && !res.writableEnded) res.write(`data: ${JSON.stringify(e)}\n\n`);
       if (e.type !== 'chat') mirror(e as Record<string, unknown>);
       // What the agent decides on its own (A13): parts it sets, sources it uses.
@@ -709,7 +755,7 @@ export async function startServer(opts: ServerOptions) {
       const made = agentEdits(lp, from, lp.seq, chat.agentUser);
       if (made.length) {
         chat.turns.set(turnId, { from, to: lp.seq, undone: false });
-        send({ type: 'edits', turn: turnId, count: made.length, labels: [...new Set(made.map((e) => e.label))].slice(0, 6) });
+        send({ type: 'edits', turn: turnId, from, to: lp.seq, count: made.length, labels: [...new Set(made.map((e) => e.label))].slice(0, 6) });
       }
       // Every plugin call of this reply is in the log before the reply ends.
       await Promise.allSettled(pluginLogs);
@@ -717,6 +763,9 @@ export async function startServer(opts: ServerOptions) {
       chat.abort = null;
       chat.lastUsed = Date.now();
       mirror({ type: 'end' });
+      await keepChat(chat, chat.unsaved.splice(0));
+      // Saved to a file while the agent worked: what its plugins wrote meanwhile follows.
+      await moveToCompanion(id).catch((e) => log(`moving data of ${id}: ${(e as Error).message}`));
       res.end();
     }
   };
@@ -851,8 +900,7 @@ export async function startServer(opts: ServerOptions) {
       return false;
     };
     if (req.method === 'GET' && !action) {
-      const { tokens: _t, snapshotSeq: _s, ...info } = lp.meta;
-      return json(res, 200, { project: info, role, seq: lp.seq, versions: lp.versions });
+      return json(res, 200, { project: publicInfo(lp.meta, role === 'edit' && fromThisMachine(req)), role, seq: lp.seq, versions: lp.versions });
     }
     if (req.method === 'GET' && action === 'file') {
       res.writeHead(200, { 'content-type': 'application/json', 'content-disposition': `attachment; filename="${lp.meta.name.replace(/[^\w.-]+/g, '_')}.hpcb"` });
@@ -884,6 +932,29 @@ export async function startServer(opts: ServerOptions) {
       log(`project ${lp.meta.id} is open to others by link`);
       return json(res, 200, { id: lp.meta.id, name: lp.meta.name, tokens });
     }
+    if (req.method === 'POST' && (action === 'save' || action === 'revert')) {
+      // The project's file on this machine (D2).
+      if (needEdit()) return;
+      if (!fromThisMachine(req)) return json(res, 403, { error: 'Files are saved on the machine the server runs on.' });
+      const b = await body(req);
+      if (action === 'revert') {
+        await store.revertToFile(lp, String(b.author ?? 'someone').slice(0, 40));
+        broadcast(lp, { t: 'reset', seq: lp.seq, doc: toFile(lp.doc), reason: 'Back to the project as its file has it' });
+        return json(res, 200, { ok: true, seq: lp.seq });
+      }
+      try {
+        const file = b.path === undefined ? lp.meta.file : projectPath(b.path);
+        if (!file) return json(res, 409, { error: 'Choose where to save the project.', code: 'no-file' });
+        const saved = await store.saveFile(lp, file, b.overwrite === true);
+        await moveToCompanion(saved.meta.id);
+        log(`saved ${saved.meta.id} to ${file}`);
+        const tok2 = Object.entries(saved.meta.tokens).find(([, r]) => r === 'edit')![0];
+        return json(res, 200, { id: saved.meta.id, token: tok2, name: saved.meta.name, file, savedSeq: saved.meta.savedSeq });
+      } catch (e) {
+        if (e instanceof FileProblem) return json(res, 409, { error: e.message, code: e.code });
+        throw e;
+      }
+    }
     if (req.method === 'POST' && action === 'public') {
       if (needEdit()) return;
       if (lp.meta.local) return json(res, 409, { error: 'This project is private to this machine. Invite others first.' });
@@ -892,6 +963,30 @@ export async function startServer(opts: ServerOptions) {
       if (!['none', 'view', 'comment'].includes(r)) return json(res, 400, { error: 'role must be none, view or comment' });
       await store.setPublic(lp, r as Role | 'none');
       return json(res, 200, { ok: true });
+    }
+    return json(res, 404, { error: 'Unknown endpoint' });
+  };
+
+  /** The app's own Open and Save dialogs, until the desktop shell brings the system's (D6). */
+  const filesApi = async (req: IncomingMessage, res: ServerResponse, url: URL) => {
+    if (!fromThisMachine(req)) return json(res, 403, { error: 'Files are only for the machine the server runs on.' });
+    if (req.method !== 'POST') return json(res, 405, { error: 'POST only' });
+    const b = await body(req);
+    try {
+      if (url.pathname === '/api/files/list') return json(res, 200, await listFolder(b.dir));
+      if (url.pathname === '/api/files/open') {
+        const path = String(b.path ?? '');
+        if (!/\.hpcb$/i.test(path)) return json(res, 200, { files: await kicadFiles(path), dir: isAbsolute(path) ? dirname(path) : '' });
+        const r = await store.openFile(projectPath(path));
+        if (r.changedOutside) broadcast(r.lp, { t: 'reset', seq: r.lp.seq, doc: toFile(r.lp.doc), reason: 'The file was changed elsewhere and opened again' });
+        log(`opened ${path} as ${r.lp.meta.id}`);
+        return json(res, 200, { id: r.lp.meta.id, token: r.token, name: r.lp.meta.name, local: !!r.lp.meta.local, unsaved: r.unsaved, changedOutside: r.changedOutside });
+      }
+    } catch (e) {
+      if (e instanceof FileProblem) return json(res, 409, { error: e.message, code: e.code });
+      const code = (e as NodeJS.ErrnoException).code;
+      const why = code === 'EACCES' || code === 'EPERM' ? 'The app may not read that folder.' : code === 'ENOENT' ? 'It does not exist (any more).' : (e as Error).message;
+      return json(res, 400, { error: why });
     }
     return json(res, 404, { error: 'Unknown endpoint' });
   };
@@ -923,6 +1018,7 @@ export async function startServer(opts: ServerOptions) {
     try {
       if (url.pathname.startsWith('/api/library/')) return await libraryApi(req, res, url);
       if (url.pathname.startsWith('/api/agent/')) return await agentApi(req, res, url);
+      if (url.pathname.startsWith('/api/files/')) return await filesApi(req, res, url);
       if (url.pathname.startsWith('/api/')) return await api(req, res, url);
       if (url.pathname === '/health') return json(res, 200, { ok: true });
       return await serveStatic(res, url.pathname);
@@ -958,8 +1054,7 @@ export async function startServer(opts: ServerOptions) {
           client = { id, ws, project: lp, role, user, presence: { clientId: id, user, cursor: null, selection: [] } };
           const room = rooms.get(lp.meta.id) ?? new Set<Client>();
           rooms.set(lp.meta.id, room);
-          const { tokens: _t, snapshotSeq: _s, ...info } = lp.meta;
-          send({ t: 'welcome', clientId: id, role, seq: lp.seq, doc: toFile(lp.doc), project: info, peers: [...room].map((c) => c.presence) });
+          send({ t: 'welcome', clientId: id, role, seq: lp.seq, doc: toFile(lp.doc), project: publicInfo(lp.meta, role === 'edit' && fromThisMachine(req)), peers: [...room].map((c) => c.presence) });
           room.add(client);
           broadcast(lp, { t: 'presence', peer: client.presence }, client);
           log(`${user.name} joined ${lp.meta.id} as ${role}`);

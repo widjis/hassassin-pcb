@@ -127,7 +127,9 @@ Besides Claude Code / Codex over MCP, Hassassin has its own agent that uses the 
 - **On the web:** the *Agent* tab of the open project; no sharing is needed (see [Private local
   projects](07-desktop-app.md)). It shows a task list, each tool
   step with its result, and formatted replies. Everyone who has the project open sees the agent's
-  conversation live.
+  conversation live. Once the project is saved, its conversations are kept in the folder
+  `<name>.hassassin/` next to the `.hpcb`, with its versions, plugin log and datasheets: keep or copy
+  the two together.
 - **In the CLI:** `hassassin agent board.hpcb "add a status LED on 3V3" -o board.hpcb`, or with a share
   link so the edits are live. `--mode ask` answers without changing the project.
 

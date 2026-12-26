@@ -406,7 +406,7 @@ export class App {
     this.updateRatsnest();
     this.runDrcSoon();
     if (this.queryText) this.runQuery(this.queryText);
-    if (!this.collab || this.collab.project?.local) this.dirty = true;
+    if (!this.collab || this.collab.project?.local || this.collab.project?.disk?.file) this.dirty = true;
     this.emit('change');
     if ([...res.touched].some((u) => this.doc!.nodes.get(u)?.type === 'comment') || res.global) this.emit('comments');
     if (res.global) this.emit('rules');

@@ -47,6 +47,11 @@ export interface ProjectInfo {
   publicRole: Role | 'none';
   /** A private project of this machine (D1): only this machine can open it, until others are invited. */
   local?: boolean;
+  /**
+   * Its file on this machine (D2), told only to editors on this machine: the path, or null while it was never
+   * saved to one, and the change that file has.
+   */
+  disk?: { file: string | null; savedSeq: number };
 }
 
 // client → server

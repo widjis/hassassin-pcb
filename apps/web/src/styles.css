@@ -619,3 +619,14 @@ details.step pre { margin: 2px 9px 6px 28px; max-height: 220px; overflow: auto; 
 .review-detail { flex-basis: 100%; padding-left: 16px; font-size: 11px; }
 .badge.warn { background: color-mix(in srgb, #e0a030 25%, transparent); color: #e0a030; }
 .review-row { flex-wrap: wrap; }
+
+/* Open / Save dialogs (docs/07, D2) */
+.files-dialog { width: min(560px, 92vw); max-width: none; }
+.files-where { display: flex; gap: 6px; align-items: center; margin-bottom: 8px; }
+.files-path { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-size: 12px; color: var(--dim, #8b91a0); direction: rtl; text-align: left; unicode-bidi: plaintext; }
+.files-list { height: 300px; overflow: auto; border: 1px solid var(--line); border-radius: 6px; margin-bottom: 10px; }
+.files-row { display: flex; justify-content: space-between; gap: 12px; width: 100%; text-align: left; background: none; border: 0; border-radius: 0; padding: 6px 10px; font-size: 13px; }
+.files-row:hover, .files-row:focus-visible { background: rgba(255, 255, 255, .06); }
+.files-name { display: flex; gap: 8px; align-items: center; font-size: 13px; }
+.files-name input { flex: 1; background: var(--bg); color: inherit; border: 1px solid var(--line); border-radius: 6px; padding: 6px 8px; }
+.files-name .dim { margin: 0; }

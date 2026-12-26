@@ -639,13 +639,13 @@ export function mountAgent(app: App, collab: Collab, root: HTMLElement, onShare:
           'div',
           { class: 'watch-banner' },
           h('span', { class: `live-dot ${w.running ? 'online' : 'offline'}` }),
-          h('span', {}, `Watching ${w.by}'s agent · ${backendName(w.backend)}${w.running ? ' · working' : ''}`),
+          h('span', {}, w.running ? `Watching ${w.by}'s agent · ${backendName(w.backend)} · working` : `Chat of ${w.by} · ${backendName(w.backend)}`),
           h('button', { class: 'link', onclick: () => ((viewing = null), drawLog(), drawTasks()) }, 'Back to my chat'),
         ),
       );
     } else if ([...watched.values()].some((o) => o.chat !== chat)) {
       const others = [...watched.values()].filter((o) => o.chat !== chat);
-      log.append(h('div', { class: 'watch-list' }, ...others.map((o) => h('button', { class: 'link', onclick: () => ((viewing = o.chat), drawLog(), drawTasks()) }, `${o.running ? '● ' : ''}Watch ${o.by}'s agent`))));
+      log.append(h('div', { class: 'watch-list' }, ...others.map((o) => h('button', { class: 'link', onclick: () => ((viewing = o.chat), drawLog(), drawTasks()) }, o.running ? `● Watch ${o.by}'s agent` : `Chat of ${o.by}`))));
     }
     const items = curItems();
     if (!items.length && !w) {
@@ -1311,6 +1311,8 @@ export function mountAgent(app: App, collab: Collab, root: HTMLElement, onShare:
     }
     const live = [...watched.values()].reverse().find((w) => w.running);
     if (live && (!items.length || live.chat === chat)) viewing = live.chat;
+    // A project opened from its file, here for the first time: the last conversation kept with it.
+    else if (!items.length && !viewing) viewing = [...watched.keys()].at(-1) ?? null;
     drawLog();
     refreshWorking();
   };

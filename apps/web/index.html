@@ -18,12 +18,15 @@
       <div class="actions">
         <button id="undoBtn" title="Undo (Cmd/Ctrl+Z)">↶</button>
         <button id="redoBtn" title="Redo (Shift+Cmd/Ctrl+Z)">↷</button>
-        <button id="saveBtn" title="Save as .hpcb (Cmd/Ctrl+S)">Save</button>
+        <button id="saveBtn" title="Save the project to its file (Cmd/Ctrl+S)">Save</button>
         <div class="menu-wrap">
           <button id="fileMenuBtn" title="New, open and export">File ▾</button>
           <div class="menu hidden" id="fileMenu">
             <button id="newBtn" title="Start an empty project">New project</button>
-            <label class="menu-item" title="Open a board, schematics (select several files) or a .hpcb project">Open…<input id="fileInput" type="file" accept=".kicad_pcb,.kicad_sch,.hpcb" multiple hidden /></label>
+            <button id="openBtn" title="Open a project (.hpcb), a KiCad board or a schematic">Open…</button>
+            <input id="fileInput" type="file" accept=".kicad_pcb,.kicad_sch,.hpcb" multiple hidden />
+            <button id="saveAsBtn" title="Save under another name or in another folder (Shift+Cmd/Ctrl+S)">Save as…</button>
+            <button id="downloadBtn" title="Download the project file only, without its versions and chats">Download a copy (.hpcb)</button>
             <button id="fabBtn" title="Download Gerbers, drill, BOM and placement as a ZIP">Export fab files</button>
             <button id="pcbKicadBtn" title="Download the board as a KiCad board file (.kicad_pcb, KiCad 9 / 10) with a .kicad_pro holding its rules, in a ZIP">Export KiCad board (.zip)</button>
             <button id="schKicadBtn" title="Download the schematic as KiCad files (.kicad_sch per sheet, a symbol library and a project file) in a ZIP">Export KiCad schematic (.zip)</button>

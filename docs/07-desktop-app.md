@@ -90,7 +90,7 @@ criteria that can be checked; an item is done only when all of them pass.
       request of the page went to `localhost`. Not checked with a real model.
     - Limits: a local project can be opened again only from its address in the same browser (the list of
       recent projects is D4); its agent still sends the design to the model provider the user chose.
-- [ ] **D2. A project on disk with its own data.**
+- [x] **D2. A project on disk with its own data.**
   - A project is a `.hpcb` file with a companion folder (owner's choice) next to it (`<name>.hassassin/`) holding what belongs
     to the project but not to the design: agent chats (D3), the plugin call log (A1), stored datasheets (A3),
     saved versions, the undo history since opening, and the autosave.
@@ -98,6 +98,29 @@ criteria that can be checked; an item is done only when all of them pass.
     project opened directly gets its folder next to the `.kicad_pcb` once saved as `.hpcb`.
   - Acceptance: a project saved, closed and opened again comes back with its chats, versions and plugin log;
     copying the file and its folder to another machine carries all of it; the `.hpcb` alone still opens.
+  - *Built (2026-12-26).*
+    - **Save, Save as, Open** (Cmd/Ctrl+S, Shift+Cmd/Ctrl+S, File menu) work on real files through the local
+      server, with the app's own file dialog until D6 brings the system's. Without a local server, and for
+      dropped files, the browser's file picker and "Download a copy" work as before, without a folder.
+    - **The folder** holds `project.json`, the project as it is now (`snapshot.hpcb` and `log.jsonl`, the
+      autosave), `undo.jsonl`, `versions/`, `chats/`, `plugin-log.jsonl`, `decisions.jsonl` and `plugins/`
+      (datasheets). The first save moves this data there. Share keys stay in the server's own data, so a
+      copied folder gives no access.
+    - **Unsaved changes** are in the folder at once, while the `.hpcb` changes only on Save. Opening a project
+      with unsaved changes asks whether to go on with them or go back to the file (they become a version).
+    - **Changed elsewhere:** when another program changed the `.hpcb`, the file wins on Open and what the
+      folder had becomes a version; Save asks before replacing it.
+    - **Moved or copied:** a project moved with its folder is the same project; a copy on the same machine
+      becomes its own project. "Save as" does too, and never writes over another project's folder.
+    - **Chats** are written when a reply ends and shown again on opening; "Undo these changes" on a reply still
+      works after the server restarts. Distributor prices and stock are left out (A4), and so are plugin keys.
+    - **Only this machine** can list, open and save files (same check as D1); others in a shared project
+      never see the path.
+    - Tests: `apps/server/test/projectFiles.test.ts` (9). Browser check with a scripted model: chat, save, the
+      copied file and folder opened by a second server with empty data, unsaved changes kept and dropped,
+      a file changed outside, Save as, a `.hpcb` alone. Not checked with a real model or on a second computer.
+    - Limits: a reply still running when the server stops abruptly is not in the stored chat (its edits are)
+      (D3); a stored chat can be read, not continued by the agent, after a restart (D3); recent projects are D4.
 - [ ] **D3. Chats belong to their project.**
   - Each project can hold several chats (list, new, rename, delete), stored in its folder as one file per
     chat (the full transcript, append-only); opening a project shows its chats, a new project has none.

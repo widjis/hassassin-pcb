@@ -89,18 +89,21 @@ function keepLocal(id: string, e: LocalEntry | null): void {
 /** Link to a project made by a fork or copy, as this browser opens it. */
 export const openLink = (s: Session) => (s.local ? localLink(s.id) : shareLink(s.id, s.token));
 
-class HttpError extends Error {
+export class HttpError extends Error {
   status: number;
-  constructor(message: string, status: number) {
+  /** Which question to ask the user, when there is one ("exists", "changed", "other-project"). */
+  code: string;
+  constructor(message: string, status: number, code = '') {
     super(message);
     this.status = status;
+    this.code = code;
   }
 }
 
 async function api<T>(path: string, init?: RequestInit): Promise<T> {
   const r = await fetch(path, { ...init, headers: { 'content-type': 'application/json', ...(init?.headers ?? {}) } });
   const data = await r.json().catch(() => ({}));
-  if (!r.ok) throw new HttpError((data as { error?: string }).error ?? `HTTP ${r.status}`, r.status);
+  if (!r.ok) throw new HttpError((data as { error?: string }).error ?? `HTTP ${r.status}`, r.status, (data as { code?: string }).code);
   return data as T;
 }
 
@@ -205,6 +208,65 @@ export class Collab {
     if (s && e && this.client) keepLocal(s.id, { ...e, savedSeq: this.client.seq + this.client.pendingCount });
   }
 
+  /** The project's file on this machine: null when it has none yet, undefined when files are not available here. */
+  get file(): string | null | undefined {
+    const c = this.client;
+    return c?.status === 'online' && c.role === 'edit' ? c.project?.disk?.file : undefined;
+  }
+
+  /** Save to the project's file, or to `path` (first save, Save as). Throws an HttpError with a `code` to ask about. */
+  async save(path?: string, overwrite = false): Promise<string> {
+    const s = this.session;
+    const c = this.client;
+    if (!s || !c) throw new Error('The project is not open on the local server.');
+    await c.flush();
+    const r = await api<{ id: string; token: string; name: string; file: string; savedSeq: number }>(`/api/projects/${s.id}/save?${this.q()}`, { method: 'POST', body: JSON.stringify({ ...(path ? { path } : {}), overwrite }) });
+    if (r.id !== s.id) {
+      // "Save as": the new file is a project of its own, with a copy of the data; this tab goes on in it.
+      try {
+        const chat = localStorage.getItem(`hassassin:agent:chat:${s.id}`);
+        if (chat) localStorage.setItem(`hassassin:agent:chat:${r.id}`, chat);
+      } catch {
+        /* storage blocked */
+      }
+      keepLocal(r.id, { token: r.token, name: r.name, at: Date.now(), savedSeq: r.savedSeq });
+      await this.joinLocal(r.id);
+      return r.file;
+    }
+    if (c.project) Object.assign(c.project, { name: r.name, disk: { file: r.file, savedSeq: r.savedSeq } });
+    if (s.local) keepLocal(s.id, { token: s.token, name: r.name, at: Date.now(), savedSeq: r.savedSeq });
+    this.app.fileName = r.name;
+    this.app.dirty = c.seq > r.savedSeq || c.pendingCount > 0;
+    this.app.emit('mode');
+    return r.file;
+  }
+
+  /** Open a project file of this machine; KiCad files come back as text, for the importer. */
+  async openPath(path: string): Promise<{ files: { name: string; text: string }[]; dir: string } | { unsaved: number; changedOutside: boolean }> {
+    const r = await api<{ files?: { name: string; text: string }[]; dir?: string; id: string; token: string; name: string; local: boolean; unsaved: number; changedOutside: boolean }>('/api/files/open', { method: 'POST', body: JSON.stringify({ path }) });
+    if (r.files) return { files: r.files, dir: r.dir ?? '' };
+    this.leave();
+    this.problem = null;
+    // Another project: nothing of the view, layers or selection of the one before.
+    this.app.doc = null;
+    this.app.layers = [];
+    this.app.stats = {};
+    if (r.local) {
+      keepLocal(r.id, { token: r.token, name: r.name, at: Date.now(), savedSeq: 0 });
+      await this.joinLocal(r.id);
+    } else await this.join(r.id, r.token);
+    return { unsaved: r.unsaved, changedOutside: r.changedOutside };
+  }
+
+  /** Back to the project as its file has it (what was not saved is kept as a version). */
+  async revertToFile(): Promise<void> {
+    const r = await api<{ seq: number }>(`/api/projects/${this.session!.id}/revert?${this.q()}`, { method: 'POST', body: JSON.stringify({ author: this.user.name }) });
+    const disk = this.client?.project?.disk;
+    if (disk) disk.savedSeq = r.seq;
+    this.app.dirty = false;
+    this.app.emit('mode');
+  }
+
   /** Open a private local project of this browser again (after a reload). */
   async joinLocal(id: string): Promise<void> {
     const e = localEntry(id);
@@ -219,7 +281,7 @@ export class Collab {
       this.leave();
       throw err;
     }
-    this.app.dirty = client.seq > e.savedSeq;
+    if (!client.project?.disk?.file) this.app.dirty = client.seq > e.savedSeq;
     this.app.emit('mode');
   }
 
@@ -268,7 +330,8 @@ export class Collab {
       }
     });
     client.on('welcome', ({ role, project }) => {
-      if (!project.local) this.app.dirty = false;
+      if (project.disk?.file) this.app.dirty = client.seq > project.disk.savedSeq;
+      else if (!project.local) this.app.dirty = false;
       this.app.fileName = project.name;
       if (role !== 'edit') this.app.say(role === 'view' ? 'You can view this project.' : 'You can view and comment on this project.');
       this.app.emit('collab');
