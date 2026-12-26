@@ -3,9 +3,10 @@
  * pattern with its main dimensions, save it into the project (and assign it to a part).
  */
 import { col, redrawOnTheme } from '../theme/theme.ts';
-import { LEAD_MARGINS, footprintBox, generateFootprint, type FootprintParams, type FootprintSpec, type Op } from '@hassassin/core';
+import { LEAD_MARGINS, footprintBox, generateFootprint, placedCopies, saveFootprintOps, type FootprintParams, type FootprintSpec } from '@hassassin/core';
 import type { App } from '../app.ts';
 import { clear, h } from './dom.ts';
+import { openFootprintEditor } from './footprintEditor.ts';
 import { drawFootprint } from './parts.ts';
 
 type Family = FootprintParams['family'];
@@ -286,20 +287,32 @@ export function openFootprintGenerator(app: App, opts: FootprintDialogOptions = 
       return void (problems.textContent = (e as Error).message);
     }
     if (!opts.fp && doc.meta[`fp:${name}`] && !confirm(`The project already has a footprint "${name}". Replace it?`)) return;
-    const ops: Op[] = [{ op: 'setMeta', key: `fp:${name}`, value: fp }];
-    if (opts.ref) for (const n of doc.nodes.values()) if (n.type === 'symbol' && String(n.props.ref ?? n.name) === opts.ref) ops.push({ op: 'setProp', uid: n.uid, key: 'Footprint', value: name });
-    if (!app.apply(`Footprint ${name}`, ops)) return;
+    const chosen = updateIn.checked ? placedCopies(doc, name) : [];
+    const { ops, proposed } = saveFootprintOps(doc, app.engine!, fp, { copper: app.copper, copies: chosen.map((c) => c.uid), before: opts.fp ?? null, ...(opts.ref ? { ref: opts.ref } : {}) });
+    if (ops.length && !app.apply(`Footprint ${name}`, ops)) return;
     dlg.close();
-    app.say(`Saved footprint ${name}${opts.ref ? ` for ${opts.ref}; Update PCB puts it on the board` : ''}. It is in the project's footprints; publish it with its part from the Parts panel.`);
+    app.say(`Saved footprint ${name}${chosen.length ? `; updated ${chosen.map((c) => c.ref).join(', ')}` : opts.ref ? ` for ${opts.ref}; Update PCB puts it on the board` : ''}.${proposed.length ? ` ${proposed.join(', ')} back to “proposed” for review.` : ''} It is in the project's footprints; publish it with its part from the Parts panel.`);
     app.emit('parts');
     opts.onSaved?.(fp);
+  };
+
+  // Placed copies of the footprint being changed follow it, unless the user says no (K8).
+  const placed = opts.fp ? placedCopies(doc, opts.fp.name) : [];
+  const updateIn = h('input', { type: 'checkbox', checked: placed.length > 0 }) as HTMLInputElement;
+  /** On to the drawing editor with what the numbers give so far. */
+  const byHand = () => {
+    if (!current) return;
+    const fp = { ...current, name: nameIn.value.trim() || current.name, source: 'project' };
+    dlg.close();
+    openFootprintEditor(app, { fp, ...(opts.ref ? { ref: opts.ref } : {}), ...(opts.onSaved ? { onSaved: opts.onSaved } : {}) });
   };
 
   dlg.append(
     h('h3', {}, opts.fp ? `Edit footprint ${opts.fp.name}` : `New footprint${opts.ref ? ` for ${opts.ref}` : ''}`),
     h('div', { class: 'sym-fields' }, h('label', {}, 'Name', nameIn), h('label', {}, 'Package family', famSel)),
     h('div', { class: 'sym-body' }, h('div', { class: 'sym-left' }, form), h('div', { class: 'sym-right' }, canvas, info, problems)),
-    h('div', { class: 'row' }, h('button', { type: 'button', onclick: () => dlg.close() }, 'Cancel'), h('button', { type: 'button', class: 'primary', onclick: save }, 'Save footprint')),
+    placed.length ? h('label', { class: 'row-left' }, updateIn, `Update the placed ${placed.length === 1 ? 'copy' : 'copies'} too (${placed.slice(0, 8).map((c) => c.ref).join(', ')}${placed.length > 8 ? ' …' : ''})`) : '',
+    h('div', { class: 'row' }, h('button', { type: 'button', title: 'Go on in the drawing editor: move and size single pads, add lines, texts and slots', onclick: byHand }, 'Finish by hand…'), h('button', { type: 'button', onclick: () => dlg.close() }, 'Cancel'), h('button', { type: 'button', class: 'primary', onclick: save }, 'Save footprint')),
   );
   dlg.addEventListener('close', () => dlg.remove());
   document.body.append(dlg);

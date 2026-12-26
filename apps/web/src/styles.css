@@ -436,6 +436,54 @@ details.step pre { margin: 2px 9px 6px 28px; max-height: 220px; overflow: auto; 
 .footprint-gen canvas { width: 100%; height: 320px; border: 1px solid var(--line); border-radius: 6px; display: block; }
 .footprint-gen .fp-info { font-size: 11.5px; margin-top: 4px; }
 
+/* Footprint editor (K8). */
+.fp-editor { width: 96vw; max-width: 1500px; height: 92vh; max-height: 92vh; box-sizing: border-box; padding: 12px 14px; }
+.fp-editor[open] { display: flex; flex-direction: column; gap: 8px; }
+.fp-editor h3, .fp-editor h4 { margin: 0; }
+.fp-editor h4 { font-size: 12px; margin-bottom: 6px; }
+.fp-editor .dim { margin: 0; }
+.fp-editor .fpe-head { display: flex; gap: 12px; align-items: center; font-size: 12px; }
+.fp-editor .fpe-head label { display: flex; gap: 6px; align-items: center; color: var(--dim); }
+.fp-editor .fpe-head label input { color: var(--text); width: 190px; }
+.fp-editor .fpe-head .grow { flex: 1; }
+.fp-editor .fpe-head .grow input { flex: 1; min-width: 80px; }
+.fp-editor .fpe-top { display: flex; flex-wrap: wrap; gap: 6px 12px; align-items: center; font-size: 12px; }
+.fp-editor .fpe-top label { display: inline-flex; gap: 4px; align-items: center; }
+.fp-editor .fpe-show { display: inline-flex; flex-wrap: wrap; gap: 4px 8px; color: var(--dim); }
+.fp-editor .fpe-body { flex: 1; min-height: 0; display: grid; grid-template-columns: 124px minmax(0, 1fr) 290px; gap: 10px; }
+.fp-editor .fpe-tools { display: flex; flex-direction: column; gap: 3px; overflow: auto; }
+.fp-editor .fpe-tools button { display: flex; justify-content: space-between; gap: 6px; font-size: 12px; padding: 4px 8px; }
+.fp-editor .fpe-tools kbd { font: 11px ui-monospace, Menlo, monospace; color: var(--dim); }
+.fp-editor .fpe-tools button[aria-pressed=true] { background: var(--accent); color: var(--accent-ink); border-color: var(--accent); }
+.fp-editor .fpe-tools button[aria-pressed=true] kbd { color: inherit; }
+.fp-editor .fpe-canvas { position: relative; min-width: 0; min-height: 0; display: flex; flex-direction: column; border: 1px solid var(--line); border-radius: 6px; overflow: hidden; }
+.fp-editor canvas { flex: 1; min-height: 0; width: 100%; display: block; touch-action: none; outline: none; }
+.fp-editor canvas:focus-visible { box-shadow: inset 0 0 0 1px var(--accent); }
+.fp-editor .fpe-status { font: 11.5px ui-monospace, Menlo, monospace; color: var(--dim); padding: 4px 8px; border-top: 1px solid var(--line); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.fp-editor .fpe-side { overflow: auto; font-size: 12px; display: flex; flex-direction: column; gap: 12px; }
+.fp-editor .fpe-props { display: flex; flex-direction: column; gap: 12px; }
+.fp-editor .fpe-fields { display: grid; grid-template-columns: 1fr 1fr; gap: 6px 8px; }
+.fp-editor .fpe-fields label { display: flex; flex-direction: column; gap: 2px; font-size: 11.5px; color: var(--dim); min-width: 0; }
+.fp-editor .fpe-fields input, .fp-editor .fpe-fields select { width: 100%; box-sizing: border-box; min-width: 0; color: var(--text); }
+.fp-editor .fpe-fields .wide { grid-column: 1 / -1; }
+.fp-editor .fpe-actions { display: flex; flex-wrap: wrap; gap: 6px; }
+.fp-editor .fpe-list { max-height: 240px; overflow: auto; display: flex; flex-direction: column; border: 1px solid var(--line); border-radius: 6px; }
+.fp-editor .fpe-list button { display: grid; grid-template-columns: 44px 1fr auto; gap: 6px; text-align: left; border: 0; border-radius: 0; background: none; font-size: 11.5px; padding: 3px 8px; }
+.fp-editor .fpe-list button:hover { background: var(--hover); }
+.fp-editor .fpe-issue { display: block; width: 100%; box-sizing: border-box; text-align: left; font-size: 11.5px; border: 0; border-left: 3px solid var(--warn); border-radius: 0 4px 4px 0; background: var(--sunken); color: var(--text); padding: 4px 8px; margin-bottom: 4px; white-space: normal; }
+.fp-editor .fpe-issue.error { border-left-color: var(--danger); }
+.fp-editor .ok-text { color: var(--ok); }
+.fp-editor .fpe-save { display: flex; flex-direction: column; gap: 8px; }
+.fp-editor .fpe-copies { display: grid; grid-template-columns: 1fr 1fr; gap: 4px; }
+.fp-editor > .row { align-items: center; }
+.fp-editor > .row .err-text { margin-right: auto; font-size: 12px; }
+@media (max-width: 900px) {
+  .fp-editor .fpe-body { grid-template-columns: 1fr; grid-template-rows: auto minmax(200px, 1fr) minmax(120px, 34%); }
+  .fp-editor .fpe-tools { flex-direction: row; }
+  .fp-editor .fpe-tools button { white-space: nowrap; flex: none; }
+  .fp-editor .fpe-head { flex-wrap: wrap; }
+}
+
 /* ---- Workspace layout: agent on the left, tools on a rail over the canvas ---- */
 .workspace.no-insp { grid-template-columns: var(--left-w, 270px) minmax(0, 1fr) 0; }
 .workspace.no-insp .sidebar.right, .workspace.no-insp .resizer.right { display: none; }

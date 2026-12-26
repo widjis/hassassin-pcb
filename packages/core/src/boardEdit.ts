@@ -20,6 +20,16 @@ export function otherSide(layer: string): string {
 const mirrorX = (p: Vec2): Vec2 => ({ x: p.x === 0 ? 0 : -p.x, y: p.y });
 const negate = (a: number) => (a === 0 ? 0 : Math.round(((((-a) % 360) + 360) % 360) * 1e6) / 1e6);
 
+/** A rule of a part's pad, graphic or text as it is on the other side of the board (its own value when it does not change). */
+export function mirrorRuleToOtherSide(name: string, value: RuleValue): RuleValue {
+  if (['position', 'start', 'end', 'mid', 'center'].includes(name) && vec(value)) return mirrorX(value as Vec2);
+  if (name === 'points' && Array.isArray(value)) return (value as Vec2[]).map(mirrorX);
+  if (name === 'rotation' && typeof value === 'number') return negate(value);
+  if (name === 'layer' && typeof value === 'string') return otherSide(value);
+  if (name === 'layers' && Array.isArray(value)) return (value as string[]).map(otherSide);
+  return value;
+}
+
 /**
  * Flip a part to the other side of the board: its pads, graphics and texts are mirrored left to right about
  * the part's origin and moved to the other side's layers (F.Cu ↔ B.Cu, F.SilkS ↔ B.SilkS …), its
@@ -39,11 +49,8 @@ export function flipPartOps(doc: Doc, engine: StyleEngine, uid: string): Op[] {
       const k = doc.nodes.get(c);
       if (!k) continue;
       for (const r of k.rules) {
-        if (['position', 'start', 'end', 'mid', 'center'].includes(r.name) && vec(r.value)) set(k, r.name, mirrorX(r.value as Vec2));
-        else if (r.name === 'points' && Array.isArray(r.value)) set(k, r.name, (r.value as Vec2[]).map(mirrorX));
-        else if (r.name === 'rotation' && typeof r.value === 'number') set(k, r.name, negate(r.value));
-        else if (r.name === 'layer' && typeof r.value === 'string' && otherSide(r.value) !== r.value) set(k, r.name, otherSide(r.value));
-        else if (r.name === 'layers' && Array.isArray(r.value)) set(k, r.name, (r.value as string[]).map(otherSide));
+        const to = mirrorRuleToOtherSide(r.name, r.value);
+        if (to !== r.value) set(k, r.name, to);
       }
       walk(k);
     }

@@ -46,6 +46,7 @@ export * from './hierarchy.ts';
 export * from './multiUnit.ts';
 export * from './symbolEditor.ts';
 export * from './footprintGen.ts';
+export * from './footprintEdit.ts';
 export * from './pinPad.ts';
 export * from './signal.ts';
 export * from './routeCheck.ts';

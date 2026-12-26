@@ -49,8 +49,8 @@ function boardPads(doc: Doc, ref: string): { pads: { number: string; npth: boole
   return null;
 }
 
-/** The check for every part (or one reference). Parts whose footprint is unknown are skipped. */
-export function pinPadCheck(doc: Doc, opts: { resolve?: (name: string) => FootprintSpec | null; ref?: string } = {}): PinPadFinding[] {
+/** The check for every part (or one reference), against `use` when given (a footprint not saved yet). Parts whose footprint is unknown are skipped. */
+export function pinPadCheck(doc: Doc, opts: { resolve?: (name: string) => FootprintSpec | null; ref?: string; use?: FootprintSpec } = {}): PinPadFinding[] {
   const resolve = opts.resolve ?? ((name: string) => resolveFootprintLocal(doc, name));
   const parts = new Map<string, { pins: Set<string>; footprint: string; mechanical: Set<string>; symbol: string }>();
   for (const n of doc.nodes.values()) {
@@ -71,9 +71,10 @@ export function pinPadCheck(doc: Doc, opts: { resolve?: (name: string) => Footpr
     let pads: { number: string; npth: boolean }[];
     let footprint = part.footprint;
     // The board's copy, unless the schematic already names another footprint (not synced yet).
-    const board = boardPads(doc, ref);
+    const board = opts.use ? null : boardPads(doc, ref);
     const base = (s: string) => s.split(':').pop() ?? s;
-    const fp = !board || (footprint && base(board.footprint) !== base(footprint)) ? (footprint ? resolve(footprint) : null) : null;
+    const fp = opts.use ?? (!board || (footprint && base(board.footprint) !== base(footprint)) ? (footprint ? resolve(footprint) : null) : null);
+    if (opts.use) footprint = opts.use.name;
     if (fp) pads = fp.pads.map((p) => ({ number: p.number, npth: p.type === 'npth' }));
     else if (board) ((pads = board.pads), (footprint = board.footprint || footprint));
     else continue; // unknown footprint: Update PCB reports it

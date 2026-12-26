@@ -30,6 +30,7 @@ import { library, serverLibrary } from '../library.ts';
 import { clear, h } from './dom.ts';
 import { openSymbolEditor } from './symbolEditor.ts';
 import { openPartReview } from './partReview.ts';
+import { openFootprintEditor } from './footprintEditor.ts';
 import { openFootprintGenerator } from './footprintGen.ts';
 
 const SRC_LABEL: Record<string, string> = { generic: 'generic', project: 'project', kicad: 'KiCad', team: 'team' };
@@ -223,7 +224,7 @@ export function mountParts(app: App, root: HTMLElement, hooks: PartsHooks): void
   const detailEl = h('div', {});
   const bomEl = h('div', {});
   root.append(
-    h('div', { class: 'section-title' }, h('span', {}, 'Library'), h('button', { class: 'btn', title: 'Make a symbol from a pin table (e.g. pasted from a datasheet)', onclick: () => openSymbolEditor(app, { onPlace: (def) => hooks.place(def, []) }) }, 'New symbol…'), h('button', { class: 'btn', title: 'Make a footprint from datasheet dimensions (two rows, four sides, grid, castellated module, pad list)', onclick: () => openFootprintGenerator(app) }, 'New footprint…')),
+    h('div', { class: 'section-title' }, h('span', {}, 'Library'), h('button', { class: 'btn', title: 'Make a symbol from a pin table (e.g. pasted from a datasheet)', onclick: () => openSymbolEditor(app, { onPlace: (def) => hooks.place(def, []) }) }, 'New symbol…'), h('button', { class: 'btn', title: 'Make a footprint from datasheet dimensions (two rows, four sides, grid, castellated module, pad list)', onclick: () => openFootprintGenerator(app) }, 'New footprint…'), h('button', { class: 'btn', title: 'Draw a footprint by hand: pads, slots, lines, texts', onclick: () => openFootprintEditor(app) }, 'Draw footprint…')),
     searchBox,
     status,
     resultsEl,
@@ -351,6 +352,21 @@ export function mountParts(app: App, root: HTMLElement, hooks: PartsHooks): void
           }, 'Place on schematic'),
           app.doc?.meta[`part:${p.id}`]
             ? h('button', { title: 'Change pins, sides and units of this symbol; placed copies follow', onclick: () => openSymbolEditor(app, { def: app.doc!.meta[`part:${p.id}`] as PartDef, onPlace: (def) => hooks.place(def, []) }) }, 'Edit symbol…')
+            : null,
+          app.doc?.meta[`part:${p.id}`] && selFp
+            ? h('button', {
+                title: 'Draw on the footprint of this part: pads, slots, lines, texts',
+                onclick: () =>
+                  openFootprintEditor(app, {
+                    fp: { ...selFp!, name: fpSel.value || selFp!.name },
+                    onSaved: (fp) => {
+                      const part = app.doc?.meta[`part:${p.id}`] as PartDef | undefined;
+                      // Saved under another name: the part uses that one from now on.
+                      if (part && part.footprint !== fp.name) app.apply(`Footprint of ${part.name}: ${fp.name}`, [{ op: 'setMeta', key: `part:${p.id}`, value: { ...part, footprint: fp.name } }]);
+                      void select({ id: p.id } as PartSummary);
+                    },
+                  }),
+              }, 'Edit footprint…')
             : null,
           hooks.shareAuth() && p.source !== 'generic'
             ? h('button', {

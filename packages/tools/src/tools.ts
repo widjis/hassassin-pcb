@@ -145,6 +145,7 @@ import {
   genericPart,
   parseOffersCsv,
   placePartOps,
+  saveFootprintOps,
   setPartPropsOps,
   storePartOps,
   type FootprintSpec,
@@ -3148,9 +3149,12 @@ export const TOOLS: ToolDef[] = [
         throw new ToolError((e as Error).message);
       }
       if (genericFootprint(fp.name)) throw new ToolError(`"${fp.name}" is the name of a generic footprint; choose another name`);
-      apply(p, `Footprint ${fp.name}`, [{ op: 'setMeta', key: fpKey(fp.name), value: fp }]);
+      // Replacing one that verified parts use: a person has to look at them again (A10, K8).
+      const saved = saveFootprintOps(p.doc, p.engine, fp, { copper: p.copper });
+      apply(p, `Footprint ${fp.name}`, saved.ops);
       const out: Record<string, unknown> = {
         footprint: fp.name,
+        ...(saved.proposed.length ? { backToProposed: saved.proposed } : {}),
         description: fp.description,
         pads: fp.pads.filter((q) => q.number !== '').map((q) => `${q.number} @ ${q.at.x},${q.at.y} ${q.size.x}×${q.size.y}${q.drill !== undefined ? ` drill ${typeof q.drill === 'number' ? q.drill : `${q.drill.x}×${q.drill.y}`}` : ''}`),
       };

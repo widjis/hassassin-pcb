@@ -76,6 +76,18 @@ export const SHORTCUTS: { group: string; items: Shortcut[] }[] = [
     ],
   },
   {
+    group: 'In the footprint editor',
+    items: [
+      { keys: 'S · P · H · N', what: 'Select · SMD pad · through pad · bare hole', as: 'own' },
+      { keys: 'L · B · C · A · G · T', what: 'Line · rectangle · circle · arc · polygon · text', as: 'own' },
+      { keys: 'Q', what: 'Measure (catches pad centres, corners and ends)', as: 'own' },
+      { keys: 'Arrows · Shift+arrows', what: 'Move the selection by one / ten grid steps' },
+      { keys: 'Alt (held)', what: 'Off the grid' },
+      { keys: 'Click again', what: 'Select what lies under it' },
+      { keys: 'R · Ctrl+D · Delete · Ctrl+Z', what: 'Rotate · duplicate · delete · undo, as on the board' },
+    ],
+  },
+  {
     group: 'View and layers',
     items: [
       { keys: 'L', what: 'Switch the active copper layer', as: 'own' },

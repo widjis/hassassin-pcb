@@ -249,13 +249,37 @@ all of them pass.
 
 ### Milestone KM3 — everyday work
 
-- [ ] **K8. Footprint editor.**
+- [x] **K8. Footprint editor.**
   - Opens a footprint of the project (or a new one) on its own canvas: place, move, number and size pads;
     lines, circles, arcs and text on silkscreen, fabrication and courtyard; grid, measuring, undo.
   - Starts from the generator's result as well, so a generated footprint can be finished by hand.
   - Saving updates the placed copies the user chooses; a verified part becomes `proposed` again (06, A10).
   - Acceptance: a connector with uneven pads and a slot is drawn from its datasheet, placed and exported;
     its pads match in KiCad; the pin ↔ pad check runs on saving.
+  - Built (2026-12-27):
+    - *Draw footprint…* in the Parts panel, *Edit footprint…* on a part in the schematic or on the board, and
+      *Finish by hand…* in the generator. A generic footprint is saved under a new name. A part of a KiCad
+      board, whose footprint is not in the project's list, is read back from the board, from either side.
+    - SMD, through, bare-hole and edge pads; round holes and slots; lines, rectangles, circles, arcs, polygons
+      and texts. Exact values in the side panel, repeat with a step and running numbers, renumber in the order
+      selected, origin to the centre or to pad 1, a courtyard drawn around everything, measuring that catches
+      pad centres and corners. The editor has its own undo; its keys are in the shortcut list (`?`).
+    - Checks while drawing: pads without size, hole or number, thin rings, overlaps, courtyard, silkscreen over
+      pads, and the pins of the parts that use the footprint.
+    - Saving is one undo step and lists the placed copies to choose from. A copy keeps its place, side, nets,
+      rules set on its pads and texts moved by hand. Verified parts using the footprint go back to `proposed`,
+      also when the generator or the agent's `create_footprint` replaces it.
+    - Acceptance: the GCT USB4105 USB-C receptacle, drawn from its drawing (revision B4): 0.30 and 0.60 mm
+      lands, four slots of two lengths, two locating holes. Drills and lands of the exported board are where
+      KiCad 10 has them, the board read back is the same pad for pad, and numbers, sizes and positions agree
+      with the KiCad library's own footprint. Its layout leaves 0.175 mm between the wide lands and the
+      locating holes, under KiCad's default hole clearance of 0.25 mm, which KiCad reports.
+    - Tried in the browser in both themes: the connector drawn, measured and saved; a generic footprint changed
+      on one top and one bottom part of three, undone and redone; a generated one opened by hand. This found
+      that a stand-in stayed marked as one after saving; fixed.
+    - Found on the way: *Update PCB* put a part from the bottom on the top layers when its footprint changed.
+    - Not there: drawing copper areas or new keep-out areas in a footprint (existing keep-outs can be moved and
+      reshaped), and custom pad outlines (kept, but their corners cannot be edited).
 - [ ] **K9. The board on paper.**
   - PDF and SVG of chosen layers, one page per layer or combined, 1:1 or fitted, mirrored for the bottom,
     colour or black, with a drill map and the title block; also as a CLI command and agent tool.

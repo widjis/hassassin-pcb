@@ -20,6 +20,7 @@ import type { StyleEngine } from './style.ts';
 import type { Netlist } from './netlist.ts';
 import { emptyBox, growBox } from './geom.ts';
 import { boardOutline } from './copper.ts';
+import { mirrorRuleToOtherSide } from './boardEdit.ts';
 import { footprintNodes, type FootprintSpec } from './footprints.ts';
 
 /** Properties copied from schematic symbols onto PCB components. */
@@ -235,6 +236,8 @@ export function planSync(doc: Doc, engine: StyleEngine, netlist: Netlist, opts: 
       if (fp) {
         const parent = el.parent ? doc.nodes.get(el.parent) : undefined;
         const nodes = footprintNodes(fp, { uid: el.uid, ref, value: sym.value, copper: opts.copper, netOf: (pin) => want(ref, pin) });
+        // A part on the bottom keeps its pads there.
+        if (el.rules.some((r) => r.name === 'side' && r.value === 'bottom')) for (const n of nodes.slice(1)) n.rules = n.rules.map((r) => ({ ...r, value: mirrorRuleToOtherSide(r.name, r.value) }));
         const root = nodes[0]!;
         root.rules = el.rules.filter((r) => ['position', 'rotation', 'side'].includes(r.name) || !root.rules.some((x) => x.name === r.name)).concat(root.rules.filter((r) => !el.rules.some((x) => x.name === r.name)));
         const { placeholder: _ph, ...keep } = el.props;

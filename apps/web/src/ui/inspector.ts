@@ -9,9 +9,11 @@ import {
   type Ruleset,
 } from '@hassassin/core';
 import type { App } from '../app.ts';
-import { PART_MARKS, partDefOf, partMarks, placeUnitOps, renameRefOps, setPartMarkOps, setPartPropsOps, switchUnitOps, unitLetter, unitsOf, type FootprintSpec, type Op } from '@hassassin/core';
+import { footprintFromElement, fpKey, genericFootprint, PART_MARKS, partDefOf, partMarks, placeUnitOps, renameRefOps, setPartMarkOps, setPartPropsOps, switchUnitOps, unitLetter, unitsOf, type FootprintSpec, type Op } from '@hassassin/core';
+import { library } from '../library.ts';
 import { clear, h } from './dom.ts';
 import { openSymbolEditor } from './symbolEditor.ts';
+import { openFootprintEditor } from './footprintEditor.ts';
 import { openFootprintGenerator } from './footprintGen.ts';
 
 const ORDER = [...RULE_DEFS.keys()];
@@ -178,12 +180,25 @@ export function mountInspector(app: App, root: HTMLElement, helpRoot: HTMLElemen
       h('label', { class: 'k' }, 'Land pattern'),
       h('div', { class: 'unit-buttons' },
         h('button', { title: 'Generate a footprint from datasheet dimensions and use it for this part', onclick: () => openFootprintGenerator(app, { ref }) }, 'New footprint…'),
-        genFp?.generator ? h('button', { title: `Change the generated footprint ${fpName}`, onclick: () => openFootprintGenerator(app, { fp: genFp, ref }) }, 'Edit footprint…') : null,
+        genFp?.generator ? h('button', { title: `Change the dimensions ${fpName} was generated from`, onclick: () => openFootprintGenerator(app, { fp: genFp, ref }) }, 'Change dimensions…') : null,
+        h('button', { title: fpName ? `Draw on ${fpName}: pads, slots, lines, texts` : 'Draw a footprint by hand for this part', onclick: () => void editFootprint(fpName, ref) }, fpName ? 'Edit footprint…' : 'Draw footprint…'),
       ),
     );
     const def = partDefOf(doc, n);
     if (def) form.append(h('label', { class: 'k' }, 'Symbol'), h('button', { title: 'Change pins, sides and units; every placed copy follows', onclick: () => openSymbolEditor(app, { def }) }, 'Edit symbol…'));
     return h('div', {}, h('strong', {}, 'Part'), form, h('div', { class: 'dim', style: 'font-size:11.5px;margin:-4px 0 8px' }, 'Changes apply to every unit and to the board component; a new footprint reaches the board on Update PCB.'));
+  };
+
+  /** The drawing editor on a part's footprint: the project's, a generic or library one, or as it lies on the board. */
+  const editFootprint = async (name: string, ref: string, uid = '') => {
+    const doc = app.doc;
+    if (!doc || !app.engine) return;
+    const el = uid || [...doc.nodes.values()].find((x) => x.type === 'element' && x.name === ref && !x.props.placeholder)?.uid || '';
+    const own = name ? ((doc.meta[fpKey(name)] as FootprintSpec | undefined) ?? genericFootprint(name)) : null;
+    const fp = own ?? (el ? footprintFromElement(doc, app.engine, el, app.copper) : null) ?? (name ? await library.getFootprint(doc, name) : null);
+    if (app.doc !== doc) return;
+    if (name && !fp) return app.say(`Footprint “${name}” was not found, so there is nothing to edit.`);
+    openFootprintEditor(app, { fp: fp && name ? { ...fp, name } : fp, ref });
   };
 
   const renderNode = (n: DocNode) => {
@@ -195,6 +210,7 @@ export function mountInspector(app: App, root: HTMLElement, helpRoot: HTMLElemen
     if (isPart) box.append(partForm(n));
     const EDITED = new Set(['ref', 'Value', 'MPN', 'Manufacturer', 'Footprint', 'Datasheet', 'MechanicalPads']);
     // The marks of K1 have their own boxes, on the symbol and on the board component.
+    if (n.type === 'element') box.append(h('div', { class: 'part-form' }, h('span', { class: 'k' }, 'Footprint'), h('div', { class: 'unit-buttons' }, h('button', { title: 'Draw on the footprint: pads, slots, lines, texts', onclick: () => void editFootprint(String(n.props.Footprint ?? ''), n.name, n.uid) }, 'Edit footprint…'))));
     if (n.type === 'element') box.append(h('div', { class: 'part-form' }, h('span', { class: 'k' }, 'Production'), marksEl(n.name)));
     const MARKS = new Set<string>(isPart || n.type === 'element' ? PART_MARKS.map((m) => m.prop) : []);
     const props = Object.entries(n.props).filter(([k, v]) => v !== '' && !MARKS.has(k) && !(isPart && EDITED.has(k)));
