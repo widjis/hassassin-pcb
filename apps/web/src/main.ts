@@ -305,6 +305,11 @@ spaces.addEventListener('click', (e) => {
     app.setSpace(s);
   }
 });
+// Messages show under the toolbar, which takes more rows when the canvas is narrow.
+{
+  const bar = document.querySelector<HTMLElement>('.spacebar')!;
+  new ResizeObserver(() => msg.style.setProperty('--msg-top', `${Math.max(92, bar.offsetTop + bar.offsetHeight + 8)}px`)).observe(bar);
+}
 const sheetSelect = $<HTMLSelectElement>('sheetSelect');
 const syncSpace = () => {
   const schMode = app.space === 'schematic';

@@ -97,7 +97,7 @@ button:hover, .btn:hover { border-color: #3b4150; }
 #overlay { pointer-events: none; }
 .drop-hint { position: absolute; inset: 0; display: flex; flex-direction: column; gap: 12px; align-items: center; justify-content: center; color: var(--dim); font-size: 14px; pointer-events: none; }
 .drop-hint button { pointer-events: auto; }
-.msgbar { position: absolute; left: 50%; top: 92px; transform: translateX(-50%); max-width: 80%; font-size: 12.5px; background: rgba(21, 23, 29, 0.92); border: 1px solid var(--line); padding: 5px 12px; border-radius: 6px; pointer-events: none; }
+.msgbar { position: absolute; left: 50%; top: var(--msg-top, 92px); transform: translateX(-50%); max-width: 80%; font-size: 12.5px; background: rgba(21, 23, 29, 0.92); border: 1px solid var(--line); padding: 5px 12px; border-radius: 6px; pointer-events: none; }
 .msgbar:empty { display: none; }
 .seg.tools button.on { background: var(--accent); color: var(--accent-ink); font-weight: 600; }
 .canvas-wrap.route canvas#gl { cursor: crosshair; }
@@ -123,8 +123,10 @@ button:disabled { opacity: 0.4; cursor: default; }
 .rv-item.selected { background: rgba(255, 90, 90, 0.14); }
 .tabs button { font-size: 12.5px; }
 
-.spacebar { position: absolute; top: 52px; left: 70px; right: 8px; z-index: 5; display: flex; gap: 10px; align-items: center; pointer-events: none; flex-wrap: wrap; }
-.spacebar > * { pointer-events: auto; }
+/* Between the rail and the tool palette; goes on to more rows when the canvas is narrow. */
+.spacebar { position: absolute; top: 52px; left: 70px; right: 54px; z-index: 5; display: flex; gap: 10px; align-items: center; pointer-events: none; flex-wrap: wrap; }
+/* The gaps between the buttons belong to the canvas. */
+.spacebar > * > * { pointer-events: auto; }
 .spacebar .seg { background: rgba(21,23,29,0.92); }
 .seg button.on { background: var(--panel-2); color: var(--text); }
 #spaces button.on { background: var(--accent); color: var(--accent-ink); font-weight: 600; }
@@ -469,9 +471,9 @@ details.step pre { margin: 2px 9px 6px 28px; max-height: 220px; overflow: auto; 
 .flyout-head button:hover { color: var(--text); }
 .flyout .tab-body .insp { padding: 4px; }
 
-.layout-tools { display: flex; gap: 6px; align-items: center; }
+.layout-tools { display: flex; flex-wrap: wrap; gap: 6px; align-items: center; }
 .layout-tools > button, .layout-tools .seg { background: rgba(21, 23, 29, 0.92); }
-.mode-bar { display: flex; gap: 6px; align-items: center; padding: 2px 6px; border: 1px solid var(--accent); border-radius: 8px; background: rgba(21, 23, 29, 0.92); }
+.mode-bar { display: flex; flex-wrap: wrap; gap: 6px; align-items: center; padding: 2px 6px; border: 1px solid var(--accent); border-radius: 8px; background: rgba(21, 23, 29, 0.92); }
 .mode-bar[hidden] { display: none; }
 .mode-bar .seg button { padding: 3px 8px; white-space: nowrap; }
 .mode-bar label { display: flex; gap: 4px; align-items: center; font-size: 12px; }
