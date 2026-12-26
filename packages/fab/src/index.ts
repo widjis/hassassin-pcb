@@ -1,7 +1,7 @@
 /**
  * Fabrication package: Gerbers, drill files, BOM and pick-and-place, bundled as a ZIP.
  */
-import { buildBom, partEntries, unverifiedParts } from '@hassassin/core';
+import { buildBom, nonThroughVias, partEntries, partialViaText, unverifiedParts } from '@hassassin/core';
 import { collectCopper, type Doc, type StyleEngine, type Vec2 } from '@hassassin/core';
 import { collectHoles, excellon } from './excellon.ts';
 import { copperGerber, graphicsGerber, padLayerGerber, type GerberLayerSpec } from './gerber.ts';
@@ -60,8 +60,14 @@ function leftOutNotes(doc: Doc): string[] {
   ).flatMap(([text, list]) => (list ? [`${text}: ${list}`] : []));
 }
 
+/** The board cannot be made as drawn from the files written here; the message says why. */
+export class FabRefused extends Error {}
+
 export function buildFab(doc: Doc, engine: StyleEngine, layerNames: string[], title: string): FabResult {
   const copper = layerNames.filter((l) => l.endsWith('.Cu'));
+  // One drill file goes through the whole board: a blind via in it would be drilled through every layer (K2).
+  const partial = nonThroughVias(doc, engine, copper);
+  if (partial.length) throw new FabRefused(`No fabrication files were made: ${partialViaText(partial)}. Change them to through vias first.`);
   const shapes = collectCopper(doc, engine, copper);
   const input = { doc, engine, shapes, title };
   const base = safe(title || 'board');

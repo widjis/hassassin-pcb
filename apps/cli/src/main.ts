@@ -164,7 +164,7 @@ export async function main(argv: string[]): Promise<void> {
     const p = await readProject(positional);
     await writeProject(p, out);
     const nodes = [...p.doc.nodes.values()];
-    return print({ created: out, parts: nodes.filter((n) => n.type === 'element').length, symbols: nodes.filter((n) => n.type === 'symbol').length, sheets: nodes.filter((n) => n.type === 'sheet').length });
+    return print({ created: out, parts: nodes.filter((n) => n.type === 'element').length, symbols: nodes.filter((n) => n.type === 'symbol').length, sheets: nodes.filter((n) => n.type === 'sheet').length, ...(p.importWarnings ? { warnings: p.importWarnings } : {}) });
   }
 
   if (cmd === 'agent') return agentCommand(positional, flags);

@@ -10,7 +10,7 @@ import { kicadSystemLibrary } from '../../../packages/tools/src/nodeLib.ts';
  * refilled pours, P8g; teardrops and stitching refill them, P14), and DRC (shared areas of courtyards and of
  * pours against keep-outs, P12).
  */
-export const NEEDS_GEOMETRY = new Set(['refill_pours', 'autoroute', 'run_drc', 'set_teardrops', 'stitch_pour', 'add_pour', 'add_keepout', 'project_status']);
+export const NEEDS_GEOMETRY = new Set(['refill_pours', 'autoroute', 'run_drc', 'set_teardrops', 'stitch_pour', 'convert_vias', 'add_pour', 'add_keepout', 'project_status']);
 export const loadGeometry = () => ensureGeometry(() => loadNativeClipperLibInstanceAsync(NativeClipperLibRequestedFormat.WasmOnly));
 
 export const isHpcb = (p: string) => extname(p).toLowerCase() === '.hpcb';

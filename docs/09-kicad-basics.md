@@ -84,13 +84,25 @@ all of them pass.
     - Checked in the browser: the boxes in the inspector of a board part, undo, the lines in the Parts
       panel. The boxes on a schematic symbol use the same code and were not looked at there.
     - Marks inside a `.kicad_mod` library footprint are not read; only those of placed parts are.
-- [ ] **K2. No wrong drilling.**
+- [x] **K2. No wrong drilling.**
   - While blind, buried and micro vias are out of scope (05), the fabrication export refuses a board that
     has them, says how many and where, and writes no ZIP. DRC reports each one as an error, and the import
     warns about them.
   - An action turns them into through vias, one undo step; DRC then shows any clash this makes.
   - Acceptance: the probe board is refused with the via named; after converting, it exports, and a trace
     of another net under the via is a DRC error.
+  - *Built (2026-12-26):* `packages/core/src/viaSpan.ts` finds vias that are marked blind, buried or micro, or
+    whose layers do not reach both outer copper layers.
+    - `buildFab` throws `FabRefused`, naming up to ten of them. The *Fab* button then offers to make them
+      through; `export_fab` names the tool that does it. No ZIP is written.
+    - DRC error *Via not through the whole board*. It cannot be waived: the export would still refuse.
+    - *Make through* / *Make all through* in Review, and the tool `convert_vias` (all, or the given ones). The
+      drill size stays, filled pours are refilled in the same undo step.
+    - The import warning shows in the app, and in the result of the CLI's and MCP's import.
+    - A buried via read from a KiCad 10 file keeps its kind here, and goes back as `blind` with its layers,
+      which KiCad 9 can read too. KiCad 10.0.7 makes the expected drill file per layer pair from it.
+    - The export still does not stop for other DRC errors, such as a short that the conversion makes.
+    - Tests: `packages/tools/test/vias-k2.test.ts` (7). Checked in the browser on a four-layer probe board.
 - [ ] **K3. The import says what it left out.**
   - Every kind of item in a KiCad board or schematic that is not read is counted and listed after opening
     ("2 dimensions, 1 image, 1 group"), in the app, the CLI and the agent's import tool, and kept in the

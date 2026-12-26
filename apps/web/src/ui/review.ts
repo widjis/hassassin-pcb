@@ -5,7 +5,7 @@ import { clear, h } from './dom.ts';
 
 // Every kind is listed (VIOLATION_LABEL has them all); errors first, in this order.
 const ORDER = [
-  'short', 'clearance', 'outsideBoard', 'edgeClearance', 'traceWidth', 'holeSize', 'annularRing', 'holeToHole', 'courtyardOverlap', 'keepout', 'unrouted',
+  'short', 'clearance', 'outsideBoard', 'edgeClearance', 'traceWidth', 'holeSize', 'viaNotThrough', 'annularRing', 'holeToHole', 'courtyardOverlap', 'keepout', 'unrouted',
   'noOutline', 'partOutsideBoard', 'silkOverPad', 'danglingTrace', 'unusedVia',
 ] as const satisfies readonly ViolationKind[];
 const ALL_KINDS: ViolationKind[] = [...ORDER, ...(Object.keys(VIOLATION_LABEL) as ViolationKind[]).filter((k) => !(ORDER as readonly string[]).includes(k))];
@@ -127,16 +127,20 @@ export function mountReview(app: App, root: HTMLElement, badge: HTMLElement, foc
           const reason = prompt(`Why is this acceptable?\n\n${v.message}`)?.trim();
           if (reason && app.doc) app.apply(`Waive ${VIOLATION_LABEL[kind].toLowerCase()}`, [waiveDrcOp(app.doc, v.id, reason, undefined, v.message)]);
         });
+        // Not a matter of taste: no files can be made with it, so it is changed, not waived (K2).
+        const fix = h('button', { class: 'waive', title: 'Drill it through the whole board, and refill the pours; check the board again for what it hits' }, 'Make through');
+        fix.addEventListener('click', (e) => (e.stopPropagation(), app.convertVias(v.uids)));
         root.append(
           h(
             'div',
             { class: `rv-item${app.focusedViolation === v.id ? ' selected' : ''}`, title: 'Show on the board', onclick: () => app.focusViolation(v) },
-            waive,
+            kind === 'viaNotThrough' ? fix : waive,
             h('div', {}, v.message),
             v.layer ? h('div', { class: 'dim', style: 'font-size:11px' }, `${v.layer} · ${v.at.x.toFixed(2)}, ${v.at.y.toFixed(2)} mm`) : null,
           ),
         );
       }
+      if (kind === 'viaNotThrough' && list.length > 1) root.append(h('button', { style: 'margin:4px 8px', title: 'One undo step', onclick: () => app.convertVias(list.flatMap((v) => v.uids)) }, `Make all ${list.length} through`));
       if (list.length > 300) root.append(h('div', { class: 'dim', style: 'padding:4px 8px' }, `…and ${list.length - 300} more`));
     }
     // Waived DRC violations: listed with their reason, and can be counted again.

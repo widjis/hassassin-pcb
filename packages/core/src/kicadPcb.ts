@@ -399,7 +399,8 @@ export function kicadPcb(doc: Doc, engine: StyleEngine, opts: KicadPcbOptions = 
       const ls = expand(get(t.uid, 'layers')).filter((l) => copper.includes(l)).sort((x, y) => copperOrder(x) - copperOrder(y));
       const span = ls.length >= 2 ? [ls[0]!, ls[ls.length - 1]!] : ['F.Cu', 'B.Cu'];
       const kind = String(get(t.uid, 'viaKind') ?? 'through');
-      const k = kind === 'blind' || kind === 'micro' ? ` ${kind}` : '';
+      // KiCad 9 knows blind and micro only, and calls buried vias blind; KiCad 10 reads both.
+      const k = kind === 'micro' ? ' micro' : kind === 'blind' || kind === 'buried' ? ' blind' : '';
       const lock = t.props.locked ? ' (locked yes)' : '';
       out.push(`  (via${k} (at ${xy(p)}) (size ${n(numOf(t.uid, 'viaDiameter', 0.6))}) (drill ${n(numOf(t.uid, 'viaHole', 0.3))}) (layers ${span.map(q).join(' ')})${lock}${netRef(netNameOf(doc, t))} (uuid ${q(uuidFor(t.uid))}))`);
     }

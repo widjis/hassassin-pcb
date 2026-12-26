@@ -3,6 +3,7 @@
  * same rules the user edits (keepOut, traceWidthMin, holeSizeMin, boardEdgeClearance).
  */
 import { unverifiedParts } from './partStatus.ts';
+import { nonThroughVias } from './viaSpan.ts';
 import type { Doc, Vec2 } from './model.ts';
 import type { StyleEngine } from './style.ts';
 import { boxValid, dist, pointInPolygon, segSegDist, segSegMid, type BBox } from './geom.ts';
@@ -25,6 +26,7 @@ export type ViolationKind =
   | 'outsideBoard'
   | 'traceWidth'
   | 'holeSize'
+  | 'viaNotThrough'
   | 'noOutline'
   | 'partOutsideBoard'
   | 'keepout'
@@ -44,6 +46,7 @@ export const VIOLATION_LABEL: Record<ViolationKind, string> = {
   outsideBoard: 'Copper outside board',
   traceWidth: 'Trace too narrow',
   holeSize: 'Hole too small',
+  viaNotThrough: 'Via not through the whole board',
   noOutline: 'Board outline missing',
   partOutsideBoard: 'Part outside board',
   keepout: 'Keep-out area',
@@ -291,6 +294,10 @@ export function runDrc(doc: Doc, engine: StyleEngine, copper: string[], opts: Dr
     }
   }
 
+  // ---- vias that the fabrication files cannot make (K2) ----
+  for (const x of nonThroughVias(doc, engine, copper))
+    push({ kind: 'viaNotThrough', severity: 'error', at: x.at, uids: [x.uid], message: `${x.kind[0]!.toUpperCase()}${x.kind.slice(1)} via ${x.from}–${x.to}: the fabrication files can only drill through the whole board` }, `viaNotThrough:${x.uid}`);
+
   // ---- keep-out areas (P6) ----
   for (const k of keepoutHits(doc, engine, copper, shapes)) {
     const n = doc.nodes.get(k.uid);
@@ -323,7 +330,8 @@ export function runDrc(doc: Doc, engine: StyleEngine, copper: string[], opts: Dr
   const waivers = drcWaivers(doc);
   const waived: WaivedDrcViolation[] = [];
   const violations = v.filter((x) => {
-    const w = waivers[x.id];
+    // A reason does not make such a via possible: the export would still refuse it.
+    const w = x.kind === 'viaNotThrough' ? undefined : waivers[x.id];
     if (w) waived.push({ ...x, waiver: w });
     return !w;
   });

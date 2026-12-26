@@ -1,7 +1,7 @@
 import { loadNativeClipperLibInstanceAsync, NativeClipperLibRequestedFormat } from 'js-angusj-clipper/web';
 import { openNewProjectDialog } from './ui/newProject.ts';
 import { describeBackChange, kicadNetlist, kicadPcb, kicadSchematic, planBackAnnotation, SHEET_PIN_SHAPES, type SheetPinShape, annotateOps, compactBlocksOps, localDate, schematicPdf, schematicSvgs, allSheets, sheetPath, setSheetFrameOps, sheetFrame, type AlignMode, schematicGrid, setSchematicGridOp, tidyWiresOps, withJunctionsOps, PART_KINDS, setClipper, type PartKind } from '@hassassin/core';
-import { zip } from '@hassassin/fab';
+import { FabRefused, zip } from '@hassassin/fab';
 import { App, type Mode, type Space } from './app.ts';
 import type { DrawKind } from './tools/draw.ts';
 import { closeShortcuts, toggleShortcuts } from './ui/shortcuts.ts';
@@ -10,7 +10,7 @@ import { isTrackpadScroll, SchematicView } from './sch/view.ts';
 import { Collab, HttpError } from './collab.ts';
 import { askFile } from './ui/files.ts';
 import { mountCollabBar, mountComments, mountHistory, openShareDialog } from './ui/collabUi.ts';
-import { BEND_STYLES, BOX_KINDS, LAYOUT_GRIDS, unverifiedParts, type BoxKind, type DocNode, type Vec2 } from '@hassassin/core';
+import { BEND_STYLES, BOX_KINDS, LAYOUT_GRIDS, nonThroughVias, unverifiedParts, type BoxKind, type DocNode, type Vec2 } from '@hassassin/core';
 import { mountProject } from './ui/project.ts';
 import { mountParts } from './ui/parts.ts';
 import { mountAgent } from './ui/agent.ts';
@@ -769,7 +769,16 @@ $('fabBtn').addEventListener('click', () => {
   // Parts nobody verified against their datasheet (A10): listed, and the export asks first.
   const unverified = app.doc ? unverifiedParts(app.doc) : [];
   if (unverified.length && !confirm(`${unverified.length} part(s) are not verified against their datasheet:\n\n${unverified.map((u) => `${u.ref}  ${u.mpn}  (${u.status})`).join('\n')}\n\nExport the fabrication files anyway?`)) return;
-  const r = app.exportFab();
+  let r: ReturnType<typeof app.exportFab>;
+  try {
+    r = app.exportFab();
+  } catch (e) {
+    if (!(e instanceof FabRefused) || !app.doc || !app.engine) return app.say((e as Error).message);
+    // The only refusal so far is vias that are not through (K2): offer to change them, then look at DRC first.
+    const vias = nonThroughVias(app.doc, app.engine, app.copper);
+    if (confirm(`${e.message}\n\nOK: make them through vias now (one undo step). Then check Review and export again.`)) app.convertVias(vias.map((v) => v.uid));
+    return;
+  }
   if (!r) return;
   const a = document.createElement('a');
   a.href = URL.createObjectURL(r.blob);

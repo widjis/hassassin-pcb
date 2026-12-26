@@ -69,6 +69,7 @@ import { type WaivedViolation,
   type Ruleset,
   type RouteSnapshot,
   type Vec2,
+  throughViaOps,
 } from '@hassassin/core';
 import { importKicadPcb, importKicadSchematic, type LayerInfo } from '@hassassin/kicad-import';
 import { buildFab, fabZip } from '@hassassin/fab';
@@ -206,11 +207,13 @@ export class App {
     let layers: LayerInfo[];
     let stats: Record<string, number> = {};
     let name = 'project';
+    let warnings: string[] = [];
     if (pcb) {
       const res = importKicadPcb(pcb.text, pcb.name);
       doc = res.doc;
       layers = res.layers;
       stats = res.stats;
+      warnings = res.warnings.map((w) => w.message);
       name = pcb.name.replace(/\.kicad_pcb$/i, '');
     } else {
       doc = createDoc(systemDefaults());
@@ -229,6 +232,7 @@ export class App {
     }
     this.setDoc(doc, layers, name, stats);
     if (schs.length && !pcb) this.setSpace('schematic');
+    if (warnings.length) this.say(warnings.join(' · '));
   }
 
   newProject(): void {
@@ -669,6 +673,15 @@ export class App {
     this.history?.seal();
     this.say(`Unfilled ${pick.length} pour${pick.length > 1 ? 's' : ''}${sel.length ? ' (selected)' : ''}; outlines kept. B fills them again.`);
     return pick.length;
+  }
+
+  /** Make blind, buried and micro vias go through the whole board (K2): one undo step with the pours. */
+  convertVias(uids: string[]): void {
+    const key = newUid('vias');
+    if (!uids.length || !this.apply(`Make ${uids.length} via${uids.length === 1 ? '' : 's'} through`, throughViaOps(uids, this.copper), key)) return;
+    if (this.poursFilled()) this.refillPours({ mergeKey: key, quiet: true });
+    this.history?.seal();
+    this.say(`${uids.length} via${uids.length === 1 ? ' goes' : 's go'} through the whole board now. Review shows what the holes hit.`);
   }
 
   exportFab(): { blob: Blob; name: string; notes: string[] } | null {

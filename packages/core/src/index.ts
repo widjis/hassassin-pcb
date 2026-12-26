@@ -65,3 +65,4 @@ export * from './sourceTrust.ts';
 export * from './candidates.ts';
 export * from './partStatus.ts';
 export * from './partMarks.ts';
+export * from './viaSpan.ts';

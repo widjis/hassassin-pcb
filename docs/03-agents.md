@@ -116,7 +116,8 @@ between blocks.
 | get_stackup / set_stackup | read / write | Layer stackup (including a flex preset) |
 | impedance | read | Impedance from a width, or the width for a target impedance |
 | net_lengths / tune_length | read / write | Net lengths, differential pairs and skew, serpentines |
-| export_fab | writes a file | ZIP with Gerber, drill, BOM, pick-and-place |
+| convert_vias | write | Make blind, buried and micro vias go through the whole board (all, or `targets`); run `run_drc` after it |
+| export_fab | writes a file | ZIP with Gerber, drill, BOM, pick-and-place; refused while a via does not go through the whole board |
 | export_schematic | writes a file | Vector PDF (one page per sheet) or SVG of the schematic; light, black-and-white or dark; fit to a paper size |
 | undo / redo / apply_ops | write | History, raw operations |
 

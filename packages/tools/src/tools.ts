@@ -130,6 +130,8 @@ import {
   applyOffersOps,
   buildBom,
   partMarks,
+  nonThroughVias,
+  throughViaOps,
   setPartMarkOps,
   fpKey,
   genericPart,
@@ -192,7 +194,7 @@ import {
   groupBoxAround,
   sheetBlocks,
 } from '@hassassin/core';
-import { buildFab, fabZip, zip } from '@hassassin/fab';
+import { buildFab, FabRefused, fabZip, zip } from '@hassassin/fab';
 import { computeGates, SPEC_FIELDS, type Spec } from './gates.ts';
 import { aiFlowOf, limitsOf, nextStage, STAGE_TITLES, type AiFlow } from './aiFlow.ts';
 import { choiceKey, chooseOps, limitBreaks, type ChoiceCandidate, type ChoiceOffer, type PartChoice } from './partChoice.ts';
@@ -274,12 +276,12 @@ const num = (v: unknown, name: string): number => {
 const optNum = (v: unknown, name: string) => (v === undefined || v === null || v === '' ? undefined : num(v, name));
 const vec = (v: unknown): Vec2 | undefined => (v && typeof v === 'object' && 'x' in v ? (v as Vec2) : undefined);
 
-function apply(p: Project, label: string, ops: Op[]): void {
+function apply(p: Project, label: string, ops: Op[], mergeKey?: string): void {
   if (!ops.length) return;
   // An agent's change past a gate (A13) waits for the user's OK.
   checkGate(p, label, ops);
   // Schematic edits also add / remove junction dots where wires meet.
-  p.history.apply(label, withJunctionsOps(p.doc, p.engine, ops));
+  p.history.apply(label, withJunctionsOps(p.doc, p.engine, ops), mergeKey);
 }
 
 export function summarize(p: Project, n: DocNode) {
@@ -914,6 +916,7 @@ export const TOOLS: ToolDef[] = [
         return { waived: id, check: 'erc', kind: v.kind, message: v.message, reason };
       }
       const d = runDrc(p.doc, p.engine, p.copper).violations.find((x) => x.id === id);
+      if (d?.kind === 'viaNotThrough') throw new ToolError('This cannot be waived: no fabrication files can be made with such a via. Change it with convert_vias.');
       if (!d) throw new ToolError(`No current ERC or DRC violation with id ${id} (run_erc and run_drc list them)`);
       apply(p, `Waive ${d.kind}`, [waiveDrcOp(p.doc, id, reason, undefined, d.message)]);
       return { waived: id, check: 'drc', kind: d.kind, message: d.message, reason };
@@ -934,7 +937,7 @@ export const TOOLS: ToolDef[] = [
   },
   {
     name: 'run_drc',
-    description: 'Design rule check of the board (shorts, clearance, edge clearance, copper outside the board, trace width, hole size, annular ring, hole-to-hole distance, courtyard overlap, keep-out areas, unrouted connections; warnings for silkscreen over pads, traces with an unconnected end, vias not connected on two layers, parts outside the board). Limits come from the layout rules (annularRingMin, holeToHoleMin, silkClearance …). Each violation has an id; waive_violation accepts one with a reason, and waived ones are listed apart.',
+    description: 'Design rule check of the board (shorts, clearance, edge clearance, copper outside the board, trace width, hole size, annular ring, hole-to-hole distance, vias not through the whole board, courtyard overlap, keep-out areas, unrouted connections; warnings for silkscreen over pads, traces with an unconnected end, vias not connected on two layers, parts outside the board). Limits come from the layout rules (annularRingMin, holeToHoleMin, silkClearance …). Each violation has an id; waive_violation accepts one with a reason, and waived ones are listed apart.',
     mutates: false,
     input: { type: 'object', properties: { limit: { type: 'number', description: 'Max violations listed (default 50)' } } },
     run: (p, a) => {
@@ -2560,12 +2563,38 @@ export const TOOLS: ToolDef[] = [
     },
   },
   {
+    name: 'convert_vias',
+    description: 'Make blind, buried and micro vias (e.g. of an imported KiCad board) go through the whole board, as one undo step, and refill the pours. The fabrication export refuses a board with such vias. targets: uids of vias (default all of them). Run run_drc after it: the longer hole can hit other copper.',
+    mutates: true,
+    input: { type: 'object', properties: { targets: { type: 'array', items: { type: 'string' } } } },
+    run: (p, a) => {
+      const all = nonThroughVias(p.doc, p.engine, p.copper);
+      const want = Array.isArray(a.targets) && a.targets.length ? a.targets.map(String) : null;
+      const other = want?.filter((u) => !all.some((v) => v.uid === u)) ?? [];
+      if (other.length) throw new ToolError(`Not vias that need converting (they go through the board already, or are not vias): ${other.join(', ')}`);
+      const vias = want ? all.filter((v) => want.includes(v.uid)) : all;
+      if (!vias.length) return { converted: 0, note: 'Every via goes through the whole board.' };
+      const key = newUid('vias');
+      apply(p, `Make ${vias.length} via${vias.length === 1 ? '' : 's'} through`, throughViaOps(vias.map((v) => v.uid), p.copper), key);
+      const filled = [...p.doc.nodes.values()].some((n) => n.type === 'fill' && Object.values((n.data?.fills ?? {}) as Record<string, unknown[]>).some((l) => l.length));
+      if (filled) apply(p, 'Refill pours', refillOps(p.doc, p.engine, p.copper).ops, key);
+      p.history.seal();
+      return { converted: vias.length, vias: vias.map((v) => ({ uid: v.uid, was: `${v.kind} ${v.from}–${v.to}`, at: v.at, net: v.net })), left: all.length - vias.length };
+    },
+  },
+  {
     name: 'export_fab',
-    description: 'Generate fabrication files (Gerber RS-274X, Excellon drill, BOM, pick-and-place) as a ZIP at `out`.',
+    description: 'Generate fabrication files (Gerber RS-274X, Excellon drill, BOM, pick-and-place) as a ZIP at `out`. Refused, with no file written, while the board has blind, buried or micro vias (convert_vias).',
     mutates: false,
     input: { type: 'object', properties: { out: { type: 'string', description: 'Path of the .zip to write' } }, required: ['out'] },
     run: async (p, a, ctx) => {
-      const r = buildFab(p.doc, p.engine, p.layers.map((l) => l.name), p.name);
+      let r: ReturnType<typeof buildFab>;
+      try {
+        r = buildFab(p.doc, p.engine, p.layers.map((l) => l.name), p.name);
+      } catch (e) {
+        if (e instanceof FabRefused) throw new ToolError(`${e.message} (convert_vias)`);
+        throw e;
+      }
       if (!ctx.writeFile) throw new ToolError('This host cannot write files.');
       const zip = fabZip(r);
       await ctx.writeFile(str(a.out, 'out'), zip);

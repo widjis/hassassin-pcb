@@ -112,7 +112,7 @@ export async function serveMcp(version: string): Promise<void> {
       if (!files.length || !isHpcb(out)) throw new ToolError('Give files and an .hpcb "out" path.');
       const p = await readProject(files);
       await writeProject(p, out);
-      return { created: out, parts: [...p.doc.nodes.values()].filter((n) => n.type === 'element').length };
+      return { created: out, parts: [...p.doc.nodes.values()].filter((n) => n.type === 'element').length, ...(p.importWarnings ? { warnings: p.importWarnings } : {}) };
     }
     const path = args.project;
     if (typeof path !== 'string' || !path) throw new ToolError('Every tool needs "project": a path to a .hpcb file or a share link.');

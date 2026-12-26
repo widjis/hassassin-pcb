@@ -33,6 +33,8 @@ export interface Project {
   copper: string[];
   /** Set when a tool changed the document since it was loaded/saved. */
   dirty: boolean;
+  /** What the KiCad import could not take over as it was. */
+  importWarnings?: string[];
   /** While an agent works on it: the gates its changes are checked against (A13). */
   guard?: AgentGuard;
 }
@@ -68,10 +70,12 @@ export function openProject(files: InputFile[]): Project {
   let doc: Doc;
   let layers = DEFAULT_LAYERS;
   let name = 'project';
+  let warnings: string[] = [];
   if (pcb) {
     const r = importKicadPcb(pcb.text, pcb.name);
     doc = r.doc;
     layers = r.layers;
+    warnings = r.warnings.map((w) => w.message);
     name = pcb.name.replace(/\.kicad_pcb$/i, '');
   } else doc = createDoc(systemDefaults());
   if (schs.length) {
@@ -84,7 +88,9 @@ export function openProject(files: InputFile[]): Project {
     importKicadSchematic({ files: map, root: base(root.name) }, doc);
     if (!pcb) name = base(root.name).replace(/\.kicad_sch$/i, '');
   }
-  return wrapProject(doc, layers, name);
+  const p = wrapProject(doc, layers, name);
+  if (warnings.length) p.importWarnings = warnings;
+  return p;
 }
 
 export function newProject(name = 'untitled'): Project {

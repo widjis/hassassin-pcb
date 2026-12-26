@@ -8,6 +8,9 @@
 import {
   addNode,
   createDoc,
+  nonThroughVias,
+  partialViaText,
+  StyleEngine,
   systemDefaults,
   type Doc,
   type DocNode,
@@ -392,7 +395,7 @@ export function importKicadPcb(text: string, fileName = 'board.kicad_pcb'): Impo
       if (size !== undefined) rules.push(rule('viaDiameter', size));
       if (drill !== undefined) rules.push(rule('viaHole', drill));
       const kind = str(e[1]);
-      if (kind === 'blind' || kind === 'micro') rules.push(rule('viaKind', kind));
+      if (kind === 'blind' || kind === 'buried' || kind === 'micro') rules.push(rule('viaKind', kind));
       addNode(doc, parent.uid, { ...(id ? { uid: id } : {}), type: 'via', rules });
     } else {
       h === 'arc' ? stats.arcs!++ : stats.traces!++;
@@ -460,6 +463,8 @@ export function importKicadPcb(text: string, fileName = 'board.kicad_pcb'): Impo
   }
 
   if (teardropZones) warnings.push({ message: `Left out ${teardropZones} teardrop zone${teardropZones === 1 ? '' : 's'}; set the teardrops rule (Board panel, set_teardrops) to make teardrops again.` });
+  const partial = nonThroughVias(doc, new StyleEngine(doc), copper);
+  if (partial.length) warnings.push({ message: `${partialViaText(partial, 3)}. No fabrication files can be made until they are through vias (Review, or convert_vias).` });
   if (!stats.footprints && !stats.traces) warnings.push({ message: 'The board has no footprints or tracks.' });
   return { doc, layers, warnings, stats };
 }
