@@ -961,7 +961,7 @@ for (const bar of [routeBar, drawBar]) {
 }
 const syncModeBars = () => {
   routeBar.hidden = app.mode !== 'route';
-  drawBar.hidden = app.mode !== 'draw' || ['text', 'hole', 'fiducial', 'outline-rect'].includes(app.drawing.kind);
+  drawBar.hidden = app.mode !== 'draw' || ['text', 'hole', 'fiducial', 'outline-rect', 'cutout-circle'].includes(app.drawing.kind);
   for (const b of cornerSeg.querySelectorAll<HTMLButtonElement>('button')) b.classList.toggle('on', b.dataset.corner === app.route.corner);
   routeModeSel.value = app.route.mode;
   const w = app.route.widthChoice;

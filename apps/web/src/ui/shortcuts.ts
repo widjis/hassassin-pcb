@@ -46,7 +46,7 @@ export const SHORTCUTS: { group: string; items: Shortcut[] }[] = [
     ],
   },
   {
-    group: 'While drawing (pour, keep-out, outline, line)',
+    group: 'While drawing (pour, keep-out, outline, cut-out, line)',
     items: [
       { keys: 'Right button', what: 'Next bend style (Shift: previous, Ctrl: the other way round)', as: 'EAGLE' },
       { keys: '0 – 7', what: 'Bend style by number (0 ⌐90°, 1 ⌐45°, 2 straight, 3 45°⌐, 4 90°⌐, 5 arc, 6 arc, 7 freehand arc)', as: 'EAGLE', note: 'SET WIRE_BEND n' },

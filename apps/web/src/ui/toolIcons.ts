@@ -33,6 +33,10 @@ export const TOOL_ICONS = {
   'outline-poly': svg('<path d="M3 6.5 8 3h9v9l-4 5H3z"/><circle cx="3" cy="6.5" r="1" fill="currentColor"/><circle cx="17" cy="3" r="1" fill="currentColor"/><circle cx="13" cy="17" r="1" fill="currentColor"/>'),
   // The board outline as a rectangle with rounded corners.
   'outline-rect': svg('<rect x="3" y="4" width="14" height="12" rx="2.5"/><circle cx="3" cy="4" r="1" fill="currentColor"/><circle cx="17" cy="16" r="1" fill="currentColor"/>'),
+  // A cut-out: a board with a rectangular window.
+  cutout: svg('<rect x="2.5" y="3.5" width="15" height="13" rx="1"/><rect x="6.5" y="7.5" width="7" height="5" rx=".8" stroke-dasharray="1.8 1.4"/>'),
+  // A round cut-out: a board with a round window.
+  'cutout-circle': svg('<rect x="2.5" y="3.5" width="15" height="13" rx="1"/><circle cx="10" cy="10" r="3.4" stroke-dasharray="1.8 1.4"/>'),
   // A silkscreen line with bends.
   line: svg('<path d="M3 15 8 7l4 6 5-9"/>'),
   // Text.
@@ -90,6 +94,8 @@ export const PALETTE_NAMES: Partial<Record<ToolIcon, string>> = {
   keepout: 'Keep-out area',
   'outline-poly': 'Board outline, polygon',
   'outline-rect': 'Board outline, rectangle',
+  cutout: 'Cut-out in the board',
+  'cutout-circle': 'Round cut-out',
   line: 'Silkscreen line',
   text: 'Text',
   hole: 'Mounting hole',

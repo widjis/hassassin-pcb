@@ -14,7 +14,7 @@ import type { Op } from './commands.ts';
 import type { Doc, DocNode, KeepOut, RuleDecl, Vec2 } from './model.ts';
 import { newUid } from './model.ts';
 import type { StyleEngine } from './style.ts';
-import { boardOutline, clearanceFor, collectCopper, inArea } from './copper.ts';
+import { boardOutline, clearanceFor, collectCopper, inArea, onBoard } from './copper.ts';
 import { computeRatsnest } from './connectivity.ts';
 import { arcPoints, distToSegment, pointInPolygon, route45 } from './geom.ts';
 import { netSignals } from './signal.ts';
@@ -389,7 +389,7 @@ function planAutorouteOnce(doc: Doc, engine: StyleEngine, copper: string[], opts
           const dx = a.x >= pc.x ? 1 : -1, dy = a.y >= pc.y ? 1 : -1;
           const e = { x: a.x + (dx * pitch) / 2, y: a.y + (dy * pitch) / 2 };
           const edgeCl = netRule(pad.net, 'boardEdgeClearance', 0.3);
-          let ok = pointInPolygon(e, outline) && board.segments.every(([p, q]) => segSegDist(e, e, p, q) >= r + edgeCl - 1e-6);
+          let ok = onBoard(board, e) && board.segments.every(([p, q]) => segSegDist(e, e, p, q) >= r + edgeCl - 1e-6);
           for (const sh of [...shapes, ...fans.flatMap((f) => [f.stub, ...(f.via?.shapes ?? [])])]) {
             if (!ok) break;
             if (sh.net === pad.net || sh.kind === 'fill' || !layers.includes(sh.layer)) continue;
@@ -422,7 +422,7 @@ function planAutorouteOnce(doc: Doc, engine: StyleEngine, copper: string[], opts
         const e = alongX ? { x: snapped, y: a.y } : { x: a.x, y: snapped };
         const half = w / 2;
         const edgeCl = netRule(pad.net, 'boardEdgeClearance', 0.3);
-        let ok = pointInPolygon(e, outline) && board.segments.every(([p, q]) => segSegDist(a, e, p, q) >= half + edgeCl - 1e-6);
+        let ok = onBoard(board, e) && board.segments.every(([p, q]) => segSegDist(a, e, p, q) >= half + edgeCl - 1e-6);
         for (const sh of [...shapes, ...fans.map((f) => f.stub)]) {
           if (!ok) break;
           if (sh.layer !== pad.layer || sh.net === pad.net || sh.kind === 'fill') continue;
@@ -1853,7 +1853,7 @@ function planAutorouteOnce(doc: Doc, engine: StyleEngine, copper: string[], opts
     const id = netId(net);
     const cn = netClear(net);
     const edgeCl = netRule(net, 'boardEdgeClearance', 0.3);
-    if (outline && (!pointInPolygon(a, outline) || !pointInPolygon(b, outline))) return false;
+    if (!onBoard(board, a) || !onBoard(board, b)) return false;
     if (!board.segments.every(([p, q]) => segSegDist(a, b, p, q) >= half + edgeCl - 1e-6)) return false;
     for (const sh of shapes) {
       if (sh.layer !== layers[li] || sh.net === net || sh.kind === 'fill') continue;

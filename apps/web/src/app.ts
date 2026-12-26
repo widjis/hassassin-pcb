@@ -173,7 +173,31 @@ export class App {
     this.route = new RouteTool(this);
     this.drawing = new DrawTool(this);
     this.measure = new MeasureTool(this);
-    new ResizeObserver(() => this.requestRender()).observe(glCanvas);
+    new ResizeObserver(() => {
+      this.holdView();
+      this.requestRender();
+    }).observe(glCanvas);
+  }
+
+  /** Where the canvas was on the page when the view was last set for it. */
+  private viewRect: { left: number; top: number; w: number; h: number } | null = null;
+
+  /**
+   * Keep the board where it is on the screen when a panel opens or closes beside it. Without this the click
+   * that selects a thin line opens the inspector, the board moves from under the pointer, and the release of
+   * the button lands on nothing.
+   */
+  private holdView(): void {
+    const b = this.glCanvas.getBoundingClientRect();
+    if (!b.width || !b.height) return; // hidden: the schematic or 3D is in front
+    const now = { left: b.left, top: b.top, w: b.width, h: b.height };
+    const old = this.viewRect;
+    this.viewRect = now;
+    if (!old) return;
+    const dx = (now.left + now.w / 2 - old.left - old.w / 2) / this.view.scale;
+    this.view.cx += this.view.flipped ? -dx : dx;
+    this.view.cy += (now.top + now.h / 2 - old.top - old.h / 2) / this.view.scale;
+    if (dx) this.emit('view');
   }
 
   on(ev: Event, fn: () => void): void {
@@ -1086,7 +1110,11 @@ export class App {
       if (!covered) ops.push({ op: 'remove', uid });
     }
     if (!ops.length) return this.say('Nothing deletable is selected (pads and nets cannot be deleted here).');
-    this.apply(`Delete ${ops.length} item${ops.length > 1 ? 's' : ''}`, ops);
+    // Without an outline or cut-out the pours have another shape (K6): filled again in the same undo step.
+    const edge = ops.some((o) => o.op === 'remove' && this.engine?.get(o.uid, 'layer')?.value === 'Edge.Cuts');
+    const key = newUid('del');
+    if (this.apply(`Delete ${ops.length} item${ops.length > 1 ? 's' : ''}`, ops, key) && edge && this.poursFilled()) this.refillPours({ mergeKey: key, quiet: true });
+    this.history?.seal();
     this.select([]);
   }
 
@@ -1147,6 +1175,8 @@ export class App {
   }
 
   fit(): void {
+    this.viewRect = null; // set for the size it has now
+    this.holdView();
     const b = this.scene?.bbox;
     const { w, h } = this.size();
     if (!b || !Number.isFinite(b.minX)) return;

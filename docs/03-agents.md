@@ -112,7 +112,8 @@ between blocks.
 | import_offers / set_offer | write | Price and stock data (CSV / by hand) |
 | import_kicad_library | write | Copy `.kicad_sym` / `.kicad_mod` into the project |
 | auto_place / autoroute | write | Automatic placement and routing (vias never land on pads) |
-| get_board_outline / set_board_outline | read / write | Board shape: read the (simplified) points / set a size or polygon |
+| get_board_outline / set_board_outline | read / write | Board shape: read the (simplified) points and the cut-outs / set a size or polygon (cut-outs stay) |
+| add_cutout | write | A hole or slot in the board: rectangle (with `corner_radius`), circle (`diameter`) or `points` |
 | delete | write | Delete objects (uid, list, ref, selector); `purge_disabled` clears disabled leftovers |
 | get_stackup / set_stackup | read / write | Number of copper layers (`copper_layers` 2, 4, 6 or 8) and the stackup (including a flex preset); refused while a layer that goes holds copper |
 | impedance | read | Impedance from a width, or the width for a target impedance |

@@ -99,6 +99,7 @@ import {
   toggleMirror,
   type Mirror,
   boardOutline,
+  cutoutProblems,
   parsePoints,
   addPowerPortOp,
   isGroundNet,
@@ -549,6 +550,31 @@ function boardLayersArg(p: Project, v: unknown): string[] {
 }
 
 /** An outline from tool arguments: points ("x y, …") or a rectangle (x, y top-left, width, height). */
+/** A rectangle's corners, rounded with radius `radius` (at most half a side). */
+function roundedRect(x: number, y: number, w: number, h: number, radius: number): Vec2[] {
+  const r = Math.min(radius, w / 2, h / 2);
+  if (!(r > 0.01)) return [{ x, y }, { x: x + w, y }, { x: x + w, y: y + h }, { x, y: y + h }];
+  const pts: Vec2[] = [];
+  const corner = (cx: number, cy: number, from: number) => {
+    for (let k = 0; k <= 8; k++) {
+      const t = ((from + (k / 8) * 90) * Math.PI) / 180;
+      const q = { x: +(cx + Math.cos(t) * r).toFixed(4), y: +(cy + Math.sin(t) * r).toFixed(4) };
+      // Half-round ends: the last point of one corner is the first of the next.
+      const last = pts[pts.length - 1];
+      if (!last || Math.hypot(last.x - q.x, last.y - q.y) > 1e-6) pts.push(q);
+    }
+  };
+  corner(x + r, y + r, 180);
+  corner(x + w - r, y + r, 270);
+  corner(x + w - r, y + h - r, 0);
+  corner(x + r, y + h - r, 90);
+  if (Math.hypot(pts[0]!.x - pts[pts.length - 1]!.x, pts[0]!.y - pts[pts.length - 1]!.y) < 1e-6) pts.pop();
+  return pts;
+}
+
+/** Whether some pour holds copper: then it is filled again when the board under it changes. */
+const poursFilled = (p: Project) => [...p.doc.nodes.values()].some((n) => n.type === 'fill' && Object.values((n.data?.fills ?? {}) as Record<string, unknown[]>).some((l) => l.length));
+
 function outlineArg(a: Record<string, unknown>, required: boolean): Vec2[] | undefined {
   if (typeof a.points === 'string' && a.points.trim()) {
     const pts = parsePoints(a.points);
@@ -1871,14 +1897,19 @@ export const TOOLS: ToolDef[] = [
         pointsInFile: loop.length,
         tolerance: +tol.toFixed(3),
         points: pts.map((q) => [+q.x.toFixed(3), +q.y.toFixed(3)]),
-        cutouts: o.loops.length - 1,
+        cutouts: o.loops.slice(1).map((l, i) => {
+          const cx = l.map((q) => q.x);
+          const cy = l.map((q) => q.y);
+          const minX = Math.min(...cx), minY = Math.min(...cy);
+          return { uids: o.uids[i + 1], x: +minX.toFixed(3), y: +minY.toFixed(3), width: +(Math.max(...cx) - minX).toFixed(3), height: +(Math.max(...cy) - minY).toFixed(3) };
+        }),
         mountingHoles: holes,
       };
     },
   },
   {
     name: 'set_board_outline',
-    description: 'Set the board shape (Edge.Cuts): a rectangle of width × height mm (top-left corner at x, y; defaults keep the current top-left), optionally with rounded corners (corner_radius), or any polygon via points ("x y, x y, …" in mm). Replaces the existing outline. Then move parts inside (auto_place) before routing.',
+    description: 'Set the board shape (Edge.Cuts): a rectangle of width × height mm (top-left corner at x, y; defaults keep the current top-left), optionally with rounded corners (corner_radius), or any polygon via points ("x y, x y, …" in mm). Replaces the existing outline; cut-outs (add_cutout) stay. Then move parts inside (auto_place) before routing.',
     mutates: true,
     input: {
       type: 'object',
@@ -1910,39 +1941,82 @@ export const TOOLS: ToolDef[] = [
         if (w < 5 || hgt < 5 || w > 1000 || hgt > 1000) throw new ToolError('width and height must be between 5 and 1000 mm');
         const x = optNum(a.x, 'x') ?? x0;
         const y = optNum(a.y, 'y') ?? y0;
-        const r = Math.min(optNum(a.corner_radius, 'corner_radius') ?? 0, w / 2, hgt / 2);
-        if (r > 0.01) {
-          pts = [];
-          const corner = (cx: number, cy: number, from: number) => {
-            for (let k = 0; k <= 8; k++) {
-              const t = ((from + (k / 8) * 90) * Math.PI) / 180;
-              pts.push({ x: +(cx + Math.cos(t) * r).toFixed(4), y: +(cy + Math.sin(t) * r).toFixed(4) });
-            }
-          };
-          corner(x + r, y + r, 180);
-          corner(x + w - r, y + r, 270);
-          corner(x + w - r, y + hgt - r, 0);
-          corner(x + r, y + hgt - r, 90);
-        } else pts = [{ x, y }, { x: x + w, y }, { x: x + w, y: y + hgt }, { x, y: y + hgt }];
+        pts = roundedRect(x, y, w, hgt, optNum(a.corner_radius, 'corner_radius') ?? 0);
       }
-      // Remove every board-level Edge.Cuts graphic, then draw the new outline.
+      // Remove every board-level Edge.Cuts graphic but the cut-outs, then draw the new outline.
       const ops: Op[] = [];
+      const cuts = new Set(boardOutline(p.doc, p.engine).uids.slice(1).flat());
+      // Before there was an outline, the cut-outs are known by their mark only.
+      for (const n of p.doc.nodes.values()) if (n.props.cutout === true) cuts.add(n.uid);
+      let cutoutsKept = 0;
       for (const n of p.doc.nodes.values()) {
         if (!['line', 'arc', 'circle', 'polygon', 'rectangle'].includes(n.type)) continue;
         if (p.engine.get(n.uid, 'layer')?.value !== 'Edge.Cuts') continue;
         const parent = n.parent ? p.doc.nodes.get(n.parent) : undefined;
         if (parent?.type === 'element') continue; // cut-outs belonging to parts stay
+        if (cuts.has(n.uid)) {
+          // Marked from now on: the new board may be the smaller loop.
+          if (n.props.cutout !== true) ops.push({ op: 'setProp', uid: n.uid, key: 'cutout', value: true });
+          cutoutsKept++;
+          continue;
+        }
         ops.push({ op: 'remove', uid: n.uid });
       }
       ops.push({ op: 'add', parent: board.uid, index: board.children.length, tree: { nodes: [{ uid: newUid('gr'), type: 'polygon', name: 'Board outline', props: {}, rules: [{ name: 'layer', value: 'Edge.Cuts' }, { name: 'points', value: pts }, { name: 'strokeWidth', value: 0.1 }], parent: board.uid, children: [] }] } });
-      apply(p, 'Set board outline', ops);
+      const key = newUid('edge');
+      apply(p, 'Set board outline', ops, key);
+      if (poursFilled(p)) apply(p, 'Refill pours', refillOps(p.doc, p.engine, p.copper).ops, key);
+      p.history.seal();
       const xs = pts.map((q) => q.x);
       const ys = pts.map((q) => q.y);
       const outside = [...p.doc.nodes.values()].filter((n) => n.type === 'element').filter((el) => {
         const q = vec(p.engine.get(el.uid, 'position')?.value);
         return q && (q.x < Math.min(...xs) || q.x > Math.max(...xs) || q.y < Math.min(...ys) || q.y > Math.max(...ys));
       }).length;
-      return { outline: { minX: Math.min(...xs), minY: Math.min(...ys), maxX: Math.max(...xs), maxY: Math.max(...ys), width: +(Math.max(...xs) - Math.min(...xs)).toFixed(3), height: +(Math.max(...ys) - Math.min(...ys)).toFixed(3) }, points: pts.length, partsOutside: outside };
+      return { outline: { minX: Math.min(...xs), minY: Math.min(...ys), maxX: Math.max(...xs), maxY: Math.max(...ys), width: +(Math.max(...xs) - Math.min(...xs)).toFixed(3), height: +(Math.max(...ys) - Math.min(...ys)).toFixed(3) }, points: pts.length, partsOutside: outside, ...(cutoutsKept ? { cutoutsKept, violations: cutoutProblems(p.doc, p.engine).map((c) => c.message) } : {}) };
+    },
+  },
+  {
+    name: 'add_cutout',
+    description: 'Cut a hole or slot in the board (Edge.Cuts, inside the outline), e.g. for a display cable, an isolation slot or a part that sits through the board: a rectangle (x, y = top-left, width, height, optional corner_radius), a circle (x, y = centre, diameter) or points ("x y, x y, …"), in mm. Copper, pours and parts keep the board edge clearance from it. A milled inside corner is round: give corner_radius 0.5 or more unless the corner may be cut wider. It must lie inside the board and not touch the edge or another cut-out (listed in `violations`). For screws use add_mounting_hole. delete removes it by uid; get_board_outline lists them.',
+    mutates: true,
+    input: {
+      type: 'object',
+      properties: {
+        x: { type: 'number' }, y: { type: 'number' }, width: { type: 'number' }, height: { type: 'number' },
+        corner_radius: { type: 'number', description: 'mm (rectangle only)' },
+        diameter: { type: 'number', description: 'mm: a circle with its centre at x, y' },
+        points: { type: 'string' },
+      },
+    },
+    run: (p, a) => {
+      const uid = newUid('cut');
+      const layer = { name: 'layer', value: 'Edge.Cuts' };
+      const stroke = { name: 'strokeWidth', value: 0.1 };
+      let type: 'circle' | 'polygon' = 'polygon';
+      let shape: { name: string; value: number | Vec2 | Vec2[] }[];
+      const d = optNum(a.diameter, 'diameter');
+      if (d !== undefined) {
+        if (d < 0.2) throw new ToolError('diameter must be at least 0.2 mm.');
+        type = 'circle';
+        shape = [{ name: 'center', value: { x: num(a.x, 'x'), y: num(a.y, 'y') } }, { name: 'radius', value: d / 2 }];
+      } else {
+        if (!(typeof a.points === 'string' && a.points.trim()) && (a.width === undefined || a.height === undefined)) throw new ToolError('Give the cut-out: x, y, width and height, or x, y (centre) and diameter, or points.');
+        let pts = outlineArg(a, true)!;
+        const r = optNum(a.corner_radius, 'corner_radius') ?? 0;
+        if (r > 0 && !(typeof a.points === 'string' && a.points.trim())) pts = roundedRect(num(a.x, 'x'), num(a.y, 'y'), num(a.width, 'width'), num(a.height, 'height'), r);
+        const size = (k: 'x' | 'y') => Math.max(...pts.map((q) => q[k])) - Math.min(...pts.map((q) => q[k]));
+        if (size('x') < 0.2 || size('y') < 0.2) throw new ToolError('A cut-out must be at least 0.2 mm wide and high.');
+        shape = [{ name: 'points', value: pts }];
+      }
+      const parent = layoutContainer(p, 'Board');
+      const key = newUid('cut');
+      apply(p, 'Add cut-out', [...parent.ops, { op: 'add', parent: parent.uid, index: parent.index, tree: { nodes: [{ uid, type, name: 'Cut-out', props: { cutout: true }, rules: [layer, ...shape, stroke], parent: parent.uid, children: [] }] } }], key);
+      // Pours give way at once.
+      if (poursFilled(p)) apply(p, 'Refill pours', refillOps(p.doc, p.engine, p.copper).ops, key);
+      p.history.seal();
+      const drc = runDrc(p.doc, p.engine, p.copper).violations.filter((v) => v.kind === 'cutout' || v.kind === 'outsideBoard' || (v.kind === 'partOutsideBoard' && /cut-out/.test(v.message)) || (v.kind === 'edgeClearance' && v.severity === 'error'));
+      return { uid, violations: drc.map((v) => v.message) };
     },
   },
   {
@@ -2216,7 +2290,12 @@ export const TOOLS: ToolDef[] = [
       const top = [...new Map(hits.map((n) => [n.uid, n])).values()].filter((n) => !insideChosen(n));
       const byType: Record<string, number> = {};
       for (const n of top) byType[n.type] = (byType[n.type] ?? 0) + 1;
-      apply(p, `Delete ${top.length} object(s)`, top.map((n) => ({ op: 'remove', uid: n.uid }) as Op));
+      const edge = top.some((n) => p.engine.get(n.uid, 'layer')?.value === 'Edge.Cuts');
+      const key = newUid('del');
+      apply(p, `Delete ${top.length} object(s)`, top.map((n) => ({ op: 'remove', uid: n.uid }) as Op), key);
+      // Without the cut-out (or outline) the pours have another shape (K6).
+      if (edge && poursFilled(p)) apply(p, 'Refill pours', refillOps(p.doc, p.engine, p.copper).ops, key);
+      p.history.seal();
       return { deleted: top.length, byType, ...(refused.length ? { notDeleted: [...new Set(refused.map((n) => n.type))].map((t) => `${t} (structural or part of a symbol)`) } : {}) };
     },
   },

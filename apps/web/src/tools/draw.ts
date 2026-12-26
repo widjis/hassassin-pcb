@@ -1,7 +1,7 @@
 /**
  * Drawing tools on the board (P6, P6b in docs/05-pcb-improvements.md): the board outline (a rectangle with
  * optional rounded corners, or a polygon), copper pours, keep-out areas, silkscreen lines and text,
- * mounting holes and fiducials, and editing the corners and edges of a selected outline, pour or keep-out.
+ * cut-outs, mounting holes and fiducials, and editing the corners and edges of a selected outline, pour or keep-out.
  * Each finished shape goes through the same tool the agents use (one undo step).
  *
  * Drawing follows EAGLE (help: WIRE, POLYGON, SET WIRE_BEND, MITER, SPLIT, DELETE): click the corners;
@@ -19,7 +19,7 @@ import { runTool, type Project } from '@hassassin/tools';
 import type { App } from '../app.ts';
 import { h } from '../ui/dom.ts';
 
-export type DrawKind = 'outline-rect' | 'outline-poly' | 'pour' | 'keepout' | 'line' | 'text' | 'hole' | 'fiducial';
+export type DrawKind = 'outline-rect' | 'outline-poly' | 'pour' | 'keepout' | 'cutout' | 'cutout-circle' | 'line' | 'text' | 'hole' | 'fiducial';
 
 /** Hotkeys of the draw tools (KiCad's where the browser allows them; see `SHORTCUTS`). */
 export const DRAW_KEYS: Partial<Record<DrawKind, string>> = { 'outline-poly': 'Ctrl+Shift+P', pour: 'Ctrl+Shift+F', keepout: 'Ctrl+Shift+K', line: 'Ctrl+Shift+L', text: 'T' };
@@ -29,6 +29,8 @@ export const DRAW_KINDS: { kind: DrawKind; label: string; hint: string }[] = [
   { kind: 'outline-poly', label: 'Board outline (polygon)', hint: 'Click the corners · right button: bend style (Shift back, Ctrl other way) · Backspace undo point · Enter or double-click closes.' },
   { kind: 'pour', label: 'Copper pour', hint: 'Click the corners (drag for a rectangle) · right button: bend style · Enter or double-click closes; then the net, layers and pour settings.' },
   { kind: 'keepout', label: 'Keep-out area', hint: 'Click the corners (drag for a rectangle) · right button: bend style · Enter closes; then what it forbids.' },
+  { kind: 'cutout', label: 'Cut-out in the board', hint: 'Drag for a rectangle, or click the corners · right button: bend style · Enter or double-click closes.' },
+  { kind: 'cutout-circle', label: 'Round cut-out', hint: 'Click the centre, then a point on the circle (or drag); then the exact diameter.' },
   { kind: 'line', label: 'Silkscreen line', hint: 'Click the start, then each bend · right button: bend style · Esc stops.' },
   { kind: 'text', label: 'Text', hint: 'Click where the text goes.' },
   { kind: 'hole', label: 'Mounting hole', hint: 'Click where the hole goes.' },
@@ -130,7 +132,7 @@ export class DrawTool {
   }
 
   private polygonKind(): boolean {
-    return this.kind === 'outline-poly' || this.kind === 'pour' || this.kind === 'keepout';
+    return this.kind === 'outline-poly' || this.kind === 'pour' || this.kind === 'keepout' || this.kind === 'cutout';
   }
 
   hover(p: Vec2): void {
@@ -141,7 +143,7 @@ export class DrawTool {
   /** Pointer down in draw mode (a drag from here draws a rectangle for rectangle-like kinds). */
   down(p: Vec2): void {
     if (this.popup) return;
-    if (this.kind === 'outline-rect' || ((this.kind === 'pour' || this.kind === 'keepout') && !this.pts.length)) this.rectFrom = this.snap(p);
+    if (((this.kind === 'outline-rect' || this.kind === 'cutout-circle') && !this.pts.length) || ((this.kind === 'pour' || this.kind === 'keepout' || this.kind === 'cutout') && !this.pts.length)) this.rectFrom = this.snap(p);
   }
 
   /** Pointer up: `dragged` when the pointer moved since down. */
@@ -151,7 +153,16 @@ export class DrawTool {
     if (this.rectFrom && dragged && dist(this.rectFrom, q) > 1e-6) {
       const a = this.rectFrom;
       this.rectFrom = null;
+      if (this.kind === 'cutout-circle') return this.finishCircle(a, dist(a, q));
       return this.finishShape([a, { x: q.x, y: a.y }, q, { x: a.x, y: q.y }], true);
+    }
+    if (this.kind === 'cutout-circle') {
+      this.rectFrom = null;
+      if (!this.pts.length) return void (this.pts = [q]);
+      const a = this.pts[0]!;
+      if (dist(a, q) < 1e-6) return;
+      this.pts = [];
+      return this.finishCircle(a, dist(a, q));
     }
     if (this.kind === 'outline-rect') {
       // Two clicks: first corner, then the opposite one.
@@ -223,6 +234,11 @@ export class DrawTool {
     this.finishShape(pts, false);
   }
 
+  /** A round cut-out was drawn: the diameter can still be set exactly. */
+  private finishCircle(c: Vec2, r: number): void {
+    this.form('Round cut-out', [{ key: 'd', label: 'Diameter (mm)', value: String(+(2 * r).toFixed(3)) }], (v) => void this.run('add_cutout', { x: c.x, y: c.y, diameter: Number(v.d) }, 'Cut-out added.'));
+  }
+
   /** A closed shape was drawn: ask what is needed, then create it. */
   private finishShape(pts: Vec2[], rect: boolean): void {
     const app = this.app;
@@ -265,6 +281,11 @@ export class DrawTool {
             `Pour of ${v.net} added and filled.`,
           ),
       );
+    }
+    if (this.kind === 'cutout') {
+      if (!rect) return void this.run('add_cutout', area, 'Cut-out added.');
+      // A mill leaves inside corners round.
+      return this.form('Cut-out', [{ key: 'r', label: 'Corner radius (mm)', value: '0.5' }], (v) => void this.run('add_cutout', { ...box, corner_radius: Number(v.r) || 0 }, 'Cut-out added.'));
     }
     if (this.kind === 'keepout') {
       return this.form(
@@ -391,6 +412,10 @@ export class DrawTool {
           if (dist(a, b) * app.view.scale > 24) out.push({ uid, rule: 'points', index, at: { x: (a.x + b.x) / 2, y: (a.y + b.y) / 2 }, edge: true });
         });
       }
+      // A circle: four points on it set its radius.
+      const centre = n.type === 'circle' ? (app.engine.get(uid, 'center')?.value as Vec2 | undefined) : undefined;
+      const radius = Number(app.engine.get(uid, 'radius')?.value ?? 0);
+      if (centre && radius > 0) for (const [dx, dy] of [[1, 0], [0, 1], [-1, 0], [0, -1]] as const) out.push({ uid, rule: 'radius', index: -1, at: { x: centre.x + dx * radius, y: centre.y + dy * radius } });
       for (const r of n.type === 'line' || n.type === 'arc' ? ['start', 'end'] : []) {
         const v = app.engine.get(uid, r)?.value as Vec2 | undefined;
         if (v) out.push({ uid, rule: r, index: -1, at: v });
@@ -434,9 +459,15 @@ export class DrawTool {
     const app = this.app;
     if (!v || !app.engine) return;
     const q = snapToGrid(world, app.gridStep() / 2);
-    let value: Vec2 | Vec2[];
+    let value: Vec2 | Vec2[] | number;
     let label = 'Move corner';
-    if (v.index < 0) value = q;
+    if (v.rule === 'radius') {
+      const c = app.engine.get(v.uid, 'center')?.value as Vec2;
+      const step = app.gridStep() / 2;
+      value = Math.max(0.1, +(Math.round(dist(c, world) / step) * step).toFixed(4));
+      label = 'Change radius';
+      app.say(`Diameter ${+(2 * value).toFixed(3)} mm`);
+    } else if (v.index < 0) value = q;
     else {
       // Always from the outline as it was when the drag began.
       const pts = v.orig.map((p) => ({ ...p }));
@@ -533,7 +564,20 @@ export class DrawTool {
     ctx.fillStyle = color;
     ctx.lineWidth = 1.5;
     const from = this.rectFrom ?? (this.kind === 'outline-rect' ? this.pts[0] : undefined);
-    if (from) {
+    const centre = this.kind === 'cutout-circle' ? (this.rectFrom ?? this.pts[0]) : undefined;
+    if (centre) {
+      const a = S(centre);
+      const b = S(c);
+      ctx.setLineDash([6, 4]);
+      ctx.beginPath();
+      ctx.arc(a.x, a.y, Math.hypot(b.x - a.x, b.y - a.y), 0, Math.PI * 2);
+      ctx.stroke();
+      ctx.setLineDash([]);
+      ctx.fillStyle = 'rgba(230,235,245,0.9)';
+      ctx.font = '11px ui-monospace, Menlo, monospace';
+      ctx.fillText(`⌀ ${+(2 * dist(centre, c)).toFixed(3)} mm`, b.x + 12, b.y + 16);
+      ctx.fillStyle = color;
+    } else if (from) {
       const a = S(from);
       const b = S(c);
       ctx.setLineDash([6, 4]);
@@ -565,7 +609,7 @@ export class DrawTool {
       }
     }
     // The bend style (and miter) next to the cursor.
-    if (this.kind !== 'text' && this.kind !== 'hole' && this.kind !== 'fiducial' && this.kind !== 'outline-rect') {
+    if (this.kind !== 'text' && this.kind !== 'hole' && this.kind !== 'fiducial' && this.kind !== 'outline-rect' && this.kind !== 'cutout-circle') {
       const s0 = S(c);
       ctx.font = '11px ui-monospace, Menlo, monospace';
       ctx.textAlign = 'left';

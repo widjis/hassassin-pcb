@@ -200,12 +200,25 @@ all of them pass.
       connections. `apps/server/test/live.test.ts`: two people see each other's change.
     - Found, not fixed: on that dense board, planes filled *before* autorouting leave one or two connections
       open (a ground via lands in the bus corridor). Routing first and pouring after finishes it.
-- [ ] **K6. Cut-outs in the board.**
+- [x] **K6. Cut-outs in the board.**
   - Rectangle, circle and polygon cut-outs, drawn like the outline, with the same handles; also as a tool
     for agents. Changing the outline keeps them.
   - A cut-out outside the board, crossing its edge or crossing another cut-out is a DRC error.
   - Acceptance: pours, the autorouter and DRC keep their distance from a drawn cut-out; it is in the
     outline Gerber and the KiCad export, and shows as a hole in the 3D view.
+  - *Built (2026-12-26).* Two buttons in the board palette: *Cut-out* (drag a rectangle, then its corner
+    radius; or click the corners) and *Round cut-out* (centre and a point, then the exact diameter). Corners
+    and edges have the outline's handles; a circle has four that set its radius. For agents: `add_cutout`;
+    `get_board_outline` lists the cut-outs. Each is one undo step, pours included.
+    - A cut-out carries a mark (`cutout`), so a new outline keeps it and never takes it for the board, also
+      when the board becomes the smaller of the two. Loops of an imported board are marked at that moment.
+    - New DRC error *Cut-out in the board*: outside the board, across its edge, across or inside another one.
+      DRC also finds copper lying wholly in a cut-out, a pour filled before the cut-out was made, and (a
+      warning) a part reaching over one. The autoplacer now keeps parts off cut-outs.
+    - Circles on Edge.Cuts are followed to 0.5 µm; the coarser steps before cost up to 0.01 mm of clearance,
+      which KiCad's DRC reported.
+    - Found on the way: selecting a thin line opened the inspector, the board moved under the pointer and the
+      selection was lost at once. The board now stays where it is when a panel opens or closes.
 - [ ] **K7. Light and dark.**
   - *Light*, *Dark* and *Follow the system*, in the app's menu, kept per user on this machine and never in
     the project file. Applied at once, without reloading.

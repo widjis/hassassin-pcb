@@ -168,7 +168,8 @@ const samples = (b: { minX: number; minY: number; maxX: number; maxY: number }):
 
 export function planAutoplace(doc: Doc, engine: StyleEngine, copper: string[], opts: AutoplaceOptions = {}): { ops: Op[]; report: AutoplaceReport } {
   const report: AutoplaceReport = { placed: [], failed: [] };
-  const outline = boardOutline(doc, engine).loops[0];
+  const edges = boardOutline(doc, engine);
+  const outline = edges.loops[0];
   if (!outline) return { ops: [], report: { placed: [], failed: opts.refs ?? [] } };
   const sp = opts.spacing ?? 0.5;
   const elements = [...doc.nodes.values()].filter((n) => n.type === 'element');
@@ -197,7 +198,13 @@ export function planAutoplace(doc: Doc, engine: StyleEngine, copper: string[], o
     (areasOf.get(el.uid) ?? areasOf.set(el.uid, []).get(el.uid)!).push(k.poly.map((p) => ({ x: p.x - at.x, y: p.y - at.y })));
   }
   const areasAt = (el: DocNode, p: Vec2, turn = 0) => (areasOf.get(el.uid) ?? []).map((a) => a.map((c) => place(c, p, turn)));
+  // Cut-outs of the board (K6), kept `spacing` away; those in a footprint are the part's own business.
+  const cutouts = edges.loops.slice(1).filter((_, i) => !edges.uids[i + 1]!.some((u) => doc.nodes.get(doc.nodes.get(u)?.parent ?? '')?.type === 'element'));
   const inKeepout = (b: Box) => {
+    if (cutouts.length) {
+      const g = cornersOf({ minX: b.minX - sp, minY: b.minY - sp, maxX: b.maxX + sp, maxY: b.maxY + sp });
+      if (cutouts.some((c) => polygonsOverlap(g, c))) return true;
+    }
     if (!partZones.length) return false;
     return partZones.some((k) => polygonsOverlap(cornersOf(b), k.poly));
   };

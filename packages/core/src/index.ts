@@ -10,6 +10,7 @@ export * from './commands.ts';
 export * from './serialize.ts';
 export * from './connectivity.ts';
 export * from './copper.ts';
+export * from './cutouts.ts';
 export * from './drc.ts';
 export * from './pour.ts';
 export * from './clip.ts';

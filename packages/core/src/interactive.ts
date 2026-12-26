@@ -15,7 +15,7 @@
  * Written from the textbook idea of grid search plus path smoothing, not from another tool's source.
  */
 import type { Op } from './commands.ts';
-import { boardOutline, clearanceFor, collectCopper, inArea, type CopperShape } from './copper.ts';
+import { boardOutline, clearanceFor, collectCopper, inArea, onBoard, type BoardOutline, type CopperShape } from './copper.ts';
 import { padGeom } from './frames.ts';
 import { keepoutAreas } from './keepout.ts';
 import { diffPairs, netLengths } from './lengths.ts';
@@ -49,7 +49,7 @@ export interface RouteWorld {
   grid: Map<string, Map<string, Obstacle[]>>;
   cell: number;
   /** The board outline (first loop) and edge segments with the distance to keep from them. */
-  outline?: Vec2[];
+  outline?: BoardOutline;
   edges: Obstacle[];
   /** Keep-out areas where no via may sit (P6). */
   viaAreas: Vec2[][];
@@ -126,7 +126,7 @@ export function routeWorld(doc: Doc, engine: StyleEngine, copper: string[], net:
   const board = boardOutline(doc, engine);
   const edgeCl = Number(engine.get(netNodeOf(doc, net)?.uid ?? doc.rootId, 'boardEdgeClearance')?.value ?? 0) || 0;
   const edges: Obstacle[] = board.segments.map(([a, b]) => ({ uid: 'edge', net: null, kind: 'trace', a, b, r: edgeCl + half, minX: 0, minY: 0, maxX: 0, maxY: 0 }));
-  return { net, width, clearance: clearanceFor(rules.keepOut, 'trace'), layers: copper, grid, cell, ...(board.loops[0] ? { outline: board.loops[0] } : {}), edges, viaAreas };
+  return { net, width, clearance: clearanceFor(rules.keepOut, 'trace'), layers: copper, grid, cell, ...(board.loops[0] ? { outline: board } : {}), edges, viaAreas };
 }
 
 function near(w: RouteWorld, layer: string, minX: number, minY: number, maxX: number, maxY: number): Set<Obstacle> {
@@ -146,7 +146,7 @@ export function pointBlock(w: RouteWorld, layer: string, p: Vec2, extra = 0): { 
     if (o.area && inArea(p, o.area)) d = Math.max(d, o.r + extra);
     if (d > worst.depth) worst = { depth: d, uid: o.uid, net: o.net };
   }
-  if (w.outline && !pointInPolygon(p, w.outline)) return { depth: Infinity, uid: 'edge', net: null };
+  if (w.outline && !onBoard(w.outline, p)) return { depth: Infinity, uid: 'edge', net: null };
   for (const o of w.edges) {
     const d = o.r + extra - distToSegment(p, o.a, o.b);
     if (d > worst.depth) worst = { depth: d, uid: 'edge', net: null };
@@ -162,7 +162,7 @@ export function segmentHit(w: RouteWorld, layer: string, a: Vec2, b: Vec2): { ui
     if (segSegDist(a, b, o.a, o.b) < o.r - 1e-9) return { uid: o.uid, net: o.net };
     if (o.area && (inArea(a, o.area) || inArea(b, o.area))) return { uid: o.uid, net: o.net };
   }
-  if (w.outline && (!pointInPolygon(a, w.outline) || !pointInPolygon(b, w.outline))) return { uid: 'edge', net: null };
+  if (w.outline && (!onBoard(w.outline, a) || !onBoard(w.outline, b))) return { uid: 'edge', net: null };
   for (const o of w.edges) if (segSegDist(a, b, o.a, o.b) < o.r - 1e-9) return { uid: 'edge', net: null };
   return undefined;
 }

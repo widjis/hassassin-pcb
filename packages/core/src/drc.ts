@@ -7,7 +7,8 @@ import { nonThroughVias } from './viaSpan.ts';
 import type { Doc, Vec2 } from './model.ts';
 import type { StyleEngine } from './style.ts';
 import { boxValid, dist, pointInPolygon, segSegDist, segSegMid, type BBox } from './geom.ts';
-import { boardOutline, clearanceFor, collectCopper, inArea, type CopperShape } from './copper.ts';
+import { boardOutline, clearanceFor, collectCopper, inArea, onBoard, type CopperShape } from './copper.ts';
+import { cutoutProblems } from './cutouts.ts';
 import { keepoutHits } from './keepout.ts';
 import { computeRatsnest, type Ratsnest } from './connectivity.ts';
 import { formatLength } from './units.ts';
@@ -28,6 +29,7 @@ export type ViolationKind =
   | 'holeSize'
   | 'viaNotThrough'
   | 'noOutline'
+  | 'cutout'
   | 'partOutsideBoard'
   | 'keepout'
   | 'courtyardOverlap'
@@ -48,6 +50,7 @@ export const VIOLATION_LABEL: Record<ViolationKind, string> = {
   holeSize: 'Hole too small',
   viaNotThrough: 'Via not through the whole board',
   noOutline: 'Board outline missing',
+  cutout: 'Cut-out in the board',
   partOutsideBoard: 'Part outside board',
   keepout: 'Keep-out area',
   courtyardOverlap: 'Courtyards overlap',
@@ -218,13 +221,20 @@ export function runDrc(doc: Doc, engine: StyleEngine, copper: string[], opts: Dr
   if (!board) {
     push({ kind: 'noOutline', severity: 'warning', at: { x: 0, y: 0 }, uids: [], message: 'No closed board outline on Edge.Cuts; edge checks skipped.' });
   } else {
+    const cuts = outline.loops.slice(1);
+    for (const c of cutoutProblems(doc, engine, outline)) push({ kind: 'cutout', severity: 'error', at: c.at, uids: c.uids, message: c.message });
     for (const s of shapes) {
       if (!boxValid(s.box)) continue;
       const pts = s.areas.length ? s.areas.flatMap((a) => a[0] ?? []) : s.edges.flatMap((e) => [e[0], e[1]]);
-      const outside = pts.find((p) => !pointInPolygon(p, board));
+      const outside = pts.find((p) => !onBoard(outline, p));
       if (outside) {
-        push({ kind: 'outsideBoard', severity: 'error', layer: s.layer, at: outside, uids: [s.uid], message: `${s.kind} ${s.net ?? ''} extends outside the board outline` });
+        push({ kind: 'outsideBoard', severity: 'error', layer: s.layer, at: outside, uids: [s.uid], message: `${s.kind} ${s.net ?? ''} ${pointInPolygon(outside, board) ? 'is in a cut-out of the board' : 'extends outside the board outline'}` });
         continue;
+      }
+      if (s.kind === 'fill') {
+        // Filled before the cut-out was there.
+        const hole = cuts.find((c) => c.some((p) => s.areas.some((a) => inArea(p, a))));
+        if (hole) push({ kind: 'outsideBoard', severity: 'error', layer: s.layer, at: hole[0]!, uids: [s.uid], message: `The pour of ${s.net ?? 'no net'} covers a cut-out; refill the pours` });
       }
       if (s.kind === 'fill') continue; // pours follow their own edge rule when filled
       const need = s.edgeClearance;
@@ -266,9 +276,11 @@ export function runDrc(doc: Doc, engine: StyleEngine, copper: string[], opts: Dr
         const r = Number(engine.get(g.uid, 'radius')?.value ?? 0);
         if (ctr && r > 0) for (let k = 0; k < 8; k++) P({ x: ctr.x + Math.cos((k * Math.PI) / 4) * r, y: ctr.y + Math.sin((k * Math.PI) / 4) * r });
       }
-      const out = pts.filter((q) => !pointInPolygon(q, board));
+      // A cut-out of the part itself (in its footprint) is meant to be under it.
+      const others = outline.loops.filter((_, i) => i > 0 && !outline.uids[i]!.some((u) => doc.nodes.get(u)?.parent === el.uid));
+      const out = pts.filter((q) => !pointInPolygon(q, board) || others.some((c) => pointInPolygon(q, c)));
       if (out.length) {
-        push({ kind: 'partOutsideBoard', severity: 'warning', at: out[0]!, uids: [el.uid], message: `${el.name} (${String(el.props.Footprint ?? 'part')}) sticks out of the board outline` });
+        push({ kind: 'partOutsideBoard', severity: 'warning', at: out[0]!, uids: [el.uid], message: `${el.name} (${String(el.props.Footprint ?? 'part')}) ${pointInPolygon(out[0]!, board) ? 'reaches over a cut-out of the board' : 'sticks out of the board outline'}` });
       }
     }
   }

@@ -153,6 +153,8 @@ export function collectCopper(doc: Doc, engine: StyleEngine, copper: string[]): 
 export interface BoardOutline {
   /** Closed loops; the first is the largest (the board), others are cutouts. */
   loops: Vec2[][];
+  /** Per loop: the graphics it is made of. */
+  uids: string[][];
   /** Every Edge.Cuts segment, for edge-clearance checks. */
   segments: [Vec2, Vec2][];
 }
@@ -167,10 +169,15 @@ function areaOf(loop: Vec2[]): number {
   return a / 2;
 }
 
+/** Whether a point is on board material: inside the outline and in no cut-out (true when there is no outline). */
+export const onBoard = (o: BoardOutline, p: Vec2): boolean => !o.loops[0] || (pointInPolygon(p, o.loops[0]) && !o.loops.some((l, i) => i > 0 && pointInPolygon(p, l)));
+
 /** Chain Edge.Cuts graphics into closed loops. */
 export function boardOutline(doc: Doc, engine: StyleEngine): BoardOutline {
   const pieces: Vec2[][] = [];
-  const closed: Vec2[][] = [];
+  const pieceUid = new Map<Vec2[], string>();
+  const closed: { pts: Vec2[]; uids: string[] }[] = [];
+  const piece = (uid: string, pts: Vec2[]) => (pieces.push(pts), pieceUid.set(pts, uid));
   for (const n of doc.nodes.values()) {
     if (!['line', 'arc', 'circle', 'polygon', 'rectangle'].includes(n.type)) continue;
     if (engine.get(n.uid, 'layer')?.value !== 'Edge.Cuts') continue;
@@ -180,34 +187,38 @@ export function boardOutline(doc: Doc, engine: StyleEngine): BoardOutline {
     if (n.type === 'line') {
       const s = g('start');
       const e = g('end');
-      if (s && e) pieces.push([W(s), W(e)]);
+      if (s && e) piece(n.uid, [W(s), W(e)]);
     } else if (n.type === 'arc') {
       const s = g('start');
       const m = g('mid');
       const e = g('end');
-      if (s && m && e) pieces.push(arcPoints(W(s), W(m), W(e)));
+      if (s && m && e) piece(n.uid, arcPoints(W(s), W(m), W(e)));
     } else if (n.type === 'circle') {
       const c = g('center');
       const r = Number(engine.get(n.uid, 'radius')?.value ?? 0);
       if (c && r > 0) {
         const cw = W(c);
-        const k = Math.max(32, Math.ceil(r * 8));
-        closed.push(Array.from({ length: k }, (_, i) => ({ x: cw.x + Math.cos((i / k) * Math.PI * 2) * r, y: cw.y + Math.sin((i / k) * Math.PI * 2) * r })));
+        // Fine enough that a chord is within 0.5 µm of the circle: in a hole the chords lie on the open side,
+        // so what they lack would come off the clearance.
+        const k = 4 * Math.max(8, Math.ceil((Math.PI / 4) * Math.sqrt(r * 1000)));
+        closed.push({ uids: [n.uid], pts: Array.from({ length: k }, (_, i) => ({ x: cw.x + Math.cos((i / k) * Math.PI * 2) * r, y: cw.y + Math.sin((i / k) * Math.PI * 2) * r })) });
       }
     } else {
       const pts = (engine.get(n.uid, 'points')?.value as Vec2[] | undefined)?.map(W);
-      if (pts && pts.length >= 3) closed.push(pts);
+      if (pts && pts.length >= 3) closed.push({ uids: [n.uid], pts });
     }
   }
   const segments: [Vec2, Vec2][] = [];
   for (const p of pieces) for (let i = 0; i + 1 < p.length; i++) segments.push([p[i]!, p[i + 1]!]);
-  for (const c of closed) for (let i = 0; i < c.length; i++) segments.push([c[i]!, c[(i + 1) % c.length]!]);
+  for (const { pts: c } of closed) for (let i = 0; i < c.length; i++) segments.push([c[i]!, c[(i + 1) % c.length]!]);
 
   // Greedy chaining of open pieces by matching endpoints.
   const tol = 0.01;
   const left = pieces.slice();
   while (left.length) {
-    let chain = left.pop()!.slice();
+    const first = left.pop()!;
+    const uids = [pieceUid.get(first)!];
+    let chain = first.slice();
     let grew = true;
     while (grew) {
       grew = false;
@@ -224,12 +235,16 @@ export function boardOutline(doc: Doc, engine: StyleEngine): BoardOutline {
         else if (dist(start, a) < tol) chain = p.slice(1).reverse().concat(chain);
         else continue;
         left.splice(i, 1);
+        uids.push(pieceUid.get(p)!);
         grew = true;
         break;
       }
     }
-    if (chain.length > 3 && dist(chain[0]!, chain[chain.length - 1]!) < tol) closed.push(chain.slice(0, -1));
+    if (chain.length > 3 && dist(chain[0]!, chain[chain.length - 1]!) < tol) closed.push({ uids, pts: chain.slice(0, -1) });
   }
-  closed.sort((a, b) => Math.abs(areaOf(b)) - Math.abs(areaOf(a)));
-  return { loops: closed, segments };
+  // The board first: the largest loop that was not drawn as a cut-out. Only cut-outs is no board.
+  const cut = (c: { uids: string[] }) => c.uids.some((u) => doc.nodes.get(u)?.props.cutout === true);
+  closed.sort((a, b) => Number(cut(a)) - Number(cut(b)) || Math.abs(areaOf(b.pts)) - Math.abs(areaOf(a.pts)));
+  if (closed[0] && cut(closed[0])) return { loops: [], uids: [], segments };
+  return { loops: closed.map((c) => c.pts), uids: closed.map((c) => c.uids), segments };
 }
