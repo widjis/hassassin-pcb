@@ -45,7 +45,7 @@ export function mountProject(app: App, root: HTMLElement): void {
             { style: 'flex:1;min-width:0' },
             h('div', { class: 'gate-title' }, gate.title),
             h('div', { class: 'dim', style: 'font-size:11.5px' }, gate.detail),
-            gate.reason ? h('div', { style: 'font-size:11.5px;color:var(--accent)' }, `Override: ${gate.reason}`) : null,
+            gate.reason ? h('div', { style: 'font-size:11.5px;color:var(--accent-text)' }, `Override: ${gate.reason}`) : null,
           ),
           gate.state === 'todo' && gate.id !== 'fabrication' && gate.id !== 'review'
             ? h('button', {
@@ -78,7 +78,7 @@ export function mountProject(app: App, root: HTMLElement): void {
         const next = { ...spec, [f.key]: input.value };
         app.apply(`Edit ${f.label.toLowerCase()}`, [{ op: 'setMeta', key: 'spec', value: next }]);
       });
-      root.append(h('label', { class: 'spec-field' }, h('span', {}, f.label, f.required ? h('span', { style: 'color:var(--accent)' }, ' *') : ''), input));
+      root.append(h('label', { class: 'spec-field' }, h('span', {}, f.label, f.required ? h('span', { style: 'color:var(--accent-text)' }, ' *') : ''), input));
     }
     // What the KiCad files held that is not in this project (K3).
     const report = importReport(doc);

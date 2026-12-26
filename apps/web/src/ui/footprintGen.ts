@@ -2,6 +2,7 @@
  * Footprint generator dialog (S19): fill in the datasheet numbers of a package, watch the land
  * pattern with its main dimensions, save it into the project (and assign it to a part).
  */
+import { col, redrawOnTheme } from '../theme/theme.ts';
 import { LEAD_MARGINS, footprintBox, generateFootprint, type FootprintParams, type FootprintSpec, type Op } from '@hassassin/core';
 import type { App } from '../app.ts';
 import { clear, h } from './dom.ts';
@@ -141,6 +142,7 @@ function paramsFrom(name: string, family: Family, v: Record<string, string>): Fo
 
 /** Main dimensions over the preview: pad-centre spans and the pitch. */
 function drawDimensions(c: HTMLCanvasElement, fp: FootprintSpec, pitch: number | undefined): void {
+  redrawOnTheme(c, () => drawDimensions(c, fp, pitch), true);
   const box = footprintBox(fp);
   const W = c.clientWidth || 300;
   const H = c.clientHeight || 260;
@@ -153,8 +155,8 @@ function drawDimensions(c: HTMLCanvasElement, fp: FootprintSpec, pitch: number |
   const xs = pads.map((p) => p.at.x);
   const ys = pads.map((p) => p.at.y);
   const x0 = Math.min(...xs), x1 = Math.max(...xs), y0 = Math.min(...ys), y1 = Math.max(...ys);
-  ctx.strokeStyle = '#4fd6a6';
-  ctx.fillStyle = '#4fd6a6';
+  ctx.strokeStyle = col.schWire;
+  ctx.fillStyle = col.schWire;
   ctx.lineWidth = 1;
   ctx.font = '11px ui-monospace, Menlo, monospace';
   const dim = (ax: number, ay: number, bx: number, by: number, text: string) => {

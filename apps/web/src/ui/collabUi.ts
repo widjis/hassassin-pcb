@@ -2,6 +2,7 @@
  * Collaboration UI: the top-bar presence strip with the Invite button, the invite dialog,
  * the Comments tab and the History tab.
  */
+import { USER_COLORS } from '../theme/palette.ts';
 import type { DocNode } from '@hassassin/core';
 import type { App } from '../app.ts';
 import { openLink, shareLink, type Collab } from '../collab.ts';
@@ -159,7 +160,7 @@ export function mountComments(app: App, collab: Collab, root: HTMLElement, focus
         h(
           'div',
           { class: 'thread-head', onclick: () => focus(t) },
-          h('span', { class: 'pin-num', style: `background:${t.props.color ?? '#f2a93b'}` }, String(n)),
+          h('span', { class: 'pin-num', style: `background:${t.props.color ?? USER_COLORS[0]}` }, String(n)),
           h('strong', {}, String(t.props.author ?? '?')),
           t.props.blocking ? h('span', { class: 'role-tag' }, 'blocking') : null,
           h('span', { class: 'dim', style: 'margin-left:auto;font-size:11px' }, ago(String(t.props.createdAt ?? ''))),

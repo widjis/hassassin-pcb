@@ -3,6 +3,7 @@
  * preview symbol + footprint, place parts, and manage the project's parts as a BOM
  * (footprint, MPN, supplier offers, cost for N boards).
  */
+import { col, redrawOnTheme } from '../theme/theme.ts';
 import {
   applyOffersOps,
   arcPoints,
@@ -51,12 +52,11 @@ function fit(c: HTMLCanvasElement, box: { minX: number; minY: number; maxX: numb
 }
 
 export function drawFootprint(c: HTMLCanvasElement, fp: FootprintSpec): void {
+  redrawOnTheme(c, () => drawFootprint(c, fp));
   const { ctx, s, P } = fit(c, footprintBox(fp));
-  const css = getComputedStyle(document.documentElement);
-  const silk = css.getPropertyValue('--text').trim() || '#ddd';
   for (const g of fp.graphics) {
     if (!/SilkS|Fab|CrtYd/.test(g.layer)) continue;
-    ctx.strokeStyle = g.layer.includes('Silk') ? silk : g.layer.includes('CrtYd') ? '#c6a' : '#777';
+    ctx.strokeStyle = g.layer.includes('Silk') ? col.previewSilk : g.layer.includes('CrtYd') ? col.previewCourtyard : col.previewFab;
     ctx.globalAlpha = g.layer.includes('Silk') ? 1 : 0.6;
     ctx.lineWidth = Math.max(1, ('w' in g ? g.w : 0.1) * s);
     ctx.beginPath();
@@ -74,7 +74,7 @@ export function drawFootprint(c: HTMLCanvasElement, fp: FootprintSpec): void {
   ctx.globalAlpha = 1;
   // Keep-out areas that come with the part, as on the board: a dashed red outline.
   ctx.save();
-  ctx.strokeStyle = 'rgba(255,90,90,0.85)';
+  ctx.strokeStyle = col.keepout;
   ctx.setLineDash([5, 3]);
   ctx.lineWidth = 1;
   for (const k of fp.keepouts ?? []) {
@@ -90,7 +90,7 @@ export function drawFootprint(c: HTMLCanvasElement, fp: FootprintSpec): void {
     ctx.rotate((-(p.rot ?? 0) * Math.PI) / 180);
     const w = p.size.x * s;
     const hh = p.size.y * s;
-    ctx.fillStyle = p.type === 'npth' ? '#555' : p.layers.some((l) => l.startsWith('B.')) && !p.layers.some((l) => l.startsWith('F.') || l.startsWith('*')) ? '#5b8de0' : '#d8a03a';
+    ctx.fillStyle = p.type === 'npth' ? col.padUnplated : p.layers.some((l) => l.startsWith('B.')) && !p.layers.some((l) => l.startsWith('F.') || l.startsWith('*')) ? col.padBack : col.padFront;
     ctx.beginPath();
     if (p.shape === 'circle') ctx.arc(0, 0, w / 2, 0, Math.PI * 2);
     else if (p.shape === 'oval' || p.shape === 'roundrect') ctx.roundRect(-w / 2, -hh / 2, w, hh, p.shape === 'oval' ? Math.min(w, hh) / 2 : Math.min(w, hh) * (p.cornerRatio ?? 0.25));
@@ -99,13 +99,13 @@ export function drawFootprint(c: HTMLCanvasElement, fp: FootprintSpec): void {
     ctx.fill();
     if (p.drill !== undefined) {
       const d = typeof p.drill === 'number' ? { x: p.drill, y: p.drill } : p.drill;
-      ctx.fillStyle = '#111';
+      ctx.fillStyle = col.previewHole;
       ctx.beginPath();
       ctx.ellipse(0, 0, (d.x / 2) * s, (d.y / 2) * s, 0, 0, Math.PI * 2);
       ctx.fill();
     }
     if (p.number && Math.min(w, hh) > 9) {
-      ctx.fillStyle = '#111';
+      ctx.fillStyle = col.padInk;
       ctx.font = `${Math.min(11, Math.min(w, hh) * 0.6)}px sans-serif`;
       ctx.textAlign = 'center';
       ctx.textBaseline = 'middle';
@@ -131,11 +131,10 @@ export function drawSymbol(c: HTMLCanvasElement, u: PartUnit): void {
   }
   const box = pts.reduce((b, p) => ({ minX: Math.min(b.minX, p.x), minY: Math.min(b.minY, p.y), maxX: Math.max(b.maxX, p.x), maxY: Math.max(b.maxY, p.y) }), { minX: Infinity, minY: Infinity, maxX: -Infinity, maxY: -Infinity });
   if (!Number.isFinite(box.minX)) return;
+  redrawOnTheme(c, () => drawSymbol(c, u));
   const { ctx, s, P } = fit(c, box);
-  const css = getComputedStyle(document.documentElement);
-  const ink = css.getPropertyValue('--text').trim() || '#ddd';
-  ctx.strokeStyle = ink;
-  ctx.fillStyle = 'rgba(242,169,59,0.12)';
+  ctx.strokeStyle = col.previewSilk;
+  ctx.fillStyle = col.previewFill;
   for (const g of u.graphics) {
     ctx.lineWidth = Math.max(1, ('w' in g ? g.w : 0.15) * s);
     ctx.beginPath();
@@ -150,7 +149,7 @@ export function drawSymbol(c: HTMLCanvasElement, u: PartUnit): void {
     if ('fill' in g && g.fill) ctx.fill();
     ctx.stroke();
   }
-  ctx.strokeStyle = '#4fd6a6';
+  ctx.strokeStyle = col.schWire;
   ctx.lineWidth = 1;
   for (const p of u.pins) {
     if (p.hidden) continue;

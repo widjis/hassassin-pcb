@@ -2,6 +2,8 @@
  * Application state: the document, its style engine, history, scene and view.
  * Every edit goes through `apply()` (→ History → ops), never by mutating the doc.
  */
+import { col } from './theme/theme.ts';
+import { parse, readable, USER_COLORS } from './theme/palette.ts';
 import { type WaivedViolation,
   computeRatsnest,
   copperLayersOps,
@@ -76,7 +78,7 @@ import { importKicadPcb, importKicadSchematic, type LayerInfo } from '@hassassin
 import { DEFAULT_LAYERS, newProject } from '@hassassin/tools';
 import { buildFab, fabZip } from '@hassassin/fab';
 import { commentsContainer, ensureComments, opsAllowed, type SyncClient, type SyncTarget } from '@hassassin/sync';
-import { cssColor, HIGHLIGHT, layerColor, QUERY_HIGHLIGHT, type RGBA } from './render/colors.ts';
+import { layerColor, layerCss, type RGBA } from './render/colors.ts';
 import { GLRenderer, screenToWorld, worldToScreen, type View } from './render/gl.ts';
 import { HOLES, highlightTris, netColorTris, SceneCache } from './render/scene.ts';
 import { RouteTool } from './tools/route.ts';
@@ -491,7 +493,7 @@ export class App {
 
   // ---------- copper coloured by net (P17) ----------
   /** Batches of net-coloured copper: key, copper layer and colour. */
-  private netColorKeys: { key: string; layer: string; rgb: [number, number, number] }[] = [];
+  private netColorKeys: { key: string; layer: string; color: string }[] = [];
   private netColorTimer = 0;
   /** Net name → colour, for the ratsnest. */
   netColors = new Map<string, string>();
@@ -541,8 +543,7 @@ export class App {
         const [layer, color] = k.split('|') as [string, string];
         const key = `__nc:${k}`;
         this.renderer.setLayer(key, new Float32Array(tris));
-        const n = parseInt(color.slice(1), 16);
-        this.netColorKeys.push({ key, layer, rgb: [((n >> 16) & 255) / 255, ((n >> 8) & 255) / 255, (n & 255) / 255] });
+        this.netColorKeys.push({ key, layer, color });
       }
     }
     this.requestRender();
@@ -1360,14 +1361,18 @@ export class App {
     for (const key of this.drawOrder().filter((n) => this.visible.has(n))) {
       order.push({ key, color: layerColor(key) as RGBA });
       // Net-coloured copper right above its layer; the layers other than the active one dimmed (P17).
-      for (const k of this.netColorKeys) if (k.layer === key) order.push({ key: k.key, color: [k.rgb[0], k.rgb[1], k.rgb[2], key === this.activeLayer ? 0.92 : 0.45] });
+      for (const k of this.netColorKeys) {
+        if (k.layer !== key) continue;
+        const [r, g, b] = parse(readable(k.color, col.canvasBg));
+        order.push({ key: k.key, color: [r, g, b, key === this.activeLayer ? 0.92 : 0.45] });
+      }
     }
     order.push(
-      { key: '__net', color: [1, 1, 1, 0.22] },
-      { key: '__query', color: QUERY_HIGHLIGHT },
+      { key: '__net', color: parse(col.netGlow) },
+      { key: '__query', color: parse(col.queryGlow) },
       // A move that clashes with other copper shows the selection red (P2).
-      { key: '__sel', color: this.move && this.moveClash ? [1, 0.3, 0.3, 0.75] : HIGHLIGHT },
-      { key: '__shove', color: [1, 0.75, 0.3, 0.55] },
+      { key: '__sel', color: this.move && this.moveClash ? parse(col.clashGlow) : parse(col.selectionGlow) },
+      { key: '__shove', color: parse(col.shoveGlow) },
       { key: '__preview', color: this.route.dragColor ?? this.route.previewColor() },
     );
     for (const l of this.livePreview) {
@@ -1375,7 +1380,7 @@ export class App {
       const c = layerColor(l);
       order.splice(order.length - 5, 0, { key: `__live:${l}`, color: [c[0], c[1], c[2], 0.45] });
     }
-    this.renderer.draw(this.view, order, [0.031, 0.035, 0.047, 1]);
+    this.renderer.draw(this.view, order, parse(col.canvasBg));
     this.drawOverlay();
   }
 
@@ -1410,14 +1415,21 @@ export class App {
       if (Math.cos(rot) < -0.01) rot += Math.PI;
       ctx.rotate(rot);
       ctx.font = `${t.kind === 'padNumber' ? 600 : 500} ${px.toFixed(1)}px ui-monospace, Menlo, monospace`;
-      ctx.fillStyle = t.kind === 'padNumber' ? 'rgba(255,255,255,0.85)' : cssColor(layerColor(t.layer));
+      if (t.kind === 'padNumber') {
+        // A dark edge, so the number reads on copper of any colour.
+        ctx.lineWidth = Math.min(3, px / 5);
+        ctx.lineJoin = 'round';
+        ctx.strokeStyle = col.padTextHalo;
+        ctx.strokeText(t.text, 0, 0);
+        ctx.fillStyle = col.padText;
+      } else ctx.fillStyle = layerCss(t.layer);
       ctx.fillText(t.text, 0, 0);
       ctx.restore();
     }
 
     // Ratsnest (in its net's colour when nets are coloured, P17)
     ctx.lineWidth = 1;
-    ctx.strokeStyle = 'rgba(235, 240, 255, 0.7)';
+    ctx.strokeStyle = col.ratsnest;
     ctx.beginPath();
     const coloured: typeof this.ratsnest.lines = [];
     for (const l of this.ratsnest.lines) {
@@ -1436,7 +1448,7 @@ export class App {
     for (const l of coloured) {
       const a = S(l.a);
       const b = S(l.b);
-      ctx.strokeStyle = this.netColors.get(l.net)!;
+      ctx.strokeStyle = readable(this.netColors.get(l.net)!, col.canvasBg);
       ctx.lineWidth = 1.4;
       ctx.beginPath();
       ctx.moveTo(a.x, a.y);
@@ -1453,7 +1465,7 @@ export class App {
         const focus = v.id === this.focusedViolation;
         const r = focus ? 11 : 6;
         ctx.lineWidth = focus ? 2.5 : 1.5;
-        ctx.strokeStyle = v.severity === 'error' ? 'rgba(255, 90, 90, 0.95)' : 'rgba(255, 200, 60, 0.95)';
+        ctx.strokeStyle = v.severity === 'error' ? col.drcError : col.drcWarning;
         ctx.beginPath();
         ctx.arc(p.x, p.y, r, 0, Math.PI * 2);
         ctx.moveTo(p.x - r * 0.6, p.y - r * 0.6);
@@ -1473,7 +1485,7 @@ export class App {
           if (!b) continue;
           const a = S({ x: b.minX, y: b.minY });
           const c = S({ x: b.maxX, y: b.maxY });
-          ctx.strokeStyle = p.user.color;
+          ctx.strokeStyle = readable(p.user.color, col.canvasBg);
           ctx.lineWidth = 1.5;
           ctx.strokeRect(Math.min(a.x, c.x) - 2, Math.min(a.y, c.y) - 2, Math.abs(c.x - a.x) + 4, Math.abs(c.y - a.y) + 4);
         }
@@ -1490,8 +1502,8 @@ export class App {
       const { a, b } = this.selBox;
       const touch = b.x < a.x;
       ctx.save();
-      ctx.fillStyle = touch ? 'rgba(120,200,140,0.10)' : 'rgba(110,160,255,0.10)';
-      ctx.strokeStyle = touch ? 'rgba(120,200,140,0.9)' : 'rgba(110,160,255,0.9)';
+      ctx.fillStyle = touch ? col.boxTouchFill : col.boxInsideFill;
+      ctx.strokeStyle = touch ? col.boxTouch : col.boxInside;
       ctx.lineWidth = 1;
       if (touch) ctx.setLineDash([5, 4]);
       ctx.fillRect(Math.min(a.x, b.x), Math.min(a.y, b.y), Math.abs(b.x - a.x), Math.abs(b.y - a.y));
@@ -1511,8 +1523,8 @@ export function drawComments(ctx: CanvasRenderingContext2D, app: App, space: Spa
     const focused = app.focusedComment === c.uid;
     ctx.save();
     ctx.translate(p.x, p.y);
-    ctx.fillStyle = String(c.props.color ?? '#f2a93b');
-    ctx.strokeStyle = focused ? '#ffffff' : 'rgba(0,0,0,0.6)';
+    ctx.fillStyle = String(c.props.color ?? USER_COLORS[0]);
+    ctx.strokeStyle = focused ? col.pinRingFocus : col.pinRing;
     ctx.lineWidth = focused ? 2 : 1;
     ctx.beginPath();
     ctx.moveTo(0, 0);
@@ -1521,13 +1533,13 @@ export function drawComments(ctx: CanvasRenderingContext2D, app: App, space: Spa
     ctx.closePath();
     ctx.fill();
     ctx.stroke();
-    ctx.fillStyle = '#16120a';
+    ctx.fillStyle = col.userInk;
     ctx.font = '600 10px system-ui';
     ctx.textAlign = 'center';
     ctx.textBaseline = 'middle';
     ctx.fillText(String(i + 1), 9, -9);
     if (c.props.blocking) {
-      ctx.fillStyle = '#ff6b6b';
+      ctx.fillStyle = col.drcError;
       ctx.beginPath();
       ctx.arc(16, -16, 3, 0, Math.PI * 2);
       ctx.fill();
@@ -1541,7 +1553,7 @@ export function drawPeerCursor(ctx: CanvasRenderingContext2D, p: Vec2, name: str
   ctx.save();
   ctx.translate(p.x, p.y);
   ctx.fillStyle = color;
-  ctx.strokeStyle = 'rgba(0,0,0,0.7)';
+  ctx.strokeStyle = col.pinRing;
   ctx.lineWidth = 1;
   ctx.beginPath();
   ctx.moveTo(0, 0);
@@ -1558,7 +1570,7 @@ export function drawPeerCursor(ctx: CanvasRenderingContext2D, p: Vec2, name: str
   const label = agent ? `⚙ ${name}` : name;
   const w = ctx.measureText(label).width + 10;
   ctx.fillRect(12, 14, w, 17);
-  ctx.fillStyle = '#111';
+  ctx.fillStyle = col.userInk;
   ctx.textBaseline = 'middle';
   ctx.fillText(label, 17, 23);
   ctx.restore();

@@ -107,18 +107,18 @@ export function toggleShortcuts(): void {
   if (closeShortcuts()) return;
   const isMac = /Mac|iPhone|iPad/.test(navigator.platform);
   const k = (s: string) => (isMac ? s.replace(/Ctrl\+/g, '⌘').replace(/Shift\+/g, '⇧').replace(/Alt\+/g, '⌥') : s);
-  const box = h('div', { class: 'shortcuts', style: 'position:fixed;inset:0;z-index:90;background:rgba(0,0,0,.55);display:flex;align-items:center;justify-content:center' });
-  const panel = h('div', { style: 'background:var(--panel);border:1px solid var(--line);border-radius:10px;padding:16px 18px;width:min(980px, 94vw);box-sizing:border-box;max-height:84vh;overflow:auto;font-size:12px;box-shadow:0 10px 40px rgba(0,0,0,.5)' });
+  const box = h('div', { class: 'shortcuts', style: 'position:fixed;inset:0;z-index:90;background:var(--scrim);display:flex;align-items:center;justify-content:center' });
+  const panel = h('div', { style: 'background:var(--panel);border:1px solid var(--line);border-radius:10px;padding:16px 18px;width:min(980px, 94vw);box-sizing:border-box;max-height:84vh;overflow:auto;font-size:12px;box-shadow:0 10px 40px var(--shadow)' });
   clear(panel);
   panel.append(h('div', { style: 'display:flex;justify-content:space-between;align-items:center;margin-bottom:8px' }, h('b', { style: 'font-size:14px' }, 'Keyboard and mouse shortcuts — layout'), h('span', { class: 'dim' }, 'Esc or ? closes')));
   const grid = h('div', { style: 'display:grid;grid-template-columns:repeat(auto-fit,minmax(min(420px, 100%),1fr));gap:14px 22px' });
   for (const g of SHORTCUTS) {
-    const sec = h('div', {}, h('div', { style: 'color:var(--accent);font-weight:600;margin:4px 0 6px' }, g.group));
+    const sec = h('div', {}, h('div', { style: 'color:var(--accent-text);font-weight:600;margin:4px 0 6px' }, g.group));
     for (const it of g.items)
       sec.append(
         h(
           'div',
-          { style: 'display:grid;grid-template-columns:minmax(110px, 170px) 1fr;gap:8px;padding:2px 0;border-bottom:1px solid rgba(255,255,255,.04)' },
+          { style: 'display:grid;grid-template-columns:minmax(110px, 170px) 1fr;gap:8px;padding:2px 0;border-bottom:1px solid var(--hover)' },
           h('span', { style: 'font-family:var(--mono);color:var(--text)' }, k(it.keys)),
           h('span', {}, it.what, it.as && it.as !== 'own' ? h('span', { class: 'dim' }, ` · as ${it.as}${it.note ? ` (${it.note})` : ''}`) : it.note ? h('span', { class: 'dim' }, ` · ${it.note}`) : null),
         ),

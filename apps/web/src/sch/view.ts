@@ -72,31 +72,10 @@ import {
   type Vec2,
 } from '@hassassin/core';
 import { drawComments, drawPeerCursor, type App } from '../app.ts';
+import { readable } from '../theme/palette.ts';
+import { col } from '../theme/theme.ts';
 
 export const SCH_GRID = 1.27;
-
-const C = {
-  bg: '#0e1014',
-  grid: 'rgba(120,130,150,0.18)',
-  wire: '#4fd6a6',
-  bus: '#5b8cff',
-  body: '#e8c47a',
-  bodyFill: 'rgba(232,196,122,0.07)',
-  pin: '#c9ced8',
-  pinNum: '#8f96a3',
-  ref: '#f2efe6',
-  value: '#a7b0be',
-  local: '#8ab4ff',
-  global: '#f59fd0',
-  hier: '#ffb86b',
-  power: '#ff8f8f',
-  block: '#7aa2f7',
-  nc: '#ff6b6b',
-  // Selection: cyan, so it stands apart from the yellow part bodies, green wires and blue labels.
-  sel: '#3ee0ff',
-  selFill: 'rgba(62,224,255,0.13)',
-  text: '#c7cdd8',
-};
 
 type Tool = 'select' | 'wire' | 'bus' | 'entry' | 'nc';
 
@@ -1093,13 +1072,13 @@ export class SchematicView {
     }
     const ctx = c.getContext('2d')!;
     ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
-    ctx.fillStyle = C.bg;
+    ctx.fillStyle = col.schBg;
     ctx.fillRect(0, 0, w, h);
     const doc = this.app.doc;
     const e = this.app.engine;
     const sheet = this.sheet();
     if (!doc || !e || !sheet) {
-      ctx.fillStyle = '#8b91a0';
+      ctx.fillStyle = col.dim;
       ctx.font = '14px system-ui';
       ctx.textAlign = 'center';
       ctx.fillText('No schematic yet. Use “New project”, or open a .kicad_sch together with its board.', w / 2, h / 2);
@@ -1116,7 +1095,7 @@ export class SchematicView {
       const step = gw * (s * gw >= 8 ? 1 : 2);
       const tl = this.toWorld(0, 0);
       const br = this.toWorld(w, h);
-      ctx.fillStyle = C.grid;
+      ctx.fillStyle = col.schGrid;
       for (let x = Math.floor(tl.x / step) * step; x <= br.x; x += step)
         for (let y = Math.floor(tl.y / step) * step; y <= br.y; y += step) {
           const q = S({ x, y });
@@ -1153,10 +1132,10 @@ export class SchematicView {
         ctx.lineWidth = w;
         ctx.strokeRect(a.x, a.y, b.x - a.x, b.y - a.y);
       };
-      R(frame.paper, 1, '#3a3f4b');
-      R(frame.inner, Math.max(1, 0.35 * s), '#7a8194');
+      R(frame.paper, 1, col.schPaper);
+      R(frame.inner, Math.max(1, 0.35 * s), col.schFrame);
       const tb = frame.titleBlock;
-      R(tb, Math.max(1, 0.3 * s), '#7a8194');
+      R(tb, Math.max(1, 0.3 * s), col.schFrame);
       const g = titleBlockGraphics(frame);
       ctx.beginPath();
       for (const [p0, p1] of g.lines) {
@@ -1166,9 +1145,9 @@ export class SchematicView {
         ctx.lineTo(b.x, b.y);
       }
       ctx.stroke();
-      for (const t of g.texts) text(t.text, t.at, t.size, t.kind === 'label' ? '#6c7383' : t.kind === 'title' ? C.ref : C.value, 'left', 'top');
+      for (const t of g.texts) text(t.text, t.at, t.size, t.kind === 'label' ? col.schFaint : t.kind === 'title' ? col.schRef : col.schValue, 'left', 'top');
       const f = frame.fields;
-      text(`${f.title} · ${frame.size}`, { x: frame.paper.minX + 1, y: frame.paper.minY - 1 }, 1.4, '#6c7383', 'left', 'bottom');
+      text(`${f.title} · ${frame.size}`, { x: frame.paper.minX + 1, y: frame.paper.minY - 1 }, 1.4, col.schFaint, 'left', 'bottom');
     }
 
     // Group boxes and notes (S9)
@@ -1179,23 +1158,23 @@ export class SchematicView {
         const a = S({ x: r.minX, y: r.minY });
         const b = S({ x: r.maxX, y: r.maxY });
         ctx.save();
-        ctx.strokeStyle = isSel(n) ? C.sel : '#8a7fc4';
+        ctx.strokeStyle = isSel(n) ? col.schSelection : col.schGroup;
         ctx.lineWidth = isSel(n) ? 2 : 1.2;
         ctx.setLineDash([8, 5]);
         ctx.strokeRect(a.x, a.y, b.x - a.x, b.y - a.y);
         ctx.restore();
-        text(n.name, { x: r.minX + 1, y: r.minY + 0.6 }, 1.4, isSel(n) ? C.sel : '#a99de6', 'left', 'top');
+        text(n.name, { x: r.minX + 1, y: r.minY + 0.6 }, 1.4, isSel(n) ? col.schSelection : col.schGroupText, 'left', 'top');
       } else if (n.type === 'note') {
         const at = vec(e.get(n.uid, 'position')?.value);
         if (!at) continue;
         const size = Number(n.props.size ?? 1.5) || 1.5;
-        n.name.split('\n').forEach((line, i) => text(line, { x: at.x, y: at.y + i * size * 1.4 }, size, isSel(n) ? C.sel : '#c9cdd6', 'left', 'top'));
+        n.name.split('\n').forEach((line, i) => text(line, { x: at.x, y: at.y + i * size * 1.4 }, size, isSel(n) ? col.schSelection : col.schNote, 'left', 'top'));
       }
     }
 
     // Sheet texts
     for (const t of ((sheet.data?.texts ?? []) as { at: Vec2; text: string; size: number }[])) {
-      t.text.split('\n').forEach((line, i) => text(line, { x: t.at.x, y: t.at.y + i * t.size * 1.4 }, t.size, '#6c7383', 'left', 'top'));
+      t.text.split('\n').forEach((line, i) => text(line, { x: t.at.x, y: t.at.y + i * t.size * 1.4 }, t.size, col.schFaint, 'left', 'top'));
     }
 
     // Blocks (sub-sheets)
@@ -1205,25 +1184,25 @@ export class SchematicView {
       const sz = vec(e.get(n.uid, 'size')?.value);
       if (!p || !sz) continue;
       const a = S(p);
-      ctx.strokeStyle = isSel(n) ? C.sel : C.block;
+      ctx.strokeStyle = isSel(n) ? col.schSelection : col.schBlock;
       ctx.lineWidth = lw(0.2);
       ctx.setLineDash([6, 4]);
       ctx.strokeRect(a.x, a.y, sz.x * s, sz.y * s);
       ctx.setLineDash([]);
-      ctx.fillStyle = 'rgba(122,162,247,0.05)';
+      ctx.fillStyle = col.schBlockFill;
       ctx.fillRect(a.x, a.y, sz.x * s, sz.y * s);
-      text(n.name, { x: p.x, y: p.y - 1 }, 1.6, C.block, 'left', 'bottom');
-      text('double-click to open', { x: p.x + 1, y: p.y + sz.y - 1.2 }, 1, '#5d6b8f', 'left', 'bottom');
+      text(n.name, { x: p.x, y: p.y - 1 }, 1.6, col.schBlock, 'left', 'bottom');
+      text('double-click to open', { x: p.x + 1, y: p.y + sz.y - 1.2 }, 1, col.schBlockHint, 'left', 'bottom');
       for (const c2 of n.children) {
         const sp = doc.nodes.get(c2);
         if (sp?.type !== 'sheetPin') continue;
         const q = vec(e.get(sp.uid, 'position')?.value);
         if (!q) continue;
         const inside = q.x - p.x < sz.x / 2;
-        ctx.fillStyle = C.hier;
+        ctx.fillStyle = col.schHier;
         const qq = S(q);
         ctx.fillRect(qq.x - lw(0.5), qq.y - lw(0.5), lw(1), lw(1));
-        text(sp.name, { x: q.x + (inside ? 1.2 : -1.2), y: q.y }, 1.2, C.hier, inside ? 'left' : 'right');
+        text(sp.name, { x: q.x + (inside ? 1.2 : -1.2), y: q.y }, 1.2, col.schHier, inside ? 'left' : 'right');
       }
     }
 
@@ -1233,7 +1212,7 @@ export class SchematicView {
       const a = vec(e.get(n.uid, 'start')?.value);
       const b = vec(e.get(n.uid, 'end')?.value);
       if (!a || !b) continue;
-      ctx.strokeStyle = isSel(n) ? C.sel : C.wire;
+      ctx.strokeStyle = isSel(n) ? col.schSelection : col.schWire;
       ctx.lineWidth = isSel(n) ? Math.max(2.5, lw(0.3)) : lw(0.15);
       ctx.beginPath();
       const p = S(a);
@@ -1249,7 +1228,7 @@ export class SchematicView {
         const a = vec(e.get(n.uid, 'start')?.value);
         const b = vec(e.get(n.uid, 'end')?.value);
         if (!a || !b) continue;
-        ctx.strokeStyle = isSel(n) ? C.sel : C.bus;
+        ctx.strokeStyle = isSel(n) ? col.schSelection : col.schBus;
         ctx.lineWidth = isSel(n) ? Math.max(3.5, lw(0.6)) : Math.max(2.5, lw(0.45));
         ctx.lineCap = 'round';
         ctx.beginPath();
@@ -1263,7 +1242,7 @@ export class SchematicView {
         const a = vec(e.get(n.uid, 'position')?.value);
         const sz = vec(e.get(n.uid, 'size')?.value);
         if (!a || !sz) continue;
-        ctx.strokeStyle = isSel(n) ? C.sel : C.bus;
+        ctx.strokeStyle = isSel(n) ? col.schSelection : col.schBus;
         ctx.lineWidth = isSel(n) ? Math.max(2.5, lw(0.3)) : lw(0.15);
         ctx.beginPath();
         const p = S(a);
@@ -1285,17 +1264,17 @@ export class SchematicView {
         const b = this.symbolBox(n);
         const a = S({ x: b.minX - 0.6, y: b.minY - 0.6 });
         const z = S({ x: b.maxX + 0.6, y: b.maxY + 0.6 });
-        ctx.fillStyle = C.selFill;
+        ctx.fillStyle = col.schSelectionFill;
         ctx.fillRect(a.x, a.y, z.x - a.x, z.y - a.y);
-        ctx.strokeStyle = C.sel;
+        ctx.strokeStyle = col.schSelection;
         ctx.lineWidth = 1.5;
         ctx.strokeRect(a.x, a.y, z.x - a.x, z.y - a.y);
       }
-      ctx.strokeStyle = selected ? C.sel : C.body;
+      ctx.strokeStyle = selected ? col.schSelection : col.schBody;
       for (const g of (n.data?.graphics ?? []) as (SymGraphicSpec | { t: 'arc'; s: Vec2; m: Vec2; e: Vec2; w: number })[]) {
         ctx.lineWidth = lw('w' in g ? Math.max(g.w, 0.15) : 0.15);
         if (g.t === 'text') {
-          text(g.text, symToSheet(f, g.at), g.size, C.body, 'center');
+          text(g.text, symToSheet(f, g.at), g.size, col.schBody, 'center');
           continue;
         }
         let pts: Vec2[] = [];
@@ -1314,7 +1293,7 @@ export class SchematicView {
         });
         if (closed) ctx.closePath();
         if (fill) {
-          ctx.fillStyle = C.bodyFill;
+          ctx.fillStyle = col.schBodyFill;
           ctx.fill();
         }
         ctx.stroke();
@@ -1329,7 +1308,7 @@ export class SchematicView {
         const len = Number(e.get(pin.uid, 'pinLength')?.value ?? 2.54);
         const end = { x: at.x + Math.cos(ang) * len, y: at.y - Math.sin(ang) * len };
         if (!pin.props.hidden && len > 0) {
-          ctx.strokeStyle = selected ? C.sel : C.pin;
+          ctx.strokeStyle = selected ? col.schSelection : col.schPin;
           ctx.lineWidth = lw(0.15);
           ctx.beginPath();
           const p = W(at);
@@ -1338,18 +1317,18 @@ export class SchematicView {
           ctx.lineTo(q.x, q.y);
           ctx.stroke();
           const mid = symToSheet(f, { x: (at.x + end.x) / 2, y: (at.y + end.y) / 2 });
-          if (s > 5 && !n.props.power) text(String(pin.props.number ?? ''), { x: mid.x, y: mid.y - 0.5 }, 0.9, C.pinNum, 'center', 'bottom');
+          if (s > 5 && !n.props.power) text(String(pin.props.number ?? ''), { x: mid.x, y: mid.y - 0.5 }, 0.9, col.schPinNumber, 'center', 'bottom');
           const nm = String(pin.props.pinName ?? '');
           if (s > 5 && nm && nm !== '~' && nm !== pin.props.number) {
             const inner = symToSheet(f, { x: end.x + Math.cos(ang) * 0.6, y: end.y - Math.sin(ang) * 0.6 });
             const dir = symToSheet(f, { x: end.x + Math.cos(ang) * 2, y: end.y - Math.sin(ang) * 2 });
-            text(nm, inner, 1.05, C.text, dir.x >= inner.x ? 'left' : 'right');
+            text(nm, inner, 1.05, col.schText, dir.x >= inner.x ? 'left' : 'right');
           }
         }
       }
       // References, values and power names: placed by the text layout so they do not overlap.
       for (const t of layout.get(n.uid) ?? []) {
-        const color = t.field === 'power' ? C.power : t.field === 'ref' ? (selected ? C.sel : C.ref) : C.value;
+        const color = t.field === 'power' ? col.schPower : t.field === 'ref' ? (selected ? col.schSelection : col.schRef) : col.schValue;
         text(t.text, t.at, t.size, color, t.align, t.base);
       }
     }
@@ -1359,7 +1338,7 @@ export class SchematicView {
       const p = vec(e.get(n.uid, 'position')?.value);
       if (!p) continue;
       if (n.type === 'junction') {
-        ctx.fillStyle = isSel(n) ? C.sel : C.wire;
+        ctx.fillStyle = isSel(n) ? col.schSelection : col.schWire;
         const q = S(p);
         ctx.beginPath();
         ctx.arc(q.x, q.y, Math.max(2.5, 0.45 * s), 0, Math.PI * 2);
@@ -1367,7 +1346,7 @@ export class SchematicView {
       } else if (n.type === 'noconnect') {
         const q = S(p);
         const r = Math.max(3, 0.65 * s);
-        ctx.strokeStyle = C.nc;
+        ctx.strokeStyle = col.schNoConnect;
         ctx.lineWidth = lw(0.15);
         ctx.beginPath();
         ctx.moveTo(q.x - r, q.y - r);
@@ -1377,7 +1356,7 @@ export class SchematicView {
         ctx.stroke();
       } else if (n.type === 'label' && this.app.node(n.parent ?? '')?.type !== 'symbol') {
         const kind = String(n.props.kind ?? 'local');
-        const color = isSel(n) ? C.sel : kind === 'global' ? C.global : kind === 'hier' ? C.hier : C.local;
+        const color = isSel(n) ? col.schSelection : kind === 'global' ? col.schGlobal : kind === 'hier' ? col.schHier : col.schLocal;
         const rot = Number(e.get(n.uid, 'rotation')?.value ?? 0);
         const right = rot === 180;
         const q = S(p);
@@ -1405,7 +1384,7 @@ export class SchematicView {
       const q = S(v.at);
       const focus = v.id === this.app.focusedViolation;
       const r = focus ? 11 : 6;
-      ctx.strokeStyle = v.severity === 'error' ? 'rgba(255,90,90,0.95)' : 'rgba(255,200,60,0.95)';
+      ctx.strokeStyle = v.severity === 'error' ? col.drcError : col.drcWarning;
       ctx.lineWidth = focus ? 2.5 : 1.5;
       ctx.beginPath();
       ctx.arc(q.x, q.y, r, 0, Math.PI * 2);
@@ -1420,7 +1399,7 @@ export class SchematicView {
         if (n?.type !== 'symbol' || items.indexOf(n) < 0) continue;
         const b = this.symbolBox(n);
         const a = S({ x: b.minX, y: b.minY });
-        ctx.strokeStyle = p.user.color;
+        ctx.strokeStyle = readable(p.user.color, col.schBg);
         ctx.lineWidth = 1.5;
         ctx.strokeRect(a.x - 3, a.y - 3, (b.maxX - b.minX) * s + 6, (b.maxY - b.minY) * s + 6);
       }
@@ -1432,8 +1411,8 @@ export class SchematicView {
       const { a, b } = this.drag.box;
       const touch = b.x < a.x;
       ctx.save();
-      ctx.fillStyle = touch ? 'rgba(120,200,140,0.10)' : 'rgba(110,160,255,0.10)';
-      ctx.strokeStyle = touch ? 'rgba(120,200,140,0.9)' : 'rgba(110,160,255,0.9)';
+      ctx.fillStyle = touch ? col.boxTouchFill : col.boxInsideFill;
+      ctx.strokeStyle = touch ? col.boxTouch : col.boxInside;
       ctx.lineWidth = 1;
       if (touch) ctx.setLineDash([5, 4]);
       ctx.fillRect(Math.min(a.x, b.x), Math.min(a.y, b.y), Math.abs(b.x - a.x), Math.abs(b.y - a.y));
@@ -1446,7 +1425,7 @@ export class SchematicView {
       const a = this.busStart;
       const b = this.cursor;
       const mid = this.wireHorizontalFirst ? { x: b.x, y: a.y } : { x: a.x, y: b.y };
-      ctx.strokeStyle = C.bus;
+      ctx.strokeStyle = col.schBus;
       ctx.globalAlpha = 0.6;
       ctx.lineWidth = Math.max(2.5, lw(0.45));
       ctx.beginPath();
@@ -1465,7 +1444,7 @@ export class SchematicView {
       const at = pin && pinPoint(this.app.doc, e, pin);
       const q = S(at ?? this.cursor);
       const r = Math.max(4, 0.65 * s);
-      ctx.strokeStyle = C.nc;
+      ctx.strokeStyle = col.schNoConnect;
       ctx.globalAlpha = at ? 0.8 : 0.35;
       ctx.lineWidth = lw(0.15);
       ctx.beginPath();
@@ -1480,7 +1459,7 @@ export class SchematicView {
     // Wire tool preview
     if (this.tool === 'wire') {
       const q = S(this.cursor);
-      ctx.strokeStyle = 'rgba(255,255,255,0.7)';
+      ctx.strokeStyle = col.cross;
       ctx.lineWidth = 1;
       ctx.beginPath();
       ctx.moveTo(q.x - 8, q.y);
@@ -1490,7 +1469,7 @@ export class SchematicView {
       ctx.stroke();
       if (this.wireStart && dist(this.wireStart, this.cursor) > 1e-6) {
         const { path, clean } = this.wirePath(this.wireStart, this.cursor);
-        ctx.strokeStyle = clean ? C.wire : '#e5484d';
+        ctx.strokeStyle = clean ? col.schWire : col.schWireBad;
         ctx.globalAlpha = 0.6;
         ctx.lineWidth = lw(0.15);
         if (!clean) ctx.setLineDash([6, 4]);

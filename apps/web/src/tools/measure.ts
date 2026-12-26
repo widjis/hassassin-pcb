@@ -3,6 +3,7 @@
  * shown, snapping to pad and via centres, pad edges and trace centre lines. A third click starts again;
  * Esc leaves. In select mode, two selected objects show the clearance between them.
  */
+import { col } from '../theme/theme.ts';
 import { clearanceBetween, collectCopper, dist, measureSnap, type Clearance, type CopperShape, type Vec2 } from '@hassassin/core';
 import type { App } from '../app.ts';
 
@@ -79,9 +80,9 @@ export class MeasureTool {
     const label = (at: Vec2, text: string, bad = false) => {
       ctx.font = '11px ui-monospace, Menlo, monospace';
       const w = ctx.measureText(text).width + 8;
-      ctx.fillStyle = 'rgba(15,17,22,0.85)';
+      ctx.fillStyle = col.measureBox;
       ctx.fillRect(at.x + 8, at.y - 18, w, 16);
-      ctx.fillStyle = bad ? 'rgba(255,120,120,1)' : 'rgba(150,230,255,1)';
+      ctx.fillStyle = bad ? col.measureBad : col.measure;
       ctx.textAlign = 'left';
       ctx.textBaseline = 'middle';
       ctx.fillText(text, at.x + 12, at.y - 10);
@@ -105,7 +106,7 @@ export class MeasureTool {
       const c = this.selectionGap();
       if (c) {
         const bad = c.gap + 1e-6 < c.required;
-        line(c.a, c.b, bad ? 'rgba(255,110,110,0.95)' : 'rgba(150,230,255,0.95)');
+        line(c.a, c.b, bad ? col.measureBad : col.measure);
         label(S({ x: (c.a.x + c.b.x) / 2, y: (c.a.y + c.b.y) / 2 }), `${c.gap.toFixed(3)} mm (≥ ${c.required.toFixed(3)})`, bad);
       }
       return;
@@ -114,7 +115,7 @@ export class MeasureTool {
     const cur = this.cursor;
     if (cur) {
       const s = S(cur.at);
-      ctx.strokeStyle = cur.what === 'free' ? 'rgba(255,255,255,0.7)' : 'rgba(150,230,255,0.95)';
+      ctx.strokeStyle = cur.what === 'free' ? col.cross : col.measure;
       ctx.lineWidth = 1;
       ctx.beginPath();
       ctx.moveTo(s.x - 7, s.y);
@@ -125,12 +126,12 @@ export class MeasureTool {
     }
     const end = this.b ?? cur?.at;
     if (this.a && end) {
-      line(this.a, end, 'rgba(150,230,255,0.95)');
+      line(this.a, end, col.measure);
       // Δx and Δy legs.
       const s = S(this.a);
       const t = S(end);
       ctx.setLineDash([3, 3]);
-      ctx.strokeStyle = 'rgba(150,230,255,0.45)';
+      ctx.strokeStyle = col.measureFaint;
       ctx.beginPath();
       ctx.moveTo(s.x, s.y);
       ctx.lineTo(t.x, s.y);

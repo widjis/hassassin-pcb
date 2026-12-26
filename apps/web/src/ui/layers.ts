@@ -1,6 +1,7 @@
+import { col } from '../theme/theme.ts';
 import { classColors, NET_COLOR_MODES, netColorMap, netColorMode, netSignals, type NetColorMode, type SignalClass } from '@hassassin/core';
 import type { App } from '../app.ts';
-import { cssColor, layerColor } from '../render/colors.ts';
+import { layerCss } from '../render/colors.ts';
 import { HOLES } from '../render/scene.ts';
 import { clear, h } from './dom.ts';
 
@@ -24,7 +25,7 @@ export function mountLayers(app: App, root: HTMLElement): void {
       return h(
         'div',
         { class: `layer-row${on ? '' : ' off'}`, title: name, onclick: () => app.setLayerVisible(name, !on) },
-        h('span', { class: 'swatch', style: `background:${cssColor(layerColor(name === HOLES ? 'Edge.Cuts' : name))}` }),
+        h('span', { class: 'swatch', style: `background:${layerCss(name === HOLES ? 'Edge.Cuts' : name)}` }),
         h('span', { class: 'name' }, label),
         h('span', { class: 'eye' }, on ? 'shown' : 'hidden'),
       );
@@ -47,7 +48,7 @@ export function mountLayers(app: App, root: HTMLElement): void {
       h('div', { style: 'display:grid;gap:6px;padding:4px 2px 8px' }, modeSel, h('button', { title: 'Give every net without a colour one from a palette of easily told apart colours, and show them on the copper', onclick: () => app.colourEveryNet() }, 'Colour every net')),
     );
     const swatch = (value: string | undefined, on: (c: string | null) => void, title: string) => {
-      const inp = h('input', { type: 'color', value: value ?? '#888888', title, style: `width:26px;height:18px;padding:0;border:none;background:none;${value ? '' : 'opacity:0.35'}` }) as HTMLInputElement;
+      const inp = h('input', { type: 'color', value: value ?? col.unset, title, style: `width:26px;height:18px;padding:0;border:none;background:none;${value ? '' : 'opacity:0.35'}` }) as HTMLInputElement;
       inp.addEventListener('change', () => on(inp.value));
       const clr = h('button', { title: 'No colour of its own', style: 'padding:0 5px;font-size:11px', onclick: () => on(null) }, '×');
       return [inp, value ? clr : null];

@@ -1,3 +1,5 @@
+import { layerCss } from './render/colors.ts';
+import { onTheme, setTheme, themeChoice, type ThemeChoice } from './theme/theme.ts';
 import { loadNativeClipperLibInstanceAsync, NativeClipperLibRequestedFormat } from 'js-angusj-clipper/web';
 import { openNewProjectDialog } from './ui/newProject.ts';
 import { describeBackChange, kicadNetlist, kicadPcb, kicadSchematic, planBackAnnotation, SHEET_PIN_SHAPES, type SheetPinShape, annotateOps, compactBlocksOps, localDate, schematicPdf, schematicSvgs, allSheets, sheetPath, setSheetFrameOps, sheetFrame, type AlignMode, schematicGrid, setSchematicGridOp, tidyWiresOps, withJunctionsOps, PART_KINDS, setClipper, type PartKind } from '@hassassin/core';
@@ -85,7 +87,7 @@ document.addEventListener('click', (e) => {
   if (!(e.target as HTMLElement).closest('#fileMenu')) fileMenu.classList.add('hidden');
 });
 fileMenu.addEventListener('click', (e) => {
-  if ((e.target as HTMLElement).closest('button')) fileMenu.classList.add('hidden');
+  if ((e.target as HTMLElement).closest('button') && !(e.target as HTMLElement).closest('#themeSeg')) fileMenu.classList.add('hidden');
 });
 $('fileInput').addEventListener('change', () => fileMenu.classList.add('hidden'));
 $('flyout').addEventListener('keydown', (e) => {
@@ -769,6 +771,30 @@ app.on('change', () => {
   clearTimeout(rebuild3d);
   rebuild3d = window.setTimeout(() => board3d?.build(app), 300);
 });
+// ---- Light and dark (K7): the choice is this browser's, the project knows nothing of it.
+const themeSeg = $('themeSeg');
+const syncTheme = () => {
+  for (const b of themeSeg.querySelectorAll<HTMLButtonElement>('button')) {
+    const on = b.dataset.theme === themeChoice();
+    b.classList.toggle('on', on);
+    b.setAttribute('aria-pressed', String(on));
+  }
+};
+themeSeg.addEventListener('click', (e) => {
+  const b = (e.target as HTMLElement).closest('button');
+  if (!b) return;
+  setTheme(b.dataset.theme as ThemeChoice);
+  syncTheme();
+});
+syncTheme();
+onTheme(() => {
+  syncTheme();
+  syncToolbar();
+  app.emit('layers');
+  app.requestRender();
+  sch.requestRender();
+  board3d?.retheme();
+});
 app.on('doc', () => board3d && !host3d.classList.contains('hidden') && board3d.build(app));
 $('fabBtn').addEventListener('click', () => {
   // Parts nobody verified against their datasheet (A10): listed, and the export asks first.
@@ -857,7 +883,7 @@ unrouteBtn.addEventListener('click', (ev) => {
   if (unrouteMenu) return closeUnroute();
   const r = unrouteBtn.getBoundingClientRect();
   const menu = document.createElement('div');
-  Object.assign(menu.style, { position: 'fixed', left: `${r.left}px`, top: `${r.bottom + 4}px`, zIndex: '60', background: 'var(--panel)', border: '1px solid var(--line)', borderRadius: '8px', padding: '6px', fontSize: '12px', display: 'grid', gap: '2px', minWidth: '260px', boxShadow: '0 6px 24px rgba(0,0,0,.4)' });
+  Object.assign(menu.style, { position: 'fixed', left: `${r.left}px`, top: `${r.bottom + 4}px`, zIndex: '60', background: 'var(--panel)', border: '1px solid var(--line)', borderRadius: '8px', padding: '6px', fontSize: '12px', display: 'grid', gap: '2px', minWidth: '260px', boxShadow: '0 6px 24px var(--shadow)' });
   const item = (label: string, key: string, title: string, run: () => void) => {
     const b = document.createElement('button');
     b.textContent = label;
@@ -865,7 +891,7 @@ unrouteBtn.addEventListener('click', (ev) => {
     if (key) {
       const kb = document.createElement('span');
       kb.textContent = key;
-      Object.assign(kb.style, { float: 'right', opacity: '0.55', marginLeft: '14px', fontFamily: 'var(--mono)' });
+      Object.assign(kb.style, { float: 'right', color: 'var(--dim)', marginLeft: '14px', fontFamily: 'var(--mono)' });
       b.append(kb);
     }
     Object.assign(b.style, { textAlign: 'left', border: 'none', background: 'transparent' });
@@ -897,7 +923,7 @@ pickBtn.addEventListener('click', (ev) => {
   const r = pickBtn.getBoundingClientRect();
   const menu = document.createElement('div');
   menu.className = 'pick-menu';
-  Object.assign(menu.style, { position: 'fixed', left: `${r.left}px`, top: `${r.bottom + 4}px`, zIndex: '60', background: 'var(--panel, #15171c)', border: '1px solid var(--line, #2a2e37)', borderRadius: '8px', padding: '8px 10px', fontSize: '12px', display: 'grid', gap: '4px', minWidth: '170px', boxShadow: '0 6px 24px rgba(0,0,0,.4)' });
+  Object.assign(menu.style, { position: 'fixed', left: `${r.left}px`, top: `${r.bottom + 4}px`, zIndex: '60', background: 'var(--panel)', border: '1px solid var(--line)', borderRadius: '8px', padding: '8px 10px', fontSize: '12px', display: 'grid', gap: '4px', minWidth: '170px', boxShadow: '0 6px 24px var(--shadow)' });
   const row = (label: string, checked: boolean, on: (v: boolean) => void) => {
     const l = document.createElement('label');
     Object.assign(l.style, { display: 'flex', gap: '6px', alignItems: 'center', cursor: 'pointer' });
@@ -910,12 +936,12 @@ pickBtn.addEventListener('click', (ev) => {
   };
   const title = document.createElement('div');
   title.textContent = 'A selection box picks';
-  title.style.opacity = '0.7';
+  title.style.color = 'var(--dim)';
   menu.append(title);
   const names: Record<BoxKind, string> = { parts: 'Parts', traces: 'Traces', vias: 'Vias', pours: 'Pours', graphics: 'Graphics and text' };
   for (const k of BOX_KINDS) menu.append(row(names[k], f.kinds.has(k), (v) => (v ? f.kinds.add(k) : f.kinds.delete(k))));
   const sep = document.createElement('div');
-  sep.style.borderTop = '1px solid var(--line, #2a2e37)';
+  sep.style.borderTop = '1px solid var(--line)';
   menu.append(sep, row('Active layer side only', f.activeOnly, (v) => (f.activeOnly = v)));
   menu.addEventListener('click', (e) => e.stopPropagation());
   document.body.append(menu);
@@ -999,7 +1025,7 @@ const syncToolbar = () => {
     b.classList.toggle('on', b.dataset.draw ? app.mode === 'draw' && app.drawing.kind === b.dataset.draw : b.dataset.mode === app.mode);
   wrap.classList.toggle('route', app.mode === 'route');
   layerBtn.textContent = app.activeLayer;
-  layerBtn.style.borderColor = app.activeLayer === 'B.Cu' ? '#3d8bff' : '#ef6a4c';
+  layerBtn.style.borderColor = layerCss(app.activeLayer);
   const h = app.history;
   $<HTMLButtonElement>('undoBtn').disabled = !h?.canUndo;
   $<HTMLButtonElement>('redoBtn').disabled = !h?.canRedo;

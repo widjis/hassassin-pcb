@@ -1,7 +1,22 @@
 import { defineConfig } from 'vite';
 import { fileURLToPath } from 'node:url';
+import { themeCss } from './src/theme/palette.ts';
+
+/** Sets the theme before the first paint; `THEME_KEY` in src/theme/theme.ts. */
+const BOOT = `(function(){var t;try{t=localStorage.getItem('hassassin:theme')}catch(e){}
+if(t!=='light'&&t!=='dark')t=matchMedia('(prefers-color-scheme: light)').matches?'light':'dark';
+document.documentElement.dataset.theme=t})()`;
 
 export default defineConfig({
+  plugins: [
+    {
+      name: 'theme',
+      transformIndexHtml: () => [
+        { tag: 'script', children: BOOT, injectTo: 'head-prepend' },
+        { tag: 'style', children: themeCss(), injectTo: 'head-prepend' },
+      ],
+    },
+  ],
   resolve: {
     alias: {
       '@hassassin/core': fileURLToPath(new URL('../../packages/core/src/index.ts', import.meta.url)),

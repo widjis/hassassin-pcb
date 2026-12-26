@@ -14,6 +14,7 @@
  * midpoints drag the edge; Shift + drag on an edge handle inserts a corner there (SPLIT), Alt + drag bends
  * the edge into an arc through the pointer; Delete with the pointer on a corner removes it.
  */
+import { col } from '../theme/theme.ts';
 import { arcPoints, BEND_PARTNER, BEND_STYLES, bendPath, dist, isBoardMovable, keepoutAreas, newUid, snapToGrid, type DocNode, type Op, type Vec2 } from '@hassassin/core';
 import { runTool, type Project } from '@hassassin/tools';
 import type { App } from '../app.ts';
@@ -376,7 +377,7 @@ export class DrawTool {
     };
     const box = h(
       'form',
-      { class: 'draw-form', style: 'position:fixed;z-index:70;background:var(--panel);border:1px solid var(--line);border-radius:8px;padding:10px 12px;display:grid;gap:8px;min-width:220px;font-size:12px;box-shadow:0 6px 24px rgba(0,0,0,.45)' },
+      { class: 'draw-form', style: 'position:fixed;z-index:70;background:var(--panel);border:1px solid var(--line);border-radius:8px;padding:10px 12px;display:grid;gap:8px;min-width:220px;font-size:12px;box-shadow:0 6px 24px var(--shadow)' },
       h('b', {}, title),
       ...rows,
       h('div', { style: 'display:flex;gap:6px;justify-content:flex-end' }, h('button', { type: 'button', onclick: () => (this.closePopup(), this.app.say('Cancelled.'), this.app.requestRender()) }, 'Cancel'), h('button', { type: 'submit', class: 'primary' }, 'OK')),
@@ -518,20 +519,20 @@ export class DrawTool {
         ctx.beginPath();
         pts.forEach((q, i) => (i ? ctx.lineTo(q.x, q.y) : ctx.moveTo(q.x, q.y)));
         ctx.closePath();
-        ctx.fillStyle = 'rgba(255,80,80,0.08)';
+        ctx.fillStyle = col.keepoutFill;
         ctx.fill();
         ctx.clip();
         const xs = pts.map((q) => q.x);
         const ys = pts.map((q) => q.y);
         const x0 = Math.min(...xs), x1 = Math.max(...xs), y0 = Math.min(...ys), y1 = Math.max(...ys);
-        ctx.strokeStyle = 'rgba(255,90,90,0.35)';
+        ctx.strokeStyle = col.keepoutHatch;
         ctx.lineWidth = 1;
         ctx.beginPath();
         for (let t = x0 - (y1 - y0); t < x1; t += 8) (ctx.moveTo(t, y1), ctx.lineTo(t + (y1 - y0), y0));
         ctx.stroke();
         ctx.restore();
         ctx.save();
-        ctx.strokeStyle = app.selection.has(z.uid) ? 'rgba(255,200,120,0.95)' : 'rgba(255,90,90,0.85)';
+        ctx.strokeStyle = app.selection.has(z.uid) ? col.keepoutSelected : col.keepout;
         ctx.setLineDash([6, 4]);
         ctx.lineWidth = 1.2;
         ctx.beginPath();
@@ -544,8 +545,8 @@ export class DrawTool {
     if (app.mode === 'select')
       for (const h1 of this.handles()) {
         const s = S(h1.at);
-        ctx.fillStyle = h1.edge ? 'rgba(150,230,255,0.95)' : 'rgba(242,169,59,0.95)';
-        ctx.strokeStyle = 'rgba(20,20,24,0.9)';
+        ctx.fillStyle = h1.edge ? col.handleEdge : col.handle;
+        ctx.strokeStyle = col.handleRing;
         ctx.lineWidth = 1;
         if (h1.edge) {
           ctx.beginPath();
@@ -559,7 +560,7 @@ export class DrawTool {
       }
     if (app.mode !== 'draw') return;
     const c = this.cursor ?? app.cursor;
-    const color = this.kind === 'keepout' ? 'rgba(255,90,90,0.95)' : this.kind === 'pour' ? 'rgba(120,200,255,0.95)' : 'rgba(242,215,90,0.95)';
+    const color = this.kind === 'keepout' ? col.drawKeepout : this.kind === 'pour' ? col.drawPour : col.drawEdge;
     ctx.strokeStyle = color;
     ctx.fillStyle = color;
     ctx.lineWidth = 1.5;
@@ -573,7 +574,7 @@ export class DrawTool {
       ctx.arc(a.x, a.y, Math.hypot(b.x - a.x, b.y - a.y), 0, Math.PI * 2);
       ctx.stroke();
       ctx.setLineDash([]);
-      ctx.fillStyle = 'rgba(230,235,245,0.9)';
+      ctx.fillStyle = col.canvasInk;
       ctx.font = '11px ui-monospace, Menlo, monospace';
       ctx.fillText(`⌀ ${+(2 * dist(centre, c)).toFixed(3)} mm`, b.x + 12, b.y + 16);
       ctx.fillStyle = color;
@@ -598,9 +599,9 @@ export class DrawTool {
       ctx.setLineDash([6, 4]);
       poly(this.pathTo(c));
       if (this.polygonKind() && this.clicks.length >= 2) {
-        ctx.strokeStyle = color.replace('0.95', '0.45');
+        ctx.globalAlpha = 0.5;
         poly([c, this.pts[0]!]);
-        ctx.strokeStyle = color;
+        ctx.globalAlpha = 1;
       }
       ctx.setLineDash([]);
       for (const p of this.clicks) {
@@ -614,7 +615,7 @@ export class DrawTool {
       ctx.font = '11px ui-monospace, Menlo, monospace';
       ctx.textAlign = 'left';
       ctx.textBaseline = 'top';
-      ctx.fillStyle = 'rgba(230,235,245,0.9)';
+      ctx.fillStyle = col.canvasInk;
       ctx.fillText(`bend ${this.bend} ${BEND_STYLES[this.bend]!.short}${this.miter && [0, 1, 3, 4].includes(this.bend) ? ` · miter ${this.miter}` : ''}`, s0.x + 12, s0.y + 10);
       ctx.fillStyle = color;
     }

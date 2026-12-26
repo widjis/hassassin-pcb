@@ -4,10 +4,9 @@
  * about it leaves the machine until others are invited.
  * The server is reached on the same origin (/api, /ws); Vite proxies them in development.
  */
+import { USER_COLORS } from './theme/palette.ts';
 import { SyncClient, type Cursor, type Role, type User, type VersionInfo } from '@hassassin/sync';
 import type { App } from './app.ts';
-
-const COLORS = ['#f2a93b', '#4fd6a6', '#8ab4ff', '#f59fd0', '#ff8f8f', '#b48cff', '#7fd1ff', '#d6e36b'];
 
 export function identity(ask = false): User {
   let id = '';
@@ -21,7 +20,7 @@ export function identity(ask = false): User {
     /* storage blocked */
   }
   if (!id) id = Math.random().toString(36).slice(2, 10);
-  if (!color) color = COLORS[Math.floor(Math.random() * COLORS.length)]!;
+  if (!color) color = USER_COLORS[Math.floor(Math.random() * USER_COLORS.length)]!;
   if (!name && ask) name = (prompt('Your name (shown to collaborators):') ?? '').trim();
   if (!name) name = `Guest ${id.slice(0, 3)}`;
   try {

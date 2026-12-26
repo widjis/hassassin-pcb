@@ -12,7 +12,7 @@ export default defineConfig({
     },
   },
   test: {
-    include: ['packages/*/test/**/*.test.ts', 'apps/cli/test/**/*.test.ts', 'apps/server/test/**/*.test.ts'],
+    include: ['packages/*/test/**/*.test.ts', 'apps/cli/test/**/*.test.ts', 'apps/server/test/**/*.test.ts', 'apps/web/test/**/*.test.ts'],
     setupFiles: ['./vitest.setup.ts'],
     // Routing, shoving and KiCad tests are heavy; with every file running at once a test can take
     // well over the 5 s default on a busy machine without anything being wrong.

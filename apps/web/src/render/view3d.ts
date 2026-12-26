@@ -3,6 +3,7 @@
  * drilled holes, copper pads and traces on both sides, and each component as a simple
  * body sized from its courtyard. Bodies are boxes, not vendor 3D models.
  */
+import { col } from '../theme/theme.ts';
 import * as THREE from 'three';
 import { OrbitControls } from 'three/examples/jsm/controls/OrbitControls.js';
 import { boardOutline, componentExtent, padGeom, stackupOf, type Vec2 } from '@hassassin/core';
@@ -44,16 +45,16 @@ export class Board3D {
     this.host = host;
     this.renderer = new THREE.WebGLRenderer({ antialias: true, alpha: false });
     this.renderer.setPixelRatio(window.devicePixelRatio || 1);
-    this.renderer.setClearColor(0x15171c);
+    this.renderer.setClearColor(col.sky3d);
     host.append(this.renderer.domElement);
     this.camera.up.set(0, 0, 1);
     this.controls = new OrbitControls(this.camera, this.renderer.domElement);
     this.controls.addEventListener('change', () => this.request());
-    this.scene.add(new THREE.AmbientLight(0xffffff, 0.55));
-    const sun = new THREE.DirectionalLight(0xffffff, 1.6);
+    this.scene.add(new THREE.AmbientLight(col.light3d, 0.55));
+    const sun = new THREE.DirectionalLight(col.light3d, 1.6);
     sun.position.set(80, -120, 200);
     this.scene.add(sun);
-    const back = new THREE.DirectionalLight(0xffffff, 0.5);
+    const back = new THREE.DirectionalLight(col.light3d, 0.5);
     back.position.set(-80, 120, -200);
     this.scene.add(back);
     this.scene.add(this.group);
@@ -70,6 +71,12 @@ export class Board3D {
     this.renderer.domElement.style.height = '100%';
     this.camera.aspect = w / h;
     this.camera.updateProjectionMatrix();
+    this.request();
+  }
+
+  /** The background follows the theme; the board's materials do not change. */
+  retheme() {
+    this.renderer.setClearColor(col.sky3d);
     this.request();
   }
 
@@ -134,12 +141,12 @@ export class Board3D {
     const flex = st.layers.some((l) => l.flex);
     const boardGeo = new THREE.ExtrudeGeometry(shape, { depth: T, bevelEnabled: false, curveSegments: 12 });
     boardGeo.translate(0, 0, -T);
-    const boardMesh = new THREE.Mesh(boardGeo, new THREE.MeshStandardMaterial({ color: flex ? 0xc98a2c : 0x1f6b3a, roughness: 0.7, metalness: 0.05 }));
+    const boardMesh = new THREE.Mesh(boardGeo, new THREE.MeshStandardMaterial({ color: flex ? col.flex3d : col.mask3d, roughness: 0.7, metalness: 0.05 }));
     this.group.add(boardMesh);
 
     // Copper: pads (gold, as after ENIG) and traces on outer layers.
-    const gold = new THREE.MeshStandardMaterial({ color: 0xd8b14a, roughness: 0.35, metalness: 0.8 });
-    const cuTop = new THREE.MeshStandardMaterial({ color: 0x2e8b57, roughness: 0.5, metalness: 0.3 });
+    const gold = new THREE.MeshStandardMaterial({ color: col.gold3d, roughness: 0.35, metalness: 0.8 });
+    const cuTop = new THREE.MeshStandardMaterial({ color: col.trace3d, roughness: 0.5, metalness: 0.3 });
     const flat = (pts: Vec2[], z: number, mat: THREE.Material) => {
       const g = new THREE.ShapeGeometry(new THREE.Shape(pts.map(P)));
       g.translate(0, 0, z);
@@ -168,8 +175,8 @@ export class Board3D {
     }
 
     // Component bodies.
-    const body = new THREE.MeshStandardMaterial({ color: 0x23252b, roughness: 0.6 });
-    const light = new THREE.MeshStandardMaterial({ color: 0xc9b38a, roughness: 0.5 });
+    const body = new THREE.MeshStandardMaterial({ color: col.body3d, roughness: 0.6 });
+    const light = new THREE.MeshStandardMaterial({ color: col.terminal3d, roughness: 0.5 });
     for (const el of doc.nodes.values()) {
       if (el.type !== 'element') continue;
       const fpName = String(el.props.Footprint ?? '');

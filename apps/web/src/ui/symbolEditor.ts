@@ -3,6 +3,7 @@
  * Paste the table from a datasheet, adjust names / types / sides / units in the grid, watch the
  * preview, then save into the project (placed copies are redrawn) and optionally place it.
  */
+import { col, redrawOnTheme } from '../theme/theme.ts';
 import {
   SIGNAL_CLASSES,
   PIN_SIDES,
@@ -31,6 +32,7 @@ const EXAMPLE = 'Pin\tName\tType\n1\tVIN\tP\n2\tGND\tG\n3\tEN\tI\n4\tFB\tI\n5\tS
 
 /** Draw one unit with pin numbers and names, fitted into the canvas. */
 function drawUnit(c: HTMLCanvasElement, u: PartUnit): void {
+  redrawOnTheme(c, () => drawUnit(c, u));
   const dpr = Math.min(window.devicePixelRatio || 1, 2);
   const W = c.clientWidth || 220;
   const H = c.clientHeight || 180;
@@ -48,14 +50,12 @@ function drawUnit(c: HTMLCanvasElement, u: PartUnit): void {
   const pad = 3;
   const s = Math.min(W / (x1 - x0 + 2 * pad), H / (y1 - y0 + 2 * pad));
   const P = (x: number, y: number): [number, number] => [(x - (x0 + x1) / 2) * s + W / 2, (y - (y0 + y1) / 2) * s + H / 2];
-  const css = getComputedStyle(document.documentElement);
-  const ink = css.getPropertyValue('--text').trim() || '#ddd';
   for (const g of u.graphics) {
     if (g.t !== 'rect') continue;
     const [a, b] = P(g.a.x, g.a.y);
     const [c2, d] = P(g.b.x, g.b.y);
-    ctx.fillStyle = 'rgba(232,196,122,0.10)';
-    ctx.strokeStyle = '#e8c47a';
+    ctx.fillStyle = col.schBodyFill;
+    ctx.strokeStyle = col.schBody;
     ctx.lineWidth = 1.5;
     ctx.fillRect(a, b, c2 - a, d - b);
     ctx.strokeRect(a, b, c2 - a, d - b);
@@ -64,7 +64,7 @@ function drawUnit(c: HTMLCanvasElement, u: PartUnit): void {
   for (const p of u.pins) {
     const dv = dir(p.angle);
     const end = { x: p.at.x + dv.x * p.length, y: p.at.y + dv.y * p.length };
-    ctx.strokeStyle = p.type === 'power_in' || p.type === 'power_out' ? '#ff8f8f' : '#4fd6a6';
+    ctx.strokeStyle = p.type === 'power_in' || p.type === 'power_out' ? col.schPower : col.schWire;
     ctx.lineWidth = 1.2;
     ctx.beginPath();
     ctx.moveTo(...P(p.at.x, p.at.y));
@@ -72,13 +72,13 @@ function drawUnit(c: HTMLCanvasElement, u: PartUnit): void {
     ctx.stroke();
     ctx.font = `${font}px ui-monospace, Menlo, monospace`;
     // Number outside along the pin, name inside the body.
-    ctx.fillStyle = '#8f96a3';
+    ctx.fillStyle = col.schPinNumber;
     ctx.textAlign = 'center';
     ctx.textBaseline = 'bottom';
     const mid = P((p.at.x + end.x) / 2, (p.at.y + end.y) / 2);
     ctx.fillText(p.number, mid[0] + (dv.x === 0 ? font * 0.6 : 0), mid[1] - 1);
     if (p.name && p.name !== '~' && p.name !== p.number) {
-      ctx.fillStyle = ink;
+      ctx.fillStyle = col.schText;
       ctx.textBaseline = 'middle';
       const inner = P(end.x + dv.x * 0.6, end.y + dv.y * 0.6);
       ctx.textAlign = dv.x > 0.5 ? 'left' : dv.x < -0.5 ? 'right' : 'center';

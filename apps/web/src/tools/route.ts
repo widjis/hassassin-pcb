@@ -17,6 +17,8 @@
  * Dragging a single straight trace in select mode moves that segment sideways (its neighbours stretch and
  * keep their angles); it stops at other copper, or shoves it in shove mode.
  */
+import { col } from '../theme/theme.ts';
+import { readable } from '../theme/palette.ts';
 import {
   bendPath,
   piecePoints,
@@ -764,7 +766,7 @@ export class RouteTool {
     if (rat) {
       const a = S(rat.a);
       const b = S(rat.b);
-      ctx.strokeStyle = this.app.netColors.get(rat.net) ?? 'rgba(255, 255, 255, 0.95)';
+      ctx.strokeStyle = readable(this.app.netColors.get(rat.net) ?? col.ratsnestLive, col.canvasBg);
       ctx.lineWidth = 1.5;
       ctx.beginPath();
       ctx.moveTo(a.x, a.y);
@@ -778,7 +780,7 @@ export class RouteTool {
     if (this.blocked && this.preview.length) {
       const e = S(this.preview[this.preview.length - 1]!);
       const b = S(this.blocked);
-      ctx.strokeStyle = 'rgba(255, 80, 80, 0.95)';
+      ctx.strokeStyle = col.routeBlocked;
       ctx.setLineDash([5, 4]);
       ctx.lineWidth = 1.5;
       ctx.beginPath();
@@ -793,7 +795,7 @@ export class RouteTool {
       ctx.lineTo(e.x - 6, e.y + 6);
       ctx.stroke();
     }
-    ctx.strokeStyle = this.target?.uid ? 'rgba(120, 255, 170, 0.95)' : 'rgba(255, 255, 255, 0.8)';
+    ctx.strokeStyle = this.target?.uid ? col.routeTarget : col.cross;
     ctx.lineWidth = 1;
     ctx.beginPath();
     ctx.moveTo(s.x - 9, s.y);
@@ -810,7 +812,7 @@ export class RouteTool {
     ctx.font = '11px ui-monospace, Menlo, monospace';
     ctx.textAlign = 'left';
     ctx.textBaseline = 'top';
-    ctx.fillStyle = 'rgba(230, 235, 245, 0.85)';
+    ctx.fillStyle = col.canvasInk;
     const cl = CORNER_MODES.find((c) => c.mode === this.corner)!.label;
     ctx.fillText(this.active ? `${this.mode} · ${cl} · ${this.width().toFixed(2)} mm` : `${this.mode} · ${cl}`, s.x + 12, s.y + 10);
   }

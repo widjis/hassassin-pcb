@@ -31,6 +31,13 @@
             <button id="pcbKicadBtn" title="Download the board as a KiCad board file (.kicad_pcb, KiCad 9 / 10) with a .kicad_pro holding its rules, in a ZIP">Export KiCad board (.zip)</button>
             <button id="schKicadBtn" title="Download the schematic as KiCad files (.kicad_sch per sheet, a symbol library and a project file) in a ZIP">Export KiCad schematic (.zip)</button>
             <button id="netExportBtn" title="Download the schematic as a KiCad netlist, for KiCad's PCB editor (File → Import → Netlist)">Export KiCad netlist (.net)</button>
+            <div class="menu-theme"><span id="themeLabel">Theme</span>
+              <div class="seg" id="themeSeg" role="group" aria-labelledby="themeLabel">
+                <button data-theme="light" title="Light theme">Light</button>
+                <button data-theme="dark" title="Dark theme">Dark</button>
+                <button data-theme="system" title="Light or dark as the computer is set">System</button>
+              </div>
+            </div>
           </div>
         </div>
       </div>

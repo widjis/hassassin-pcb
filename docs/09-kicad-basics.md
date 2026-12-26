@@ -219,7 +219,7 @@ all of them pass.
       which KiCad's DRC reported.
     - Found on the way: selecting a thin line opened the inspector, the board moved under the pointer and the
       selection was lost at once. The board now stays where it is when a panel opens or closes.
-- [ ] **K7. Light and dark.**
+- [x] **K7. Light and dark.**
   - *Light*, *Dark* and *Follow the system*, in the app's menu, kept per user on this machine and never in
     the project file. Applied at once, without reloading.
   - Every colour of the interface comes from one named list per theme; the schematic, the board canvas,
@@ -228,6 +228,24 @@ all of them pass.
   - Acceptance: no fixed colour left outside the list (a test looks for them); text reaches WCAG AA
     contrast (4.5:1) in both themes; screenshots of every panel in both; following the system works while
     the app is open.
+  - Built (2026-12-26):
+    - File menu › *Theme*: Light, Dark, System. The choice is in the browser's storage on this machine; a
+      project file, its undo history and other people's screens are not touched. The page starts in the right
+      theme, and an open 3D view, dialog or preview is recoloured at once.
+    - One list, `apps/web/src/theme/palette.ts`: a name with its dark and its light colour. The stylesheet
+      gets them as CSS variables, the canvases and the 3D view read the same names. A test fails on a colour
+      written anywhere else in the app and on a variable that is not in the list. Exports keep their own
+      colours (the schematic PDF has its light, mono and dark themes already).
+    - Net and class colours stay as chosen in the project. On a background where one would be under 3:1 it is
+      drawn lighter or darker, on screen only; so is a teammate's colour.
+    - Contrast is tested from the list (text 4.5:1, copper and other lines 3:1) and was measured in the
+      browser on the rail's panels, both canvases' tools and the main dialogs in both themes. That found
+      texts made faint with opacity (hidden layers, resolved comments, waived findings, table headings);
+      they now use the list's dimmed colour. Disabled buttons stay faint.
+    - Found on the way: in the Parts panel the previews of symbol and footprint lay over the panel's heading.
+      They are in their place now.
+    - Not opened in the browser: the review dialog of a part an agent prepared, and a conversation with an
+      agent signed in. Both take their colours from the same list.
 
 ### Milestone KM3 — everyday work
 
