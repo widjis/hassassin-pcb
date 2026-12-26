@@ -51,7 +51,7 @@ args = ["/ABS/PATH/hassassin-pcb/apps/cli/bin/hassassin.mjs", "mcp"]
 
 ### Live projects
 
-Besides a `.hpcb` path, `project` can be a **share link** from the Share button, for example
+Besides a `.hpcb` path, `project` can be a **share link** from the *Invite others* button, for example
 `http://localhost:5178/?p=<id>&t=<token>`. The agent then joins the live session as a collaborator
 labelled *agent* (set its name with the `HASSASSIN_AGENT_NAME` environment variable). Its edits
 show up immediately for everyone who has the project open, and *view* / *comment* links cannot be
@@ -124,7 +124,8 @@ between blocks.
 
 Besides Claude Code / Codex over MCP, Hassassin has its own agent that uses the same tools:
 
-- **On the web:** the *Agent* tab of a project that has been *Shared*. It shows a task list, each tool
+- **On the web:** the *Agent* tab of the open project; no sharing is needed (see [Private local
+  projects](07-desktop-app.md)). It shows a task list, each tool
   step with its result, and formatted replies. Everyone who has the project open sees the agent's
   conversation live.
 - **In the CLI:** `hassassin agent board.hpcb "add a status LED on 3V3" -o board.hpcb`, or with a share
@@ -156,7 +157,7 @@ Notes:
   card with buttons and a free answer; the answers go back as the next message. Both work with every
   backend (the MCP server offers them to Claude Code and Codex).
 - **New project** asks *AI Full* or *AI Assisted*. AI Full opens a wizard (what to build, requirements,
-  limits for the agent's choices, the AI to use), shares the project and starts the agent, which works one
+  limits for the agent's choices, the AI to use), creates the project and starts the agent, which works one
   stage at a time (requirements, schematic, components, layout, review) and stops after each with
   `finish_stage`; the Agent tab shows *Continue to <next stage>* and *Change something*. The mode is in the
   Project panel.

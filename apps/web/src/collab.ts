@@ -1,5 +1,7 @@
 /**
- * Browser side of collaboration: identity, sharing, joining, presence, versions.
+ * Browser side of the server: private local projects (D1), inviting others, joining, presence, versions.
+ * Every project opened in the app is also open on the local server, where the agent joins it; nothing
+ * about it leaves the machine until others are invited.
  * The server is reached on the same origin (/api, /ws); Vite proxies them in development.
  */
 import { SyncClient, type Cursor, type Role, type User, type VersionInfo } from '@hassassin/sync';
@@ -37,6 +39,8 @@ export interface Session {
   token: string;
   /** All share links, known only to whoever created the project in this browser. */
   tokens?: Record<Role, string>;
+  /** Private to this machine: no links. */
+  local?: boolean;
 }
 
 const wsUrl = () => `${location.protocol === 'https:' ? 'wss' : 'ws'}://${location.host}/ws`;
@@ -57,10 +61,46 @@ export function knownTokens(id: string): Record<Role, string> | null {
   }
 }
 
+/** The address of a private local project: its id only, the key stays in this browser. */
+const localLink = (id: string) => `${location.origin}${location.pathname}?p=${encodeURIComponent(id)}`;
+const LOCAL = 'hassassin:local:';
+/** What this browser keeps of a local project: its key, and the change the last saved file has. */
+interface LocalEntry {
+  token: string;
+  name: string;
+  at: number;
+  savedSeq: number;
+}
+export function localEntry(id: string): LocalEntry | null {
+  try {
+    return JSON.parse(localStorage.getItem(LOCAL + id) ?? 'null');
+  } catch {
+    return null;
+  }
+}
+function keepLocal(id: string, e: LocalEntry | null): void {
+  try {
+    if (e) localStorage.setItem(LOCAL + id, JSON.stringify(e));
+    else localStorage.removeItem(LOCAL + id);
+  } catch {
+    /* storage blocked: the project stays open in this tab, but not after a reload */
+  }
+}
+/** Link to a project made by a fork or copy, as this browser opens it. */
+export const openLink = (s: Session) => (s.local ? localLink(s.id) : shareLink(s.id, s.token));
+
+class HttpError extends Error {
+  status: number;
+  constructor(message: string, status: number) {
+    super(message);
+    this.status = status;
+  }
+}
+
 async function api<T>(path: string, init?: RequestInit): Promise<T> {
   const r = await fetch(path, { ...init, headers: { 'content-type': 'application/json', ...(init?.headers ?? {}) } });
   const data = await r.json().catch(() => ({}));
-  if (!r.ok) throw new Error((data as { error?: string }).error ?? `HTTP ${r.status}`);
+  if (!r.ok) throw new HttpError((data as { error?: string }).error ?? `HTTP ${r.status}`, r.status);
   return data as T;
 }
 
@@ -71,6 +111,15 @@ export class Collab {
   private lastSent = 0;
   private pendingCursor: Cursor | null = null;
   private timer = 0;
+  /**
+   * Why the open project has no local copy on the server: the server is not running ("offline"), or it runs
+   * on another machine ("remote"), where a project is only put by sharing it.
+   */
+  problem: 'offline' | 'remote' | null = null;
+  /** The opening of the current document on the local server, while it runs and after. */
+  private opening: Promise<void> = Promise.resolve();
+  /** Counts the documents opened, so a slow upload of the previous one is dropped. */
+  private generation = 0;
 
   constructor(app: App) {
     this.app = app;
@@ -79,6 +128,99 @@ export class Collab {
 
   get client(): SyncClient | null {
     return this.app.collab;
+  }
+
+  /**
+   * A document is being opened or created in this tab: leave the project before it (it stays on the server as
+   * it was) and open the new one as a private local project, once the document is in place.
+   */
+  opened(): void {
+    this.leave();
+    this.problem = null;
+    history.replaceState(null, '', location.pathname);
+    this.opening = new Promise<void>((r) => setTimeout(r, 0)).then(() => this.openLocal());
+  }
+
+  /** Open the current document on the local server again (after it was started). */
+  retry(): Promise<void> {
+    this.opening = this.openLocal();
+    return this.opening;
+  }
+
+  /** Wait until the open document is on a server: the local one, or a shared project on a remote one. */
+  async ready(): Promise<void> {
+    await this.opening;
+    if (this.session) return;
+    if (this.problem === 'remote') await this.share();
+    else await this.retry();
+    if (!this.session) throw new Error('The local server is not running (pnpm run server).');
+  }
+
+  private async openLocal(): Promise<void> {
+    if (!this.app.doc || this.session) return;
+    const generation = ++this.generation;
+    this.user = identity();
+    // Edits made while the document is on its way are kept and sent once connected; the document in the tab,
+    // with its undo history, stays the one in use.
+    const client = new SyncClient({ url: wsUrl(), project: '', user: this.user, target: this.app.syncTarget(), adopt: true });
+    client.startRecording();
+    const name = this.app.fileName || 'Untitled';
+    try {
+      const body = `{"local":true,"name":${JSON.stringify(name)},"doc":${this.app.serialize()}}`;
+      const r = await api<{ id: string; tokens: { edit: string } }>('/api/projects', { method: 'POST', body });
+      if (generation !== this.generation) return client.close();
+      keepLocal(r.id, { token: r.tokens.edit, name, at: Date.now(), savedSeq: 0 });
+      client.bind(r.id, r.tokens.edit);
+      await this.connect(client, { id: r.id, token: r.tokens.edit, local: true });
+      this.problem = null;
+    } catch (e) {
+      client.close();
+      if (generation !== this.generation) return;
+      this.app.collab = null;
+      this.session = null;
+      this.problem = e instanceof HttpError && e.status === 403 ? 'remote' : 'offline';
+      this.app.emit('collab');
+    }
+  }
+
+  /** Invite others: the local project gets its links (the same project, its history and agent chats go on). */
+  async invite(): Promise<Session> {
+    const s = this.session;
+    if (!s?.local) return this.share();
+    this.user = identity(true);
+    const r = await api<{ id: string; tokens: Record<Role, string> }>(`/api/projects/${s.id}/invite?${this.q()}`, { method: 'POST' });
+    const next: Session = { id: r.id, token: r.tokens.edit, tokens: r.tokens };
+    remember(next);
+    keepLocal(s.id, null);
+    // Connect again: others see the name just given, and the project is no longer a local one.
+    await this.client?.flush();
+    await this.join(next.id, next.token);
+    return next;
+  }
+
+  /** The project was saved to a file: a reload knows whether it has changed since. */
+  saved(): void {
+    const s = this.session;
+    const e = s?.local ? localEntry(s.id) : null;
+    if (s && e && this.client) keepLocal(s.id, { ...e, savedSeq: this.client.seq + this.client.pendingCount });
+  }
+
+  /** Open a private local project of this browser again (after a reload). */
+  async joinLocal(id: string): Promise<void> {
+    const e = localEntry(id);
+    if (!e) throw new Error('It is private to the browser it was opened in.');
+    this.leave();
+    this.user = identity();
+    const client = new SyncClient({ url: wsUrl(), project: id, token: e.token, user: this.user, target: this.app.syncTarget() });
+    try {
+      await this.connect(client, { id, token: e.token, local: true });
+    } catch (err) {
+      client.close();
+      this.leave();
+      throw err;
+    }
+    this.app.dirty = client.seq > e.savedSeq;
+    this.app.emit('mode');
   }
 
   /** Upload the open document as a new shared project and connect as its editor. */
@@ -97,14 +239,26 @@ export class Collab {
     this.leave();
     if (!this.user.name || this.user.name.startsWith('Guest ')) this.user = identity(true);
     const client = new SyncClient({ url: wsUrl(), project: id, token, user: this.user, target: this.app.syncTarget() });
+    await this.connect(client, { id, token, ...(knownTokens(id) ? { tokens: knownTokens(id)! } : {}) });
+  }
+
+  private async connect(client: SyncClient, session: Session): Promise<void> {
     this.app.collab = client;
-    this.session = { id, token, ...(knownTokens(id) ? { tokens: knownTokens(id)! } : {}) };
+    this.session = session;
     client.on('status', () => this.app.emit('collab'));
     client.on('presence', () => {
       this.app.emit('presence');
       this.app.requestRender();
     });
-    client.on('rejected', (r) => this.app.say(`Not saved: ${r.label} — ${r.reason}`));
+    client.on('rejected', (r) => {
+      // The server no longer has this local project (its data was removed): open it again from this tab.
+      if (session.local && r.reason === 'No such project' && this.app.collab === client && client.clientId) {
+        this.leave();
+        void this.retry();
+        return;
+      }
+      this.app.say(`Not saved: ${r.label} — ${r.reason}`);
+    });
     client.on('reset', (r) => this.app.say(r.reason));
     let lastToast = 0;
     client.on('remote', (r) => {
@@ -114,17 +268,18 @@ export class Collab {
       }
     });
     client.on('welcome', ({ role, project }) => {
+      if (!project.local) this.app.dirty = false;
       this.app.fileName = project.name;
-      this.app.dirty = false;
       if (role !== 'edit') this.app.say(role === 'view' ? 'You can view this project.' : 'You can view and comment on this project.');
       this.app.emit('collab');
     });
     await client.connect();
-    history.replaceState(null, '', shareLink(id, token));
+    history.replaceState(null, '', openLink(session));
     this.app.emit('collab');
   }
 
   leave(): void {
+    this.generation++;
     this.app.collab?.close();
     this.app.collab = null;
     this.session = null;
@@ -160,7 +315,11 @@ export class Collab {
     return api<{ ok: boolean }>(`/api/projects/${this.session!.id}/restore?${this.q()}`, { method: 'POST', body: JSON.stringify({ versionId, author: this.user.name }) });
   }
   async fork(name: string, withHistory: boolean): Promise<Session> {
-    const r = await api<{ id: string; tokens: Record<Role, string> }>(`/api/projects/${this.session!.id}/fork?${this.q()}`, { method: 'POST', body: JSON.stringify({ name, history: withHistory }) });
+    const r = await api<{ id: string; local?: boolean; tokens: Record<Role, string> }>(`/api/projects/${this.session!.id}/fork?${this.q()}`, { method: 'POST', body: JSON.stringify({ name, history: withHistory }) });
+    if (r.local) {
+      keepLocal(r.id, { token: r.tokens.edit, name, at: Date.now(), savedSeq: -1 });
+      return { id: r.id, token: r.tokens.edit, local: true };
+    }
     const s: Session = { id: r.id, token: r.tokens.edit, tokens: r.tokens };
     remember(s);
     return s;

@@ -72,7 +72,7 @@ import { type WaivedViolation,
 } from '@hassassin/core';
 import { importKicadPcb, importKicadSchematic, type LayerInfo } from '@hassassin/kicad-import';
 import { buildFab, fabZip } from '@hassassin/fab';
-import { commentsContainer, opsAllowed, type SyncClient, type SyncTarget } from '@hassassin/sync';
+import { commentsContainer, ensureComments, opsAllowed, type SyncClient, type SyncTarget } from '@hassassin/sync';
 import { cssColor, HIGHLIGHT, layerColor, QUERY_HIGHLIGHT, type RGBA } from './render/colors.ts';
 import { GLRenderer, screenToWorld, worldToScreen, type View } from './render/gl.ts';
 import { HOLES, highlightTris, netColorTris, SceneCache } from './render/scene.ts';
@@ -121,6 +121,8 @@ export class App {
   space: Space = 'layout';
   /** Live collaboration session, when the project is opened from a server. */
   collab: SyncClient | null = null;
+  /** Id and key of the project on the server, for links to what the server keeps of it. */
+  projectAuth: () => { id: string; token: string } | null = () => null;
   /** Next canvas click places a comment. */
   commentMode = false;
   focusedComment: string | null = null;
@@ -315,10 +317,12 @@ export class App {
   }
 
   private setDoc(doc: Doc, layers: LayerInfo[], name: string, stats: Record<string, number>, keepView = false): void {
-    // A project opened or created here (not a copy from the collaboration server): listeners leave the
-    // shared project first, before this document takes the old one's place.
+    // A project opened or created here (not a copy from the server): listeners leave the previous project
+    // first, before this document takes the old one's place, and then open this one on the local server.
     if (!keepView) this.emit('opened');
     const keep = keepView && this.doc ? { view: { ...this.view }, space: this.space, visible: new Set(this.visible), selection: [...this.selection] } : null;
+    // As the server keeps it, so an opened document and its local project (D1) are the same from the start.
+    ensureComments(doc);
     this.doc = doc;
     this.layers = layers;
     this.copper = layers.filter((l) => l.kind === 'copper').map((l) => l.name);
@@ -402,7 +406,7 @@ export class App {
     this.updateRatsnest();
     this.runDrcSoon();
     if (this.queryText) this.runQuery(this.queryText);
-    if (!this.collab) this.dirty = true;
+    if (!this.collab || this.collab.project?.local) this.dirty = true;
     this.emit('change');
     if ([...res.touched].some((u) => this.doc!.nodes.get(u)?.type === 'comment') || res.global) this.emit('comments');
     if (res.global) this.emit('rules');
@@ -517,7 +521,7 @@ export class App {
 
   addComment(anchor: { space: Space; sheet?: string; x: number; y: number }, text: string, author: string, color: string, blocking = false): void {
     const c = this.doc ? commentsContainer(this.doc) : undefined;
-    if (!c) return this.say('Comments need a shared project: click Share first.');
+    if (!c) return this.say('Comments need the local server (pnpm run server).');
     const uid = newUid('cm');
     if (
       this.apply('Comment', [

@@ -1,10 +1,10 @@
 /**
- * Collaboration UI: the top-bar presence strip with the Share button, the share dialog,
+ * Collaboration UI: the top-bar presence strip with the Invite button, the invite dialog,
  * the Comments tab and the History tab.
  */
 import type { DocNode } from '@hassassin/core';
 import type { App } from '../app.ts';
-import { shareLink, type Collab } from '../collab.ts';
+import { openLink, shareLink, type Collab } from '../collab.ts';
 import { clear, h } from './dom.ts';
 
 const initials = (name: string) =>
@@ -28,7 +28,15 @@ export function mountCollabBar(app: App, collab: Collab, root: HTMLElement, onSh
     clear(root);
     const c = app.collab;
     if (!c) {
-      root.append(h('button', { class: 'share-btn', title: 'Put this project on the collaboration server and invite others', onclick: onShare }, 'Share'));
+      root.append(h('button', { class: 'share-btn', title: 'Put this project on the server and invite others', onclick: onShare, ...(app.doc ? {} : { disabled: true }) }, 'Invite others'));
+      return;
+    }
+    if (collab.session?.local) {
+      // A private project of this machine (D1): nobody else to show, except the agent at work.
+      root.append(h('span', { class: `live-dot ${c.status}`, title: c.status === 'online' ? 'Private: only on this machine' : c.status }));
+      const agents = [...c.peers.values()].filter((p) => p.user.kind === 'agent');
+      if (agents.length) root.append(h('div', { class: 'avatars' }, ...agents.map((p) => h('span', { class: 'avatar agent', style: `background:${p.user.color}`, title: `${p.user.name} (agent)` }, '⚙'))));
+      root.append(h('button', { class: 'share-btn', title: 'This project is private to this machine. Invite others to work on it together', onclick: onShare }, 'Invite others'));
       return;
     }
     const dot = h('span', { class: `live-dot ${c.status}`, title: c.status === 'online' ? `Live · ${c.role}` : c.status });
@@ -40,9 +48,9 @@ export function mountCollabBar(app: App, collab: Collab, root: HTMLElement, onSh
     }
     root.append(dot, avatars);
     if (c.role !== 'edit') root.append(h('span', { class: 'role-tag' }, c.role === 'view' ? 'view only' : 'can comment'));
-    root.append(h('button', { class: 'share-btn', onclick: onShare }, 'Share'));
+    root.append(h('button', { class: 'share-btn', onclick: onShare }, 'Invite others'));
   };
-  for (const ev of ['collab', 'presence'] as const) app.on(ev, render);
+  for (const ev of ['collab', 'presence', 'doc'] as const) app.on(ev, render);
   render();
 }
 
@@ -56,25 +64,24 @@ export function openShareDialog(app: App, collab: Collab): void {
 
   const render = async () => {
     clear(box);
-    box.append(h('div', { class: 'modal-head' }, h('strong', {}, 'Share project'), h('button', { onclick: close }, '×')));
-    if (!app.collab || !collab.session) {
+    box.append(h('div', { class: 'modal-head' }, h('strong', {}, 'Invite others'), h('button', { onclick: close }, '×')));
+    if (!app.collab || !collab.session || collab.session.local) {
       box.append(
-        h('p', { class: 'dim' }, 'Sharing puts a copy of this project on the collaboration server. Everyone with a link works on the same live project; every change is kept in its history.'),
+        h('p', { class: 'dim' }, collab.session?.local ? 'This project is private: only this machine can open it. Inviting others gives it links; everyone with a link who can reach this server works on the same live project, and sees its agent chats.' : 'This puts a copy of the project on the server. Everyone with a link works on the same live project; every change is kept in its history.'),
         h(
           'button',
           {
             class: 'btn primary',
             onclick: async () => {
               try {
-                box.append(h('div', { class: 'dim' }, 'Uploading…'));
-                await collab.share();
+                await collab.invite();
                 render();
               } catch (e) {
-                box.append(h('div', { class: 'err-text' }, `Could not share: ${(e as Error).message}. Is the collaboration server running (pnpm run server)?`));
+                box.append(h('div', { class: 'err-text' }, `Could not make the links: ${(e as Error).message}. Is the server running (pnpm run server)?`));
               }
             },
           },
-          'Share this project',
+          'Create invite links',
         ),
       );
       return;
@@ -119,7 +126,7 @@ export function mountComments(app: App, collab: Collab, root: HTMLElement, focus
   const render = () => {
     clear(root);
     if (!app.collab) {
-      root.append(h('div', { class: 'empty' }, 'Comments live with a shared project. Click Share in the top bar, then press C (or the button below) and click on the board or schematic.'));
+      root.append(h('div', { class: 'empty' }, 'Comments are kept by the local server. Open or create a project with the server running (pnpm run server), then press C and click on the board or schematic.'));
       return;
     }
     const threads = app.comments();
@@ -188,7 +195,7 @@ export function mountHistory(app: App, collab: Collab, root: HTMLElement): void 
   const render = async () => {
     clear(root);
     if (!app.collab || !collab.session) {
-      root.append(h('div', { class: 'empty' }, 'Version history is kept by the collaboration server. Share the project to start it. Undo/redo (Cmd/Ctrl+Z) always works locally.'));
+      root.append(h('div', { class: 'empty' }, 'Version history is kept by the local server. Open or create a project with the server running (pnpm run server). Undo/redo (Cmd/Ctrl+Z) always works.'));
       return;
     }
     const info = await collab.info().catch((e) => (root.append(h('div', { class: 'err-text' }, (e as Error).message)), null));
@@ -227,11 +234,11 @@ export function mountHistory(app: App, collab: Collab, root: HTMLElement): void 
       h('div', { style: 'display:flex;gap:6px;flex-wrap:wrap' },
         h('button', { onclick: async () => {
           const s = await collab.fork(`${app.fileName} (fork)`, true);
-          if (confirm('Fork created (with history). Open it now?')) location.href = shareLink(s.id, s.token);
+          if (confirm('Fork created (with history). Open it now?')) location.href = openLink(s);
         } }, 'Fork (keep history)'),
         h('button', { onclick: async () => {
           const s = await collab.fork(`${app.fileName} (copy)`, false);
-          if (confirm('Clone created (fresh history). Open it now?')) location.href = shareLink(s.id, s.token);
+          if (confirm('Clone created (fresh history). Open it now?')) location.href = openLink(s);
         } }, 'Clone'),
       ),
     );

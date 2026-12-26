@@ -4,7 +4,7 @@
  * The server orders every change: clients apply their own edits immediately, send them,
  * and replay them on top of whatever the server broadcast in between.
  */
-import type { Doc, DocFile, DocNode, Op } from '@hassassin/core';
+import { applyOps, newUid, type Doc, type DocFile, type DocNode, type Op } from '@hassassin/core';
 
 export type Role = 'edit' | 'comment' | 'view';
 
@@ -45,6 +45,8 @@ export interface ProjectInfo {
   createdAt: string;
   forkedFrom?: string;
   publicRole: Role | 'none';
+  /** A private project of this machine (D1): only this machine can open it, until others are invited. */
+  local?: boolean;
 }
 
 // client → server
@@ -78,6 +80,15 @@ export function commentsContainer(doc: Doc): DocNode | undefined {
     if (n?.type === 'container' && n.name === COMMENTS_CONTAINER) return n;
   }
   return undefined;
+}
+
+/** Add the comments container when a document has none. */
+export function ensureComments(doc: Doc): void {
+  if (commentsContainer(doc)) return;
+  const root = doc.nodes.get(doc.rootId)!;
+  applyOps(doc, [
+    { op: 'add', parent: doc.rootId, index: root.children.length, tree: { nodes: [{ uid: newUid('comments'), type: 'container', name: COMMENTS_CONTAINER, props: {}, rules: [], parent: doc.rootId, children: [] }] } },
+  ]);
 }
 
 const isCommentish = (doc: Doc, uid: string) => {

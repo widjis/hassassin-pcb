@@ -51,7 +51,7 @@ Part of the [Hassassin Mechatronics](https://github.com/widjis/hassassin-mechatr
 ```sh
 pnpm install
 pnpm dev        # http://localhost:5178 — open a .kicad_pcb with the Open button or by drag-and-drop
-pnpm run server # collaboration server on :5179 (Vite proxies /api and /ws to it); needed for Share and the Agent tab
+pnpm run server # local server on :5179 (Vite proxies /api and /ws to it); needed for the Agent tab, comments, history and inviting others
                 # (use `pnpm run server`: `pnpm server` is a built-in pnpm command)
 pnpm start      # production: builds the web app, then one process serves the app and collaboration on :5179
 pnpm test       # unit tests (set KICAD_PROJECT_DIR=/path/to/kicad/project to also test a real project)
@@ -73,7 +73,7 @@ To use the Claude API backend of the agent, put `ANTHROPIC_API_KEY=…` in a `.e
 - `packages/sync` — collaboration protocol and client.
 - `apps/web` — the web editor (WebGL2 layout, Canvas2D schematic, panels, collaboration).
 - `apps/cli` — the `hassassin` CLI and MCP server.
-- `apps/server` — the collaboration server (HTTP + WebSocket, storage in `.data/`), team library and agent backends.
+- `apps/server` — the local and collaboration server (HTTP + WebSocket, storage in `.data/`), team library and agent backends.
 
 ## License
 

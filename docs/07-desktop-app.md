@@ -54,7 +54,7 @@ criteria that can be checked; an item is done only when all of them pass.
 
 ### Milestone DM1 — local-first projects and chats
 
-- [ ] **D1. The agent works on a project without sharing it.**
+- [x] **D1. The agent works on a project without sharing it.**
   - Every project open in the app is also open on the local server as a **private local project** (no share
     link, no tokens shown, reachable only from this machine), so the agent joins it as today's collaborator
     does: edits live, undoable, visible in History.
@@ -64,6 +64,32 @@ criteria that can be checked; an item is done only when all of them pass.
   - Acceptance: File → New project, then a message to the agent: the agent reads the new, empty project and
     edits it, with no Share step; the old project is untouched; nothing is sent to another host (checked
     with the server's request log).
+  - *Built (2026-12-26). DM1 was started on the owner's word ("Ya, mulai D1") with A4, A5, A6, A8 and A11 of
+    [06-agent-plugins.md](06-agent-plugins.md) still open.*
+    - **Local projects:** New project and Open (also drag-and-drop and `?board=`) upload the document to the
+      server as a project marked `local`. The open document stays in use with its undo history; edits made
+      while it uploads are sent after it. The address is `?p=<id>` without a token: the key stays in this
+      browser, so a reload opens the project again, and the app shows no link.
+    - **Only this machine:** the server answers for a local project only when the connection, the `Host` and
+      the `Origin` are all loopback (a reverse proxy, another web site or a rebound DNS name is refused, even
+      with the key). Copies of a local project are local; it cannot be made public.
+    - **"Share" is now "Invite others":** until D9 it opens the same project to links on the same server, as
+      sharing did in v0.4.0. On a server on another machine, where local projects are refused, it uploads the
+      project as before.
+    - **Without a server** the editor works as before; the Agent tab says so and "Try again" opens the
+      project, with the edits made meanwhile.
+    - **Agent tab:** switching projects no longer shows the previous project's conversation or its "working"
+      state; that agent finishes in its own project. Its later messages are not in the browser's copy of
+      the chat (D3 stores chats with the project).
+    - **Disk:** local projects opened over 7 days ago and never changed are removed when the server starts.
+    - **Fixed on the way:** two changes arriving together could be announced in the other order than they
+      were applied, leaving the editors different from the server; changes of a project now run in turn.
+    - Tests: `apps/server/test/localProjects.test.ts` (6), and the order of changes in `sync.test.ts`.
+      Browser check with a scripted model: new project → message → C1 added with no Share step; a second
+      project empty, the first unchanged; reload, invite, open a file, server stopped and started; every
+      request of the page went to `localhost`. Not checked with a real model.
+    - Limits: a local project can be opened again only from its address in the same browser (the list of
+      recent projects is D4); its agent still sends the design to the model provider the user chose.
 - [ ] **D2. A project on disk with its own data.**
   - A project is a `.hpcb` file with a companion folder (owner's choice) next to it (`<name>.hassassin/`) holding what belongs
     to the project but not to the design: agent chats (D3), the plugin call log (A1), stored datasheets (A3),

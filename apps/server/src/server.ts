@@ -2,12 +2,13 @@
  * Collaboration server: HTTP API + WebSocket sync + (optionally) the built web app.
  *
  * HTTP (JSON):
- *   POST /api/projects                     {name, doc}         → {id, tokens}
+ *   POST /api/projects                     {name, doc, local?} → {id, tokens}   (local: this machine only)
  *   GET  /api/projects/:id?token=…                             → {project, role, versions}
  *   GET  /api/projects/:id/file?token=…                        → .hpcb
  *   POST /api/projects/:id/versions?token= {name}              → version        (edit)
  *   POST /api/projects/:id/restore?token=  {versionId}         → ok             (edit)
  *   POST /api/projects/:id/fork?token=     {name, history}     → {id, tokens}   (any role)
+ *   POST /api/projects/:id/invite?token=                     → {id, tokens}   (edit; a local project gets links)
  *   POST /api/projects/:id/public?token=   {role}              → ok             (edit)
  *   GET  /api/library/parts?q=             search (team library + installed KiCad libraries)
  *   GET  /api/library/part?id=              → part
@@ -114,10 +115,24 @@ const modelToolName = (plugin: string, tool: string) => `${plugin}__${tool}`.rep
 /** Requests from this machine (the CLI backends and sign-in act on the local user's accounts). */
 const isLocal = (req: IncomingMessage) => ['127.0.0.1', '::1', '::ffff:127.0.0.1'].includes(req.socket.remoteAddress ?? '');
 
+/**
+ * Requests that really come from a program or page on this machine: the connection, the host it asked for and
+ * the page it came from are all loopback. A reverse proxy, another site in the browser or a rebound DNS name
+ * is not, although its connection is local. Private local projects (D1) open only to these.
+ */
+const LOOPBACK = /^(localhost|[\w-]+\.localhost|127\.0\.0\.1|\[::1\])(:\d+)?$/i;
+export const fromThisMachine = (req: IncomingMessage) => {
+  if (!isLocal(req) || !LOOPBACK.test(req.headers.host ?? '')) return false;
+  const origin = req.headers.origin;
+  return !origin || LOOPBACK.test(origin.replace(/^https?:\/\//i, ''));
+};
+
 const MIME: Record<string, string> = { '.html': 'text/html; charset=utf-8', '.js': 'text/javascript', '.css': 'text/css', '.svg': 'image/svg+xml', '.json': 'application/json', '.wasm': 'application/wasm', '.png': 'image/png', '.ico': 'image/x-icon' };
 
 export async function startServer(opts: ServerOptions) {
   const store = new Store(opts.dataDir);
+  /** What a request may do on a project; a private local project does not exist for other machines. */
+  const access = (req: IncomingMessage, lp: LiveProject, tok?: string): Role | null => (lp.meta.local && !fromThisMachine(req) ? null : store.roleFor(lp, tok));
   const log = opts.log ?? (() => {});
   const rooms = new Map<string, Set<Client>>();
   let nextClient = 1;
@@ -305,7 +320,7 @@ export async function startServer(opts: ServerOptions) {
     if (!id || !store.exists(id)) return json(res, 404, { error: 'No such project' });
     const tok = url.searchParams.get('token') ?? '';
     const lp = await store.get(id);
-    const role = store.roleFor(lp, tok);
+    const role = access(req, lp, tok);
     if (!role) return json(res, 403, { error: 'This link does not give access to the project.' });
     const b = await body(req);
     if (parts[3] === 'stop') {
@@ -777,7 +792,7 @@ export async function startServer(opts: ServerOptions) {
       const b = await body(req);
       // Publishing needs an edit link of some project on this server (there are no accounts yet).
       const pid = String(b.project ?? '');
-      if (!pid || !store.exists(pid) || store.roleFor(await store.get(pid), String(b.token ?? '')) !== 'edit') return json(res, 403, { error: 'Publishing to the team library needs an edit link of a shared project.' });
+      if (!pid || !store.exists(pid) || access(req, await store.get(pid), String(b.token ?? '')) !== 'edit') return json(res, 403, { error: 'Publishing to the team library needs edit access to a project on this server.' });
       const author = String(b.author ?? 'someone').slice(0, 40);
       const fp = b.footprint ? await team.publishFootprint(b.footprint as never) : null;
       const part = await team.publishPart(b.part as never, author);
@@ -813,15 +828,19 @@ export async function startServer(opts: ServerOptions) {
     const tok = url.searchParams.get('token') ?? undefined;
     if (req.method === 'POST' && parts.length === 2 && parts[1] === 'projects') {
       const b = await body(req);
+      const local = b.local === true;
+      if (local && !fromThisMachine(req)) return json(res, 403, { error: 'Private local projects are only for the machine the server runs on.' });
       const doc = fromFile(b.doc as DocFile);
-      const r = await store.create(String(b.name ?? 'Untitled'), doc);
-      log(`created project ${r.meta.id} "${r.meta.name}"`);
+      const r = await store.create(String(b.name ?? 'Untitled'), doc, undefined, local);
+      log(`${local ? 'opened local' : 'created'} project ${r.meta.id} "${r.meta.name}"`);
+      // A local project has no links to hand out: only the key this page works with.
+      if (local) return json(res, 201, { id: r.meta.id, name: r.meta.name, local, tokens: { edit: r.tokens.edit } });
       return json(res, 201, { id: r.meta.id, name: r.meta.name, tokens: r.tokens });
     }
     const id = parts[2];
     if (parts[1] !== 'projects' || !id || !store.exists(id)) return json(res, 404, { error: 'No such project' });
     const lp = await store.get(id);
-    const role = store.roleFor(lp, tok);
+    const role = access(req, lp, tok);
     if (!role) return json(res, 403, { error: 'This link does not give access to the project.' });
     const action = parts[3];
     const needEdit = () => {
@@ -856,10 +875,18 @@ export async function startServer(opts: ServerOptions) {
     if (req.method === 'POST' && action === 'fork') {
       const b = await body(req);
       const r = await store.fork(lp, String(b.name ?? `${lp.meta.name} (copy)`), b.history !== false);
-      return json(res, 201, { id: r.meta.id, name: r.meta.name, tokens: r.tokens });
+      return json(res, 201, { id: r.meta.id, name: r.meta.name, ...(r.meta.local ? { local: true, tokens: { edit: r.tokens.edit } } : { tokens: r.tokens }) });
+    }
+    if (req.method === 'POST' && action === 'invite') {
+      // "Invite others" (D1): from now on the project's links open it for others too.
+      if (needEdit()) return;
+      const tokens = await store.invite(lp);
+      log(`project ${lp.meta.id} is open to others by link`);
+      return json(res, 200, { id: lp.meta.id, name: lp.meta.name, tokens });
     }
     if (req.method === 'POST' && action === 'public') {
       if (needEdit()) return;
+      if (lp.meta.local) return json(res, 409, { error: 'This project is private to this machine. Invite others first.' });
       const b = await body(req);
       const r = String(b.role);
       if (!['none', 'view', 'comment'].includes(r)) return json(res, 400, { error: 'role must be none, view or comment' });
@@ -888,6 +915,9 @@ export async function startServer(opts: ServerOptions) {
     }
   };
 
+  const pruned = await store.pruneUntouched(7 * 24 * 3600 * 1000);
+  if (pruned) log(`removed ${pruned} local project(s) opened over a week ago and never changed`);
+
   const http = createServer(async (req, res) => {
     const url = new URL(req.url ?? '/', 'http://localhost');
     try {
@@ -903,7 +933,7 @@ export async function startServer(opts: ServerOptions) {
   });
 
   const wss = new WebSocketServer({ server: http, path: '/ws', maxPayload: 64 * 1024 * 1024 });
-  wss.on('connection', (ws) => {
+  wss.on('connection', (ws, req) => {
     let client: Client | null = null;
     const send = (m: ServerMsg) => ws.readyState === 1 && ws.send(JSON.stringify(m));
     // One message at a time per connection keeps transactions in order.
@@ -921,7 +951,7 @@ export async function startServer(opts: ServerOptions) {
           if (client) return;
           if (!store.exists(msg.project)) return send({ t: 'error', message: 'No such project' });
           const lp = await store.get(msg.project);
-          const role = store.roleFor(lp, msg.token);
+          const role = access(req, lp, msg.token);
           if (!role) return send({ t: 'error', message: 'This link does not give access to the project.' });
           const user: User = { id: String(msg.user?.id ?? 'anon').slice(0, 64), name: String(msg.user?.name ?? 'Anonymous').slice(0, 40), color: String(msg.user?.color ?? '#999999').slice(0, 16), kind: msg.user?.kind === 'agent' ? 'agent' : 'person' };
           const id = `c${nextClient++}`;

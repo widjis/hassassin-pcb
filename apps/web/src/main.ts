@@ -138,6 +138,8 @@ const save = () => {
   a.click();
   setTimeout(() => URL.revokeObjectURL(a.href), 1000);
   app.dirty = false;
+  collab.saved();
+  app.emit('mode');
   app.say(`Saved ${a.download}`);
 };
 
@@ -541,15 +543,10 @@ $('newBtn').addEventListener('click', () => openNewProjectDialog(app, collab, lo
 // ---- collaboration ----
 const collab = new Collab(app);
 (window as unknown as { collab: Collab }).collab = collab;
-// New project / Open: the shared project stays as it was on the server; this tab leaves it (its link, its
-// agent chats), so neither edits nor the agent reach the old project. Share again to work with others.
-app.on('opened', () => {
-  if (!collab.session && !app.collab) return;
-  const was = app.fileName;
-  collab.leave();
-  history.replaceState(null, '', location.pathname);
-  setTimeout(() => app.say(`Left the shared project “${was}”. This project is local: Share it to work with others or with the agent.`), 0);
-});
+app.projectAuth = () => (app.collab && collab.session ? { id: collab.session.id, token: collab.session.token } : null);
+// New project / Open: the previous project stays as it was on the server; this tab leaves it (its link, its
+// agent chats), so neither edits nor the agent reach it, and the new one opens as a private local project (D1).
+app.on('opened', () => collab.opened());
 mountCollabBar(app, collab, $('collabBar'), () => openShareDialog(app, collab));
 const focusComment = (c: DocNode) => {
   app.focusedComment = c.uid;
@@ -593,7 +590,7 @@ let lastCursor: { space: 'layout' | 'schematic'; sheet?: string; x: number; y: n
 const placeComment = (space: 'layout' | 'schematic', p: Vec2, sheet?: string) => {
   app.commentMode = false;
   app.emit('comments');
-  if (!app.collab) return app.say('Share the project first; comments are stored on the collaboration server.');
+  if (!app.collab) return app.say('Comments need the local server (pnpm run server).');
   const text = prompt('Comment:');
   if (!text?.trim()) return;
   const blocking = confirm('Mark as blocking? (It must be resolved before the Review stage is green.)');
@@ -610,6 +607,9 @@ sch.onCommentClick = focusComment;
   const p = new URLSearchParams(location.search);
   const pid = p.get('p');
   const tok = p.get('t');
+  if (pid && !tok) {
+    collab.joinLocal(pid).then(loaded).catch((e) => (status.textContent = `Could not open the project: ${(e as Error).message}`));
+  }
   if (pid && tok) {
     collab
       .join(pid, tok)

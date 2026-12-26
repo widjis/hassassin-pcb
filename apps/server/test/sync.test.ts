@@ -64,6 +64,38 @@ const until = async (ok: () => boolean, ms = 10_000) => {
 };
 
 describe('collaboration server', () => {
+  it('announces changes in the order it applied them, also to someone joining meanwhile', { timeout: 30_000 }, async () => {
+    const { id, tokens } = await createProject();
+    const lp = await srv.store.get(id);
+    const editors = await Promise.all(['A', 'B', 'C', 'D'].map(async (n) => {
+      const c = makeClient(id, tokens.edit, n);
+      await c.sc.connect();
+      return c;
+    }));
+    const seqs: number[] = [];
+    const watcher = makeClient(id, tokens.view, 'W');
+    watcher.sc.on('remote', () => seqs.push(watcher.sc.seq));
+    await watcher.sc.connect();
+    const joiners: ReturnType<typeof makeClient>[] = [];
+    for (let i = 0; i < 40; i++) {
+      editors.forEach((c, k) => c.state.history.apply('Move', [{ op: 'setRule', uid: 'el-r1', name: 'position', decl: { name: 'position', value: { x: i, y: k } } }]));
+      if (i % 8 === 0) {
+        const j = makeClient(id, tokens.view, `J${i}`);
+        joiners.push(j);
+        void j.sc.connect();
+      }
+      await new Promise((r) => setTimeout(r, 1));
+    }
+    await Promise.all(editors.map((c) => c.sc.flush()));
+    await until(() => seqs.length >= 160);
+    expect(seqs).toEqual(Array.from({ length: 160 }, (_, i) => i + 1));
+    for (const c of [...editors, watcher, ...joiners]) {
+      await until(() => canon(c.state.doc) === canon(lp.doc));
+      expect(canon(c.state.doc)).toBe(canon(lp.doc));
+      c.sc.close();
+    }
+  });
+
   it('keeps two editors in step under concurrent edits', { timeout: 30_000 }, async () => {
     const { id, tokens } = await createProject();
     const a = makeClient(id, tokens.edit, 'Ana');

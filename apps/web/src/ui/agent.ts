@@ -3,8 +3,8 @@
  * as bubbles, replies as formatted text (Markdown), tool steps folded into one expandable
  * row per run, a task card, and a composer that grows as you type.
  *
- * The agent runs on the collaboration server (Claude Code / Codex on your subscription, or
- * the Claude API) and joins the shared project as a collaborator, so its edits are live,
+ * The agent runs on the local server (Claude Code / Codex on your subscription, or
+ * the Claude API) and joins the open project as a collaborator (no sharing needed), so its edits are live,
  * undoable and in the history. The conversation is kept per project in this browser.
  */
 import { aiFlowOf, AUTONOMY_LABEL, computeGates, isGoAhead, limitsOf, nextStage, STAGE_TITLES, AI_STAGES, type AgentQuestion, type Autonomy } from '@hassassin/tools';
@@ -1017,20 +1017,29 @@ export function mountAgent(app: App, collab: Collab, root: HTMLElement, onShare:
           'div',
           { class: 'agent-intro' },
           h('div', { class: 'agent-intro-title' }, 'AI agent'),
-          h('p', {}, 'Describe what to build or ask about the design. The agent works as a collaborator on a shared project, so every edit is live and undoable.'),
+          h('p', {}, 'Describe what to build or ask about the design. The agent works on the open project like a collaborator, so every edit is live and undoable.'),
           app.doc
-            ? h('button', { class: 'btn primary', onclick: onShare }, 'Share project to start')
+            ? collab.problem === 'remote'
+              ? h('button', { class: 'btn primary', onclick: onShare }, 'Share project to start')
+              : collab.problem === 'offline'
+                ? h('div', {}, h('p', { class: 'dim' }, 'The local server is not running (pnpm run server).'), h('button', { class: 'btn', onclick: () => void collab.retry() }, 'Try again'))
+                : h('p', { class: 'dim' }, 'Getting the project ready…')
             : h('p', { class: 'dim' }, 'Open or create a project first (File menu).'),
         ),
       );
       return;
     }
     if (!status) {
-      root.append(h('div', { class: 'empty' }, 'The collaboration server is not reachable (pnpm run server).'));
+      root.append(h('div', { class: 'empty' }, 'The local server is not reachable (pnpm run server).'));
       return;
     }
     if (loadedFor !== collab.session.id) {
       loadedFor = collab.session.id;
+      // Nothing of the project before this one stays: its agent may work on there, but not in this tab's view.
+      watched.clear();
+      runs.clear();
+      viewing = null;
+      busy = false;
       const saved = store.load(loadedFor);
       items = saved?.items ?? [];
       tasks = saved?.tasks ?? [];
@@ -1098,8 +1107,11 @@ export function mountAgent(app: App, collab: Collab, root: HTMLElement, onShare:
     let agentItem: Extract<Item, { kind: 'agent' }> | null = null;
     let stepsItem: Extract<Item, { kind: 'steps' }> | null = null;
     const push = (it: Item) => (items.push(it), updateItem(it));
+    const project = collab.session.id;
+    /** Another project was opened in this tab: the agent goes on on its own, the panel shows the new project. */
+    const left = () => loadedFor !== project || (!!collab.session && collab.session.id !== project);
     try {
-      const r = await fetch(`/api/agent/${collab.session.id}?token=${encodeURIComponent(collab.session.token)}`, {
+      const r = await fetch(`/api/agent/${project}?token=${encodeURIComponent(collab.session.token)}`, {
         method: 'POST',
         headers: { 'content-type': 'application/json' },
         body: JSON.stringify({ prompt, chat, mode, backend, user: { name: collab.user.name } }),
@@ -1114,6 +1126,7 @@ export function mountAgent(app: App, collab: Collab, root: HTMLElement, onShare:
       for (;;) {
         const { value, done } = await reader.read();
         if (done) break;
+        if (left()) return void reader.cancel();
         buf += value;
         let i: number;
         while ((i = buf.indexOf('\n\n')) >= 0) {
@@ -1176,10 +1189,12 @@ export function mountAgent(app: App, collab: Collab, root: HTMLElement, onShare:
         }
       }
     } catch (e) {
-      push({ kind: 'error', text: (e as Error).message });
+      if (!left()) push({ kind: 'error', text: (e as Error).message });
     } finally {
-      setBusy(false);
-      persist();
+      if (!left()) {
+        setBusy(false);
+        persist();
+      }
     }
   };
   sendBtn.addEventListener('click', () => void send());
@@ -1276,9 +1291,11 @@ export function mountAgent(app: App, collab: Collab, root: HTMLElement, onShare:
   /** Conversations already under way when the project was opened. */
   const loadTranscripts = async () => {
     if (!collab.session) return;
-    const list = await fetch(`/api/agent/${collab.session.id}/chats?token=${encodeURIComponent(collab.session.token)}`, { method: 'POST', headers: { 'content-type': 'application/json' }, body: '{}' })
+    const project = collab.session.id;
+    const list = await fetch(`/api/agent/${project}/chats?token=${encodeURIComponent(collab.session.token)}`, { method: 'POST', headers: { 'content-type': 'application/json' }, body: '{}' })
       .then((r) => (r.ok ? r.json() : []))
       .catch(() => []);
+    if (collab.session?.id !== project) return; // another project was opened meanwhile
     runs.clear();
     for (const c of list as { chat: string; by: string; backend: string; running: boolean; since?: number; events: Record<string, unknown>[] }[]) {
       if (c.running) {

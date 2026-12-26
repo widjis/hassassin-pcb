@@ -116,11 +116,10 @@ export function mountInspector(app: App, root: HTMLElement, helpRoot: HTMLElemen
     );
     // The datasheet the project keeps (datasheets plugin, A3): opened from the server, also offline.
     const sha = String(n.props.DatasheetSha256 ?? '');
-    const q = new URLSearchParams(location.search);
-    if (/^[0-9a-f]{64}$/i.test(sha) && app.collab && q.get('p') && q.get('t'))
+    if (/^[0-9a-f]{64}$/i.test(sha) && app.projectAuth())
       form.append(
         h('label', { class: 'k' }, 'Stored datasheet'),
-        h('a', { href: `/api/agent/${q.get('p')}/datasheets/${sha.toLowerCase()}?token=${encodeURIComponent(q.get('t')!)}`, target: '_blank', rel: 'noopener', title: `SHA-256 ${sha}` }, `Open the stored copy ↗`),
+        h('a', { href: `/api/agent/${app.projectAuth()!.id}/datasheets/${sha.toLowerCase()}?token=${encodeURIComponent(app.projectAuth()!.token)}`, target: '_blank', rel: 'noopener', title: `SHA-256 ${sha}` }, `Open the stored copy ↗`),
       );
     const dnp = h('input', { type: 'checkbox', 'aria-label': 'Do not populate' }) as HTMLInputElement;
     dnp.checked = !!n.props.dnp;

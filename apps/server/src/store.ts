@@ -6,11 +6,11 @@
  *   <data>/projects/<id>/versions/*.hpcb  saved versions (+ versions.json index)
  */
 import { randomBytes, randomUUID } from 'node:crypto';
-import { appendFile, mkdir, readFile, readdir, rename, writeFile } from 'node:fs/promises';
+import { appendFile, mkdir, readFile, readdir, rename, rm, writeFile } from 'node:fs/promises';
 import { existsSync } from 'node:fs';
 import { join } from 'node:path';
 import { applyOps, fromFile, newUid, toFile, type Doc, type DocFile, type Op } from '@hassassin/core';
-import { COMMENTS_CONTAINER, commentsContainer, type ProjectInfo, type Role, type User, type VersionInfo } from '@hassassin/sync';
+import { ensureComments, type ProjectInfo, type Role, type User, type VersionInfo } from '@hassassin/sync';
 
 export interface Meta extends ProjectInfo {
   tokens: Record<string, Role>;
@@ -54,14 +54,6 @@ const AUTO_VERSION_EVERY_MS = 10 * 60 * 1000;
 
 export const token = () => randomBytes(18).toString('base64url');
 
-function ensureComments(doc: Doc): void {
-  if (commentsContainer(doc)) return;
-  const root = doc.nodes.get(doc.rootId)!;
-  applyOps(doc, [
-    { op: 'add', parent: doc.rootId, index: root.children.length, tree: { nodes: [{ uid: newUid('comments'), type: 'container', name: COMMENTS_CONTAINER, props: {}, rules: [], parent: doc.rootId, children: [] }] } },
-  ]);
-}
-
 export class Store {
   private live = new Map<string, LiveProject>();
   private loading = new Map<string, Promise<LiveProject>>();
@@ -76,7 +68,7 @@ export class Store {
     return join(this.dir, id);
   }
 
-  async create(name: string, doc: Doc, forkedFrom?: string): Promise<{ meta: Meta; tokens: Record<Role, string> }> {
+  async create(name: string, doc: Doc, forkedFrom?: string, local = false): Promise<{ meta: Meta; tokens: Record<Role, string> }> {
     const id = randomUUID().replace(/-/g, '').slice(0, 16);
     const tokens: Record<Role, string> = { edit: token(), comment: token(), view: token() };
     const meta: Meta = {
@@ -85,6 +77,7 @@ export class Store {
       createdAt: new Date().toISOString(),
       ...(forkedFrom ? { forkedFrom } : {}),
       publicRole: 'none',
+      ...(local ? { local: true } : {}),
       tokens: { [tokens.edit]: 'edit', [tokens.comment]: 'comment', [tokens.view]: 'view' },
       snapshotSeq: 0,
     };
@@ -156,8 +149,23 @@ export class Store {
     return lp.meta.publicRole === 'none' ? null : lp.meta.publicRole;
   }
 
+  /**
+   * Changes of one project run one after another: whoever awaits one can announce it before the next is
+   * applied. Side by side, two log writes could finish in the other order and clients would apply them so.
+   */
+  private queues = new WeakMap<LiveProject, Promise<unknown>>();
+  private inTurn<T>(lp: LiveProject, fn: () => Promise<T>): Promise<T> {
+    const run = (this.queues.get(lp) ?? Promise.resolve()).then(fn);
+    this.queues.set(lp, run.catch(() => {}));
+    return run;
+  }
+
   /** Apply and persist one transaction. Throws (and changes nothing) if the ops do not apply. */
-  async commit(lp: LiveProject, user: User, label: string, ops: Op[]): Promise<number> {
+  commit(lp: LiveProject, user: User, label: string, ops: Op[]): Promise<number> {
+    return this.inTurn(lp, () => this.commitNow(lp, user, label, ops));
+  }
+
+  private async commitNow(lp: LiveProject, user: User, label: string, ops: Op[]): Promise<number> {
     const res = applyOps(lp.doc, ops);
     lp.seq += 1;
     lp.recent.push({ seq: lp.seq, user, label, inverse: res.inverse, touched: [...res.touched], global: res.global });
@@ -201,7 +209,11 @@ export class Store {
   }
 
   /** Replace the document with a saved version (the current state is saved first). */
-  async restore(lp: LiveProject, versionId: string, author: string): Promise<void> {
+  restore(lp: LiveProject, versionId: string, author: string): Promise<void> {
+    return this.inTurn(lp, () => this.restoreNow(lp, versionId, author));
+  }
+
+  private async restoreNow(lp: LiveProject, versionId: string, author: string): Promise<void> {
     const doc = await this.versionDoc(lp, versionId);
     await this.saveVersion(lp, 'Before restore', author, false);
     lp.doc = doc;
@@ -215,7 +227,7 @@ export class Store {
   /** Copy a project. `withHistory` keeps saved versions (fork) or starts fresh (clone). */
   async fork(lp: LiveProject, name: string, withHistory: boolean) {
     const copy = fromFile(JSON.parse(JSON.stringify(toFile(lp.doc))) as DocFile);
-    const res = await this.create(name, copy, lp.meta.id);
+    const res = await this.create(name, copy, lp.meta.id, lp.meta.local);
     if (withHistory) {
       const from = join(this.pdir(lp.meta.id), 'versions');
       const to = join(this.pdir(res.meta.id), 'versions');
@@ -223,6 +235,38 @@ export class Store {
       await writeFile(join(this.pdir(res.meta.id), 'versions.json'), JSON.stringify(lp.versions, null, 2));
     }
     return res;
+  }
+
+  /** Others are invited: the private local project becomes one that its links open (D1). */
+  async invite(lp: LiveProject): Promise<Record<Role, string>> {
+    if (lp.meta.local) {
+      delete lp.meta.local;
+      await this.writeMeta(lp.meta);
+    }
+    const of = (r: Role) => Object.entries(lp.meta.tokens).find(([, v]) => v === r)![0];
+    return { edit: of('edit'), comment: of('comment'), view: of('view') };
+  }
+
+  /**
+   * Remove private local projects that were opened and never changed: every file opened in the app gets one,
+   * and an untouched one holds nothing the file does not. Run at start, for those older than `olderThanMs`.
+   */
+  async pruneUntouched(olderThanMs: number): Promise<number> {
+    let removed = 0;
+    for (const id of await readdir(this.dir).catch(() => [] as string[])) {
+      if (!this.exists(id) || this.live.has(id)) continue;
+      const d = this.pdir(id);
+      try {
+        const meta = JSON.parse(await readFile(join(d, 'meta.json'), 'utf8')) as Meta;
+        if (!meta.local || meta.forkedFrom || meta.snapshotSeq > 0 || !(Date.now() - Date.parse(meta.createdAt) > olderThanMs)) continue;
+        if ((await readFile(join(d, 'log.jsonl'), 'utf8')).trim() || (JSON.parse(await readFile(join(d, 'versions.json'), 'utf8')) as unknown[]).length) continue;
+        await rm(d, { recursive: true });
+        removed++;
+      } catch {
+        /* unreadable: leave it alone */
+      }
+    }
+    return removed;
   }
 
   async setPublic(lp: LiveProject, role: Role | 'none'): Promise<void> {

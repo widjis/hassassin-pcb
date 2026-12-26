@@ -59,7 +59,7 @@ export function openNewProjectDialog(app: App, collab: Collab, loaded: () => voi
   const choose = () => {
     clear(dlg);
     const backends = readyBackends(status);
-    const why = status === null ? 'The collaboration server is not running (pnpm run server).' : !backends.length ? 'No AI is ready: sign in Claude Code or Codex in the Agent tab, or set an API key on the server.' : '';
+    const why = status === null ? 'The local server is not running (pnpm run server).' : !backends.length ? 'No AI is ready: sign in Claude Code or Codex in the Agent tab, or set an API key on the server.' : '';
     const full = h(
       'button',
       { class: 'np-choice', ...(why ? { disabled: true, title: why } : {}) },
@@ -170,7 +170,7 @@ export function openNewProjectDialog(app: App, collab: Collab, loaded: () => voi
         n.addEventListener('input', () => (userName = n.value.trim()));
         body.append(h('label', { class: 'np-field' }, h('span', {}, 'Your name'), n));
       }
-      body.append(h('p', { class: 'dim' }, 'Start creates the project on the collaboration server (a private link) and the AI begins with the requirements. It stops after each stage; you continue or ask for changes in the Agent tab.'));
+      body.append(h('p', { class: 'dim' }, 'Start creates the project (private to this machine) and the AI begins with the requirements. It stops after each stage; you continue or ask for changes in the Agent tab.'));
     }
 
     next.addEventListener('click', async () => {
@@ -203,9 +203,9 @@ export function openNewProjectDialog(app: App, collab: Collab, loaded: () => voi
     ]);
     app.fileName = projectNameFrom(description);
     loaded();
-    await collab.share();
+    await collab.ready();
     showLeft();
-    // The Agent tab picks up the new shared project, then the work starts.
+    // The Agent tab picks up the new project, then the work starts.
     await new Promise((r) => setTimeout(r, 400));
     app.agentStart?.(wizardPrompt({ description, spec: fullSpec, limits }));
   };

@@ -47,6 +47,11 @@ export interface SyncOptions {
   token?: string;
   user: User;
   target: SyncTarget;
+  /**
+   * The target already holds the document the server has at change 0 (the client uploaded it): the first
+   * connection keeps it, with its undo history, and sends the edits made since `startRecording`.
+   */
+  adopt?: boolean;
   /** WebSocket constructor (defaults to the global one). */
   WebSocketImpl?: typeof WebSocket;
   reconnect?: boolean;
@@ -67,6 +72,8 @@ export class SyncClient {
   private applyingRemote = false;
   private retry = 0;
   private closed = false;
+  /** The server has welcomed this connection: edits go out at once (before that they wait in `pending`). */
+  private ready = false;
   private welcomed: ((v: void) => void) | null = null;
   private failed: ((e: Error) => void) | null = null;
   private flushWaiters: (() => void)[] = [];
@@ -94,6 +101,17 @@ export class SyncClient {
     return this.pending.length;
   }
 
+  /** Keep local edits from now on, to send once connected (for `adopt`; call right before uploading). */
+  startRecording(): void {
+    this.role = 'edit';
+    this.attach();
+  }
+
+  /** The project to connect to, when it was not known yet at construction. */
+  bind(project: string, token: string): void {
+    this.opts = { ...this.opts, project, token };
+  }
+
   /** Connect and wait for the first welcome (the document is then in the target). */
   connect(): Promise<void> {
     return new Promise((resolve, reject) => {
@@ -112,6 +130,8 @@ export class SyncClient {
       this.send({ t: 'hello', project: this.opts.project, ...(this.opts.token ? { token: this.opts.token } : {}), user: this.opts.user });
     };
     ws.onmessage = (ev) => {
+      // Closed here, but messages may still be on their way: the target may hold another document by now.
+      if (this.closed) return;
       let msg: ServerMsg;
       try {
         msg = JSON.parse(String(ev.data));
@@ -122,6 +142,7 @@ export class SyncClient {
     };
     ws.onclose = () => {
       this.ws = null;
+      this.ready = false;
       if (this.closed) return this.setStatus('closed');
       this.setStatus('offline');
       if (this.failed && !this.clientId) {
@@ -186,7 +207,7 @@ export class SyncClient {
       }
       const p: Pending = { id: newUid('tx'), label, ops: structuredClone(ops), inverse: res.inverse };
       this.pending.push(p);
-      this.send({ t: 'tx', id: p.id, baseSeq: this.seq, label, ops: p.ops });
+      if (this.ready) this.send({ t: 'tx', id: p.id, baseSeq: this.seq, label, ops: p.ops });
     });
   }
 
@@ -194,22 +215,28 @@ export class SyncClient {
     switch (msg.t) {
       case 'welcome': {
         this.retry = 0;
+        this.ready = true;
+        const adopt = this.opts.adopt && !this.clientId && msg.seq === 0;
         this.clientId = msg.clientId;
         this.role = msg.role;
         this.seq = msg.seq;
         this.project = msg.project;
         this.peers.clear();
         for (const p of msg.peers) this.peers.set(p.clientId, p);
-        const unsent = this.pending;
-        this.pending = [];
-        this.opts.target.replace(fromFile(msg.doc));
-        this.attach();
-        // Edits made while offline are replayed and sent again.
-        for (const p of unsent) {
-          try {
-            this.opts.target.history().apply(p.label, p.ops);
-          } catch {
-            this.emit('rejected', { label: p.label, reason: 'It no longer applies after reconnecting.' });
+        if (adopt) {
+          for (const p of this.pending) this.send({ t: 'tx', id: p.id, baseSeq: 0, label: p.label, ops: p.ops });
+        } else {
+          const unsent = this.pending;
+          this.pending = [];
+          this.opts.target.replace(fromFile(msg.doc));
+          this.attach();
+          // Edits made while offline are replayed and sent again.
+          for (const p of unsent) {
+            try {
+              this.opts.target.history().apply(p.label, p.ops);
+            } catch {
+              this.emit('rejected', { label: p.label, reason: 'It no longer applies after reconnecting.' });
+            }
           }
         }
         this.setStatus('online');
@@ -222,6 +249,8 @@ export class SyncClient {
         return;
       }
       case 'tx':
+        // Already in the document of the welcome (it was being announced while this client joined).
+        if (msg.seq <= this.seq) return;
         this.rebase(msg.ops, msg.label);
         this.seq = msg.seq;
         this.emit('remote', { label: msg.label, user: msg.user });
