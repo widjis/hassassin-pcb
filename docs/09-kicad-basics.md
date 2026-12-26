@@ -154,12 +154,27 @@ all of them pass.
 
 ### Milestone KM2 — basic drawing
 
-- [ ] **K4. No-connect marks.**
+- [x] **K4. No-connect marks.**
   - A tool in the schematic palette and a key place the X on a pin (again: takes it off); the agent and
     CLI get the same as a tool. It moves with its part, and wiring the pin removes it.
   - The ERC list offers *Mark as not connected* on an unconnected pin.
   - Acceptance: a marked pin has no ERC error; marking a connected pin is refused; the mark reaches KiCad
     in the exported schematic (`kicad-cli` ERC agrees).
+  - *Built (2026-12-26):* `packages/core/src/noConnect.ts`. Reading, drawing, moving and exporting the marks
+    was there already; making them was not.
+    - Tool *Not connected* in the schematic palette, key Q as in KiCad: it shows the X on the pin a click
+      would mark. In Review, *Mark as not connected* on an open pin, and *Remove mark* on a mark whose pin is
+      connected. The tool for agents and the CLI is `mark_no_connect` (`pins`, `remove`); its text says it is
+      not for silencing ERC.
+    - A connected pin is refused with what touches it (a wire, a label, another pin); of several pins given to
+      the tool, then none is marked. Pins of power symbols and of sub-sheet blocks cannot be marked.
+    - The mark goes when its pin gets a wire, a label or a power symbol from the tools, and when its part is
+      deleted, in the same undo step. Dragging a part or a wire onto a marked pin leaves the mark, and ERC
+      reports it. A mark that was wrong in an opened file is left for ERC to report too.
+    - Pins of one part drawn on the same spot count as one: a mark on them is no longer reported as sitting on
+      a connected pin.
+    - Tests: `packages/tools/test/no-connect-k4.test.ts` (6), one of them against KiCad's ERC: the same number
+      of open pins before (8) and after three marks (5). Checked in the browser.
 - [ ] **K5. Copper layers.**
   - New project asks for 2, 4, 6 or 8 copper layers (2 as default); the Board panel changes it later. The
     layer list, the stackup and the rules that name layers follow in one undo step.

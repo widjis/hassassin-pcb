@@ -55,6 +55,8 @@ export const TOOL_ICONS = {
   'sch-bus': svg('<path d="M3 6.5h14" stroke-width="3.2"/><path d="m6 8 2.5 2.5V16M12 8l2.5 2.5V16"/>'),
   // A bus entry: the 45° stub between a bus and a wire.
   'sch-entry': svg('<path d="M4 3v14" stroke-width="3.2"/><path d="m5.5 9 3.5 3.5H17"/>'),
+  // A no-connect mark: a pin that ends in an X.
+  'sch-nc': svg('<path d="M2.5 10H11"/><path d="m8 7 6 6M14 7l-6 6"/>'),
   // A net label: a tag on a wire.
   label: svg('<path d="M2.5 14h4"/><path d="M6.5 14V9.5L9 7h8.5v7z"/><path d="M10.5 10.5h4"/>'),
   // A sub-sheet: a block with pins on its edge.
@@ -97,6 +99,7 @@ export const PALETTE_NAMES: Partial<Record<ToolIcon, string>> = {
   'sch-wire': 'Wire',
   'sch-bus': 'Bus',
   'sch-entry': 'Bus entry',
+  'sch-nc': 'Not connected',
 };
 
 /** Put an icon on a button, its name in the tooltip (first) and aria-label; `menu` adds a ▾. */

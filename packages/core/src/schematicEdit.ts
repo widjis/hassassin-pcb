@@ -17,6 +17,7 @@ import type { StyleEngine } from './style.ts';
 import { pinGridOrigin, schematicGrid, sheetOf, symbolFrame, symbolPinLocals, symToSheet, type Mirror, type SymbolFrame } from './schematic.ts';
 import { extractNetlist } from './netlist.ts';
 import { syncSheetPinsForSheets } from './hierarchy.ts';
+import { goodMarks, staleMarkOps } from './noConnect.ts';
 
 export interface SymbolMove {
   uid: string;
@@ -1054,15 +1055,19 @@ function sheetsOfOps(doc: Doc, ops: Op[]): Set<string> {
   return out;
 }
 
-/** `ops` plus the junction changes they make necessary on the sheets they touch. */
+/**
+ * `ops` plus what they make necessary on the sheets they touch: junction dots, sheet pins of blocks, and
+ * no-connect marks taken off pins that are wired now or gone (K4).
+ */
 export function withJunctionsOps(doc: Doc, engine: StyleEngine, ops: Op[]): Op[] {
   if (!ops.length) return ops;
   const sheets = sheetsOfOps(doc, ops);
   if (!sheets.size) return ops;
+  const marks = goodMarks(doc, engine, sheets);
   const res = applyOps(doc, ops);
   engine.recompute();
   try {
-    const more: Op[] = [];
+    const more: Op[] = staleMarkOps(doc, engine, marks, sheets);
     for (const sid of sheets) if (doc.nodes.has(sid)) more.push(...junctionOps(doc, engine, sid));
     // Sheet pins follow the hierarchical labels of sub-sheets (S11).
     more.push(...syncSheetPinsForSheets(doc, engine, [...sheets].filter((sid) => doc.nodes.has(sid))));

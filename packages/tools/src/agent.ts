@@ -148,6 +148,7 @@ How to work:
   - Connect parts with wires (connect_pins). Arrange each block so connected pins are close and aligned, then wire them. Do not build a schematic out of labels alone.
   - Every ground and supply connection uses a power symbol (add_power with GND, +3V3, +5V, +20V, …), never a plain label. Add a PWR_FLAG (add_power flag=true) on rails that are fed from a connector or other passive pin.
   - Use net labels only for signals that run between blocks or far across the sheet (for example SDA, SCL, LED_DATA), and give them clear names.
+  - A pin the datasheet says may stay open gets mark_no_connect. Never mark a pin only to silence run_erc.
   - After assign_footprint (and update_pcb), read its pinPad result: every symbol pin needs a pad with the same number. Fix a mismatch by choosing the right footprint or symbol; list pads that really need no pin (mounting tabs, an unconnected exposed pad) with set_part_info mechanical_pads.
   - If search_parts shows no KiCad parts at all, the official KiCad libraries are not on this machine: tell the user they can download them (Parts panel, or the command "hassassin kicad-libraries download"); never download them yourself.
   - When search_footprints has no footprint for a package, make one with create_footprint from the datasheet's recommended land pattern (or its lead dimensions), and pass ref to assign it.

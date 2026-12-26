@@ -148,6 +148,7 @@ import {
   extractNetlist,
   formatRuleValue,
   makeSymbol,
+  markNoConnectOps,
   newUid,
   padGeom,
   PART_KINDS,
@@ -1346,6 +1347,25 @@ export const TOOLS: ToolDef[] = [
       }
       apply(p, 'Add label', [{ op: 'add', parent: P.sheet.uid, index: P.sheet.children.length, tree: { nodes: [{ uid: newUid('lbl'), type: 'label', name, props: { kind }, rules: [{ name: 'position', value: P.at }, { name: 'rotation', value: 0 }], parent: P.sheet.uid, children: [] }] } }]);
       return { pin: a.pin, net: extractNetlist(p.doc, p.engine).byPin.get(String(a.pin)) };
+    },
+  },
+  {
+    name: 'mark_no_connect',
+    description: 'Mark pins as left open on purpose (the X on a pin, as in KiCad), or take the marks off with remove=true. A marked pin has no "not connected" error in run_erc. Only for pins the datasheet says may stay open: do not use it to silence ERC on a pin that needs a connection. Refused for a connected pin, and then nothing is marked. Wiring a marked pin takes its mark off.',
+    mutates: true,
+    input: { type: 'object', properties: { pins: { type: 'array', items: { type: 'string' }, description: 'e.g. ["U1.12", "U1.13"]' }, remove: { type: 'boolean' } }, required: ['pins'] },
+    run: (p, a) => {
+      const names = (Array.isArray(a.pins) ? a.pins.map(String) : typeof a.pins === 'string' ? a.pins.split(/[\s,]+/) : []).filter(Boolean);
+      if (!names.length) throw new ToolError('Give `pins`, e.g. ["U1.12"].');
+      const uids = names.map((n) => {
+        const { pin } = pinOf(p, n);
+        if (pin.type !== 'pin') throw new ToolError(`${n} is a pin of a sub-sheet block; only pins of parts can be marked.`);
+        return pin.uid;
+      });
+      const r = markNoConnectOps(p.doc, p.engine, uids, a.remove !== true);
+      if (r.refused.length) throw new ToolError(`Not marked: ${r.refused.map((x) => `${x.pin} ${x.why}`).join('; ')}.`);
+      apply(p, a.remove === true ? 'Remove no-connect' : 'Mark as not connected', r.ops);
+      return a.remove === true ? { unmarked: r.changed } : { marked: r.changed, ...(r.changed.length < uids.length ? { already: uids.length - r.changed.length } : {}) };
     },
   },
   {

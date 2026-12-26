@@ -1,6 +1,6 @@
 /**
  * Schematic editor view (Canvas 2D). Shows one sheet at a time.
- * Tools: select/move (drag; attached wires follow), wire (W), net label (L), add part (A), rotate (R), mirror (X / Y),
+ * Tools: select/move (drag; attached wires follow), wire (W), no-connect mark (Q), net label (L), add part (A), rotate (R), mirror (X / Y),
  * delete (Del), enter sub-sheet (double-click a sheet block), up (Backspace on empty / U).
  */
 import {
@@ -42,6 +42,9 @@ import {
   renameRefOps,
   setPartPropsOps,
   withJunctionsOps,
+  isMarkedNoConnect,
+  markNoConnectOps,
+  pinPoint,
   junctionOps,
   dragWireOps,
   copyItems,
@@ -95,7 +98,7 @@ const C = {
   text: '#c7cdd8',
 };
 
-type Tool = 'select' | 'wire' | 'bus' | 'entry';
+type Tool = 'select' | 'wire' | 'bus' | 'entry' | 'nc';
 
 interface View {
   cx: number;
@@ -438,6 +441,33 @@ export class SchematicView {
     this.app.select([r.uid]);
   }
 
+  /** The pin whose end is nearest to a point, within reach of a click. */
+  private pinNear(p: Vec2): DocNode | null {
+    const doc = this.app.doc;
+    const e = this.app.engine;
+    if (!doc || !e) return null;
+    let best: DocNode | null = null;
+    let d = Math.max(1, 9 / this.view.scale);
+    for (const n of this.items()) {
+      if (n.type !== 'pin' || doc.nodes.get(n.parent ?? '')?.props.power) continue;
+      const at = pinPoint(doc, e, n);
+      if (at && dist(at, p) < d) (d = dist(at, p)), (best = n);
+    }
+    return best;
+  }
+
+  /** Mark a pin as left open on purpose, or take its mark off (K4). */
+  toggleNoConnect(pinUid: string): void {
+    const doc = this.app.doc;
+    const e = this.app.engine;
+    if (!doc || !e) return;
+    const on = !isMarkedNoConnect(doc, e, pinUid);
+    const r = markNoConnectOps(doc, e, [pinUid], on);
+    const no = r.refused[0];
+    if (no) return this.app.say(`${no.pin} ${no.why}, so it cannot be marked as not connected.`);
+    if (r.ops.length) this.app.apply(on ? 'Mark as not connected' : 'Remove no-connect', r.ops);
+  }
+
   cancelWire(): void {
     this.wireStart = null;
     this.busStart = null;
@@ -454,7 +484,9 @@ export class SchematicView {
           ? 'Bus: click to start, click for each corner, double-click or Esc to finish. Name it with a label such as DATA[0..7] (L).'
           : t === 'entry'
             ? 'Bus entry: click next to a bus, on the side the wire should leave. Label the wire with a member name (DATA3).'
-            : '',
+            : t === 'nc'
+              ? 'Not connected: click a pin that stays open on purpose; click it again to take the mark off. Esc stops.'
+              : '',
     );
     this.app.emit('mode');
   }
@@ -864,7 +896,7 @@ export class SchematicView {
     c.addEventListener('pointermove', (e) => {
       const { sx, sy } = local(e);
       const p = this.toWorld(sx, sy);
-      this.cursor = this.snap(p);
+      this.cursor = this.tool === 'nc' ? p : this.snap(p);
       this.onCursor?.(p);
       if (this.pasting) this.followPaste(p);
       const d = this.drag;
@@ -955,6 +987,12 @@ export class SchematicView {
       }
       if (this.tool === 'entry') {
         this.addBusEntry(p);
+        return this.requestRender();
+      }
+      if (this.tool === 'nc') {
+        const pin2 = this.pinNear(p);
+        if (pin2) this.toggleNoConnect(pin2.uid);
+        else this.app.say('Click the end of a pin.');
         return this.requestRender();
       }
       if (this.tool === 'wire') {
@@ -1417,6 +1455,24 @@ export class SchematicView {
         if (i === 0) ctx.moveTo(sp.x, sp.y);
         else ctx.lineTo(sp.x, sp.y);
       });
+      ctx.stroke();
+      ctx.globalAlpha = 1;
+    }
+
+    // No-connect tool: an X on the pin a click would mark.
+    if (this.tool === 'nc' && this.app.doc) {
+      const pin = this.pinNear(this.cursor);
+      const at = pin && pinPoint(this.app.doc, e, pin);
+      const q = S(at ?? this.cursor);
+      const r = Math.max(4, 0.65 * s);
+      ctx.strokeStyle = C.nc;
+      ctx.globalAlpha = at ? 0.8 : 0.35;
+      ctx.lineWidth = lw(0.15);
+      ctx.beginPath();
+      ctx.moveTo(q.x - r, q.y - r);
+      ctx.lineTo(q.x + r, q.y + r);
+      ctx.moveTo(q.x + r, q.y - r);
+      ctx.lineTo(q.x - r, q.y + r);
       ctx.stroke();
       ctx.globalAlpha = 1;
     }

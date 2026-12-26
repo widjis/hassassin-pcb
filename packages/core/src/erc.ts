@@ -103,7 +103,9 @@ export function runErc(doc: Doc, engine: StyleEngine, netlist?: Netlist): { viol
       if (!real && !marked && p.pinType !== 'no_connect' && p.pinType !== 'unconnected') {
         out.push({ id: `unc:${p.pinUid}`, kind: 'unconnectedPin', severity: 'error', message: `${p.ref} pin ${p.pin}${p.pinName && p.pinName !== '~' ? ` (${p.pinName})` : ''} is not connected`, sheet: sheetOfPin.get(p.pinUid) ?? '', at: at(p.pinUid), uids: [p.symbolUid, p.pinUid] });
       }
-      if (real && marked) {
+      // Pins of one part on the same spot, with nothing else there, are one open pin.
+      const stacked = !net.items.length && net.pins.every((o) => o.symbolUid === p.symbolUid);
+      if (real && marked && !stacked) {
         out.push({ id: `ncc:${p.pinUid}`, kind: 'noConnectConnected', severity: 'warning', message: `${p.ref} pin ${p.pin} has a no-connect marker but is connected to ${net.name}`, sheet: sheetOfPin.get(p.pinUid) ?? '', at: at(p.pinUid), uids: [p.symbolUid, p.pinUid], net: net.name });
       }
     }

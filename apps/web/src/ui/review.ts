@@ -10,7 +10,7 @@ const ORDER = [
 ] as const satisfies readonly ViolationKind[];
 const ALL_KINDS: ViolationKind[] = [...ORDER, ...(Object.keys(VIOLATION_LABEL) as ViolationKind[]).filter((k) => !(ORDER as readonly string[]).includes(k))];
 
-export function mountReview(app: App, root: HTMLElement, badge: HTMLElement, focusErc: (v: ErcViolation) => void): void {
+export function mountReview(app: App, root: HTMLElement, badge: HTMLElement, focusErc: (v: ErcViolation) => void, toggleNoConnect: (pinUid: string) => void): void {
   const open = new Set<string>(['short', 'clearance', 'erc:unconnectedPin', 'erc:driverConflict', 'erc:powerNotDriven']);
   let showWarnings = true;
 
@@ -82,7 +82,12 @@ export function mountReview(app: App, root: HTMLElement, badge: HTMLElement, foc
             const reason = prompt(`Why is this acceptable?\n\n${v.message}`)?.trim();
             if (reason && app.doc) app.apply(`Waive ${ERC_LABEL[v.kind].toLowerCase()}`, [waiveOp(app.doc, v.id, reason, undefined, v.message)]);
           });
-          root.append(h('div', { class: `rv-item${app.focusedViolation === v.id ? ' selected' : ''}`, onclick: () => focusErc(v) }, waive, h('div', {}, v.message)));
+          // An open pin can be marked as meant to be; a mark on a connected pin taken off (K4).
+          const pin = v.uids[1];
+          const wrong = v.id.startsWith('ncc:');
+          const mark = pin && (kind === 'unconnectedPin' || wrong) ? h('button', { class: 'waive', title: wrong ? 'Take the no-connect mark off this pin' : 'This pin stays open on purpose: put an X on it. The mark goes to KiCad too' }, wrong ? 'Remove mark' : 'Mark as not connected') : null;
+          mark?.addEventListener('click', (e) => (e.stopPropagation(), toggleNoConnect(pin!)));
+          root.append(h('div', { class: `rv-item${app.focusedViolation === v.id ? ' selected' : ''}`, onclick: () => focusErc(v) }, waive, mark, h('div', {}, v.message)));
         }
       }
       // Waived: listed with their reason, and can be counted again.

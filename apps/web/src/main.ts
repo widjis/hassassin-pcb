@@ -63,7 +63,7 @@ mountReview(app, $('reviewPanel'), $('reviewBadge'), (v) => {
   app.focusedViolation = v.id;
   app.emit('drc');
   sch.requestRender();
-});
+}, (pin) => sch.toggleNoConnect(pin));
 (window as unknown as { sch: SchematicView }).sch = sch;
 
 // Polygon engine (WebAssembly) for pours; loads in the background.
@@ -340,7 +340,7 @@ for (const ev of ['space', 'doc', 'sheet'] as const) app.on(ev, syncSpace);
 for (const ev of ['change', 'selection', 'drc'] as const) app.on(ev, () => app.space === 'schematic' && sch.requestRender());
 const schToolSeg = $('schToolSeg');
 schToolSeg.addEventListener('click', (e) => {
-  const t = (e.target as HTMLElement).closest('button')?.dataset.tool as 'select' | 'wire' | 'bus' | 'entry' | undefined;
+  const t = (e.target as HTMLElement).closest('button')?.dataset.tool as 'select' | 'wire' | 'bus' | 'entry' | 'nc' | undefined;
   if (t) sch.setTool(t);
 });
 app.on('mode', () => {
@@ -1274,6 +1274,10 @@ window.addEventListener('keydown', (e) => {
       case 'e':
       case 'E':
         sch.setTool('entry');
+        break;
+      case 'q':
+      case 'Q':
+        sch.setTool('nc');
         break;
       case '/':
         sch.toggleCorner();

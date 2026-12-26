@@ -27,6 +27,7 @@ const POSITIONAL: Record<string, string[]> = {
   add_part: ['kind', 'x', 'y'],
   connect_pins: ['from', 'to'],
   add_label: ['pin', 'name'],
+  mark_no_connect: ['pins'],
   add_power: ['pin', 'net'],
   move_symbol: ['ref', 'x', 'y'],
   set_schematic_grid: ['pin', 'wire'],

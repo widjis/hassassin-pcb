@@ -106,6 +106,7 @@ const STEP_LABEL: Record<string, string> = {
   place_part: 'Place part',
   connect_pins: 'Wire pins',
   add_label: 'Add net label',
+  mark_no_connect: 'Mark pins as not connected',
   update_pcb: 'Update PCB from schematic',
   move_part: 'Move part',
   route: 'Route',
