@@ -224,6 +224,16 @@ all of them pass.
     before starting.
   - Acceptance: the figures are in this document. If the result is not better, the item stays open and the
     owner decides whether to change or drop it.
+  - *Prepared, no run made yet:* `apps/cli/bench/placement.ts`. A copy of the board is cleared (every part but the
+    locked mounting holes below the board, copper off except ground pours, reasons off), the agent places it over MCP in one of three
+    setups, then the same autorouter routes it and the program measures. `without`: no placement tools, and the measures
+    taken out of every answer and description; `with`: E3, E3a and E4; `pictures`: `view_board` as well. Routing and the review of E7
+    are hidden in all three. A run that changes the netlist or moves a hole is marked. The measures of E3 are what `with` is
+    told to look at, so an improvement there is expected; routing, vias, copper and DRC are the independent figures.
+  - Tried without a model (`--agent auto`, auto_place over the same connection).
+    That showed a fault in the autorouter, now mended: it took all pieces of one pour, on both layers, for one island and called pads on
+    different pieces connected. On the lamp it reported 108 of 108 connections routed while 36 to ground were
+    open; now none is. The twelve router fixtures give the same results as before.
 
 ### Milestone EM3 — eyes that look
 

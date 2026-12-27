@@ -1184,6 +1184,12 @@ function planAutorouteOnce(doc: Doc, engine: StyleEngine, copper: string[], opts
     const mems: Mem[] = [];
     const byUid = new Map<string, Mem>();
     for (const sh of ownShapes) {
+      // A pour is one object with a piece of copper per layer and per region: each is an island of its own until
+      // a via or a trace joins it. Taken together, every pad on any piece would count as connected.
+      if (sh.kind === 'fill') {
+        mems.push({ kind: sh.kind, shapes: [sh] });
+        continue;
+      }
       let m = byUid.get(sh.uid);
       if (!m) byUid.set(sh.uid, (m = { kind: sh.kind, shapes: [] })), mems.push(m);
       m.shapes.push(sh);
