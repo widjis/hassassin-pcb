@@ -5,6 +5,7 @@
  * sharp at any distance. Parts have their 3D model (K13: from KiCad's installation or the project), or a box
  * sized from their courtyard until the model is there, or when there is none; they can be left out of view.
  */
+import { copperSpan } from './scene.ts';
 import { col } from '../theme/theme.ts';
 import * as THREE from 'three';
 import { RoomEnvironment } from 'three/examples/jsm/environments/RoomEnvironment.js';
@@ -276,6 +277,8 @@ export class Board3D {
     // Holes that are open on the finished board; a via under the mask is closed.
     const holes: Vec2[][] = [];
     const barrels: { c: Vec2; r: number }[] = [];
+    // Holes under the mask, per side: they show as dents. Traces end in the middle of a via, over its hole.
+    const covered: Record<'F' | 'B', Vec2[][]> = { F: [], B: [] };
     for (const n of doc.nodes.values()) {
       if (n.type === 'pad') {
         const g = padGeom(doc, engine, n, app.copper);
@@ -283,11 +286,19 @@ export class Board3D {
         const round = g.hole.x === g.hole.y;
         holes.push(padOutline(round ? 'circle' : 'oval', g.hole, 0.5).map((p) => place(p, g.center, g.rot)));
         if (round && engine.get(n.uid, 'padType')?.value !== 'npth') barrels.push({ c: g.center, r: g.hole.x / 2 });
-      } else if (n.type === 'via' && (viaOpenOn(engine, n.uid, 'F.Mask') || viaOpenOn(engine, n.uid, 'B.Mask'))) {
+      } else if (n.type === 'via') {
         const c = vec(engine.get(n.uid, 'position')?.value);
         const d = Number(engine.get(n.uid, 'viaHole')?.value ?? 0.3);
         if (!c) continue;
-        holes.push(padOutline('circle', { x: d, y: d }, 0.5).map((p) => ({ x: p.x + c.x, y: p.y + c.y })));
+        const hole = padOutline('circle', { x: d, y: d }, 0.5).map((p) => ({ x: p.x + c.x, y: p.y + c.y }));
+        if (!viaOpenOn(engine, n.uid, 'F.Mask') && !viaOpenOn(engine, n.uid, 'B.Mask')) {
+          const raw = engine.get(n.uid, 'layers')?.value;
+          const span = copperSpan((Array.isArray(raw) ? (raw as string[]) : []).flatMap((l) => (l === '*' ? app.copper : [l])), app.copper);
+          if (span.includes(copperTop)) covered.F.push(hole);
+          if (span.includes(copperBottom)) covered.B.push(hole);
+          continue;
+        }
+        holes.push(hole);
         barrels.push({ c, r: d / 2 });
       }
     }
@@ -336,11 +347,12 @@ export class Board3D {
       const s = up ? 'F' : 'B';
       const copper = drawn?.get(up ? copperTop : copperBottom);
       const open = drawn?.get(`${s}.Mask`);
-      const cut: number[] = [];
-      for (const h of holes) for (let i = 1; i + 1 < h.length; i++) cut.push(h[0]!.x, h[0]!.y, h[i]!.x, h[i]!.y, h[i + 1]!.x, h[i + 1]!.y);
+      const fan = (rings: Vec2[][]) => rings.flatMap((h) => h.slice(2).flatMap((p, i) => [h[0]!.x, h[0]!.y, h[i + 1]!.x, h[i + 1]!.y, p.x, p.y]));
+      const cut = fan(holes);
       sheet(open, new THREE.MeshBasicMaterial(), null, OPEN);
       sheet(cut, new THREE.MeshBasicMaterial(), null, HOLE);
       sheet(copper, new THREE.MeshPhysicalMaterial({ color: flex ? col.flexTrace3d : col.trace3d, ...coat }), 0);
+      sheet(fan(covered[s]), new THREE.MeshPhysicalMaterial({ color: flex ? col.flex3d : col.mask3d, ...coat }), 0);
       sheet(open, new THREE.MeshStandardMaterial({ color: flex ? col.flex3d : col.core3d, roughness: 0.8 }), OPEN);
       sheet(copper, new THREE.MeshStandardMaterial({ color: col.gold3d, roughness: 0.3, metalness: 0.9 }), OPEN);
       sheet(drawn?.get(`${s}.SilkS`), new THREE.MeshStandardMaterial({ color: col.silk3d, roughness: 0.7 }), 0);
