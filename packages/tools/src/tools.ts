@@ -178,6 +178,8 @@ import {
   SIGNAL_INTERFACES,
   planTune,
   planCheckedRoute,
+  MASK_COLORS,
+  maskColorOf,
   checkAutoroute,
   stringifyDoc,
   type CheckedRoute,
@@ -2600,15 +2602,21 @@ export const TOOLS: ToolDef[] = [
     input: { type: 'object', properties: {} },
     run: (p) => {
       const st = stackupOf(p.doc, p.copper);
-      return { ...st, custom: !!p.doc.meta.stackup, traces: p.copper.map((l) => ({ layer: l, ...lineGeometry(st, l) })) };
+      return { ...st, custom: !!p.doc.meta.stackup, maskColor: maskColorOf(p.doc) ?? null, traces: p.copper.map((l) => ({ layer: l, ...lineGeometry(st, l) })) };
     },
   },
   {
     name: 'set_stackup',
     description: 'Set the number of copper layers and the stackup. `copper_layers` (2, 4, 6 or 8) changes the board: new inner layers go above B.Cu, plated holes and keep-outs on every layer follow, and a layer that holds copper cannot be taken away (the answer says what is on it). `thickness` (mm) and `flex` (polyimide) choose a preset for those layers. Or give the full `layers` list, top to bottom [{name, kind: copper|dielectric|mask, thickness (mm), material, er, flex}]: the board gets exactly its copper layers (F.Cu, In1.Cu …, B.Cu). More layers cost more to make: stay within the project\'s limit unless the user agrees. On four layers and more, give GND an inner plane with rule pourLayers.',
     mutates: true,
-    input: { type: 'object', properties: { copper_layers: { type: 'number', description: '2, 4, 6 or 8' }, thickness: { type: 'number' }, flex: { type: 'boolean' }, layers: { type: 'array', items: { type: 'object' } } } },
+    input: { type: 'object', properties: { copper_layers: { type: 'number', description: '2, 4, 6 or 8' }, mask_color: { type: 'string', enum: [...MASK_COLORS], description: 'Colour of the solder mask, for the 3D view and as a note for the order; Gerber files do not hold it. Alone it leaves the stackup as it is.' }, thickness: { type: 'number' }, flex: { type: 'boolean' }, layers: { type: 'array', items: { type: 'object' } } } },
     run: (p, a) => {
+      if (a.mask_color !== undefined) {
+        const color = MASK_COLORS.find((c) => c === a.mask_color);
+        if (!color) throw new ToolError(`mask_color must be one of ${MASK_COLORS.join(', ')}.`);
+        apply(p, 'Solder mask colour', [{ op: 'setMeta', key: 'maskColor', value: color }]);
+        if (['copper_layers', 'thickness', 'flex', 'layers'].every((k) => a[k] === undefined)) return { ...stackupOf(p.doc, p.copper), copperLayers: p.copper, maskColor: color };
+      }
       let st: Stackup | undefined;
       let next = p.copper;
       if (Array.isArray(a.layers) && a.layers.length) {

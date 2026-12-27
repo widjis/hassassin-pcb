@@ -27,6 +27,7 @@ import { mountProject } from './ui/project.ts';
 import { mountParts } from './ui/parts.ts';
 import { mountAgent } from './ui/agent.ts';
 import { mountBoard } from './ui/board.ts';
+import { maskSwatches } from './ui/maskColor.ts';
 import { initResizers, toggleLeft } from './ui/resize.ts';
 import { iconize, PALETTE_NAMES, TOOL_ICONS, type ToolIcon } from './ui/toolIcons.ts';
 import { initTooltips } from './ui/tooltip.ts';
@@ -831,6 +832,9 @@ $('parts3d').addEventListener('click', (e) => {
   const b = (e.target as HTMLElement).closest('button');
   if (b) setParts3d(b.dataset.parts === 'on');
 });
+const syncMask3d = () => $('mask3d').replaceChildren(maskSwatches(app));
+for (const ev of ['doc', 'change'] as const) app.on(ev, syncMask3d);
+syncMask3d();
 $('picture3d').addEventListener('click', async () => {
   const blob = await board3d?.picture();
   if (!blob) return app.say('The picture could not be made.');

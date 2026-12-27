@@ -5,6 +5,8 @@
  * Each name is also a CSS variable (`panel2` is `--panel-2`), written into the page by `vite.config.ts`.
  * Values are #rrggbb or #rrggbbaa.
  */
+import type { MaskColor } from '@hassassin/core';
+
 export type ThemeName = 'dark' | 'light';
 
 const NAMES = {
@@ -152,19 +154,27 @@ const NAMES = {
   sky3d: ['#15171c', '#dfe3ea'],
   sky3dHigh: ['#2b2f38', '#fafbfd'],
   light3d: ['#ffffff', '#ffffff'],
-  mask3d: ['#07481f', '#07481f'],
   core3d: ['#b5a36a', '#b5a36a'],
-  silk3d: ['#f3f3ee', '#f3f3ee'],
   marking3d: ['#b9bdc6', '#b9bdc6'],
   flexTrace3d: ['#dba04a', '#dba04a'],
   flex3d: ['#c98a2c', '#c98a2c'],
   gold3d: ['#d8b14a', '#d8b14a'],
   /** Solder. */
   solder3d: ['#c9ccd1', '#c9ccd1'],
-  trace3d: ['#0d6430', '#0d6430'],
   body3d: ['#23252b', '#23252b'],
   terminal3d: ['#c9b38a', '#c9b38a'],
 } satisfies Record<string, [string, string]>;
+
+/** The solder mask in the 3D view: over the bare board, over copper, and the legend printed on it. */
+export const MASKS_3D: Record<MaskColor, { mask: string; trace: string; silk: string }> = {
+  green: { mask: '#07481f', trace: '#0d6430', silk: '#f3f3ee' },
+  black: { mask: '#0b0c0e', trace: '#1c1e22', silk: '#f3f3ee' },
+  white: { mask: '#c9cccc', trace: '#e6e8e6', silk: '#17181a' },
+  blue: { mask: '#082a75', trace: '#1144a6', silk: '#f3f3ee' },
+  red: { mask: '#7d0d12', trace: '#ab1d20', silk: '#f3f3ee' },
+  yellow: { mask: '#b98208', trace: '#d9a51c', silk: '#f3f3ee' },
+  purple: { mask: '#2c0f4d', trace: '#46207a', silk: '#f3f3ee' },
+};
 
 /** Layer colours: [dark, light]. Inner copper layers go round `INNER`. */
 const LAYERS: Record<string, [string, string]> = {

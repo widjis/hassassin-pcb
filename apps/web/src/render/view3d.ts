@@ -8,13 +8,14 @@
 import { copperSpan } from './scene.ts';
 import { padSolder, pinIn, pinSolder, type Surface } from './solder.ts';
 import { eyeFor, FACES, viewCube, type Face } from './viewCube.ts';
+import { MASKS_3D } from '../theme/palette.ts';
 import { col } from '../theme/theme.ts';
 import * as THREE from 'three';
 import { RoomEnvironment } from 'three/examples/jsm/environments/RoomEnvironment.js';
 import { RoundedBoxGeometry } from 'three/examples/jsm/geometries/RoundedBoxGeometry.js';
 import { OrbitControls } from 'three/examples/jsm/controls/OrbitControls.js';
 import { mergeVertices, toCreasedNormals } from 'three/examples/jsm/utils/BufferGeometryUtils.js';
-import { boardOutline, modelPlacement, modelsOf, MODEL_PREFIX, padGeom, padOpening, padOutline, partPlacement, place, simpleBody, stackupOf, viaOpenOn, type DocNode, type Vec2 } from '@hassassin/core';
+import { boardOutline, maskColorOf, modelPlacement, modelsOf, MODEL_PREFIX, padGeom, padOpening, padOutline, partPlacement, place, simpleBody, stackupOf, viaOpenOn, type DocNode, type Vec2 } from '@hassassin/core';
 import { readModel } from '@hassassin/tools';
 import type { App } from '../app.ts';
 import { library } from '../library.ts';
@@ -356,11 +357,14 @@ export class Board3D {
       }
     }
     for (const h of holes.slice(0, 4000)) shape.holes.push(new THREE.Path(h.map(P)));
+    // A colour someone chose holds for a flex board as well; without one its cover is amber, and a rigid board green.
     const flex = st.layers.some((l) => l.flex);
+    const chosen = maskColorOf(doc);
+    const paint = flex && !chosen ? { mask: col.flex3d, trace: col.flexTrace3d, silk: MASKS_3D.green.silk } : MASKS_3D[chosen ?? 'green'];
     const boardGeo = new THREE.ExtrudeGeometry(shape, { depth: T, bevelEnabled: false, curveSegments: 12 });
     boardGeo.translate(0, 0, -T);
     const coat = { roughness: 0.55, metalness: 0, envMapIntensity: 0.55, clearcoat: 0.22, clearcoatRoughness: 0.3 };
-    const board = new THREE.Mesh(boardGeo, [new THREE.MeshPhysicalMaterial({ color: flex ? col.flex3d : col.mask3d, ...coat }), new THREE.MeshStandardMaterial({ color: flex ? col.flex3d : col.core3d, roughness: 0.8 })]);
+    const board = new THREE.Mesh(boardGeo, [new THREE.MeshPhysicalMaterial({ color: paint.mask, ...coat }), new THREE.MeshStandardMaterial({ color: flex ? col.flex3d : col.core3d, roughness: 0.8 })]);
     board.castShadow = board.receiveShadow = true;
     this.group.add(board);
 
@@ -404,11 +408,11 @@ export class Board3D {
       const cut = fan(holes);
       sheet(open, new THREE.MeshBasicMaterial(), null, OPEN);
       sheet(cut, new THREE.MeshBasicMaterial(), null, HOLE);
-      sheet(copper, new THREE.MeshPhysicalMaterial({ color: flex ? col.flexTrace3d : col.trace3d, ...coat }), 0);
-      sheet(fan(covered[s]), new THREE.MeshPhysicalMaterial({ color: flex ? col.flex3d : col.mask3d, ...coat }), 0);
+      sheet(copper, new THREE.MeshPhysicalMaterial({ color: paint.trace, ...coat }), 0);
+      sheet(fan(covered[s]), new THREE.MeshPhysicalMaterial({ color: paint.mask, ...coat }), 0);
       sheet(open, new THREE.MeshStandardMaterial({ color: flex ? col.flex3d : col.core3d, roughness: 0.8 }), OPEN);
       sheet(copper, new THREE.MeshStandardMaterial({ color: col.gold3d, roughness: 0.3, metalness: 0.9 }), OPEN);
-      sheet(drawn?.get(`${s}.SilkS`), new THREE.MeshStandardMaterial({ color: col.silk3d, roughness: 0.7 }), 0);
+      sheet(drawn?.get(`${s}.SilkS`), new THREE.MeshStandardMaterial({ color: paint.silk, roughness: 0.7 }), 0);
     };
     side(true);
     side(false);

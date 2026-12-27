@@ -35,6 +35,7 @@ import {
 } from '@hassassin/core';
 import type { App } from '../app.ts';
 import { clear, h } from './dom.ts';
+import { maskSwatches } from './maskColor.ts';
 import { placementSection } from './placementPanel.ts';
 import type { RouteMessage, RouteRequest } from '../routeWorker.ts';
 
@@ -285,6 +286,7 @@ export function mountBoard(app: App, root: HTMLElement, onRouting?: (running: bo
       h('div', { class: 'section-title', style: 'margin-top:12px' }, h('span', {}, `Stackup · ${st.thickness} mm${custom ? '' : ' (default)'}`)),
       h('div', { style: 'display:flex;gap:8px;align-items:center;font-size:12px;margin-bottom:6px' }, 'Copper layers', count),
       h('div', { style: 'display:flex;gap:8px;align-items:center;font-size:12px' }, 'Preset', thick, h('label', { style: 'display:flex;gap:4px;align-items:center' }, flexBox, 'flex (polyimide)')),
+      h('div', { style: 'display:flex;gap:8px;align-items:center;font-size:12px;margin:6px 0' }, 'Solder mask', maskSwatches(app)),
       table,
     );
 

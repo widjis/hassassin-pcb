@@ -27,6 +27,15 @@ export interface Stackup {
   thickness: number;
 }
 
+/** Colours a solder mask is commonly made in. A Gerber file holds no colour: it is chosen again when ordering. */
+export const MASK_COLORS = ['green', 'black', 'white', 'blue', 'red', 'yellow', 'purple'] as const;
+export type MaskColor = (typeof MASK_COLORS)[number];
+
+/** The mask colour chosen for the board; undefined while nobody chose one (green, or amber on a flex board). */
+export function maskColorOf(doc: Doc): MaskColor | undefined {
+  return MASK_COLORS.find((c) => c === doc.meta.maskColor);
+}
+
 const cu = (name: string, oz = 1): StackLayer => ({ name, kind: 'copper', thickness: +(0.035 * oz).toFixed(4), material: `${oz} oz copper` });
 const di = (name: string, thickness: number, er = 4.4, material = 'FR-4', flex = false): StackLayer => ({ name, kind: 'dielectric', thickness, material, er, lossTangent: flex ? 0.004 : 0.02, ...(flex ? { flex } : {}) });
 const mask = (name: string): StackLayer => ({ name, kind: 'mask', thickness: 0.015, material: 'LPI solder mask', er: 3.8 });

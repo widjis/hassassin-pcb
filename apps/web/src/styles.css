@@ -215,6 +215,11 @@ canvas.preview { width: 100%; height: 120px; background: var(--sunken); border-r
 .view3d canvas { display: block; }
 .bar3d { position: absolute; left: 50%; bottom: 14px; transform: translateX(-50%); z-index: 1; display: flex; gap: 8px; align-items: center; }
 .bar3d .seg { background: var(--panel); }
+.mask-swatches { display: inline-flex; gap: 5px; align-items: center; }
+.mask-swatches button { width: 18px; height: 18px; padding: 0; border: 1px solid var(--dim); border-radius: 50%; background: var(--swatch); }
+.mask-swatches button.on { outline: 2px solid var(--accent); outline-offset: 1px; }
+.bar3d .mask-swatches { padding: 6px 9px; border: 1px solid var(--line); border-radius: 6px; background: var(--panel); }
+.bar3d { white-space: nowrap; }
 .view-cube { --half: 32px; position: absolute; top: 34px; right: 34px; z-index: 1; width: calc(var(--half) * 2); height: calc(var(--half) * 2); perspective: 420px; cursor: grab; touch-action: none; user-select: none; }
 .view-cube.dragging { cursor: grabbing; }
 .cube { position: absolute; inset: 0; transform-style: preserve-3d; }
