@@ -150,6 +150,7 @@ all of them pass.
     | Shunt to its amplifier | mm | lower | From a current shunt to the nearest sense pin of a chip, edge to edge, directly or through one resistor in between. |
     | Ceramic capacitor to edge or hole | mm | higher | From the body of a ceramic capacitor to the nearest board edge or mounting hole, where the board bends most. |
     | Radio module to board edge | mm | lower | From the body of an antenna or radio module to the nearest point of the board outline; 0 when it reaches or passes it. Which end holds the antenna is not known to the program. |
+    | A better turn of a small part | mm | lower | For a part with two pads: how much shorter its connections would be if it were turned on the spot, in straight lines from each pad to the nearest pad of another part on its net (nets with a pour left out). Listed from 1 mm on, and only when the turned part has room there. |
     | Board fill | % | lower | Area of the bodies on one side as a share of the board area. |
 - [x] **E3a. The placement rulebook.** (Added in 0.2, asked for by the owner.)
   - The knowledge of how each kind of component is placed and connected, written down as data in the
@@ -315,6 +316,21 @@ all of them pass.
       DRC, pour last, check again, and never call a board routed from a picture.
     - `with` 2 can be routed completely: one of several tries reached 0 open with 0 DRC errors and SW2 at 9.6 mm. The router does
       not find that by itself yet.
+  - *Three decisions made checkable, 2026-12-27* (named by the owner on the same board: a text under a connector, resistors
+    lying the wrong way, every trace equally wide):
+    - DRC warning `textUnderPart`, and `tidy_texts`, which moves such a text to the nearest free spot: 15 mm at most, 3 mm
+      for the reference of a part. Auto-place does it in the same undo step.
+    - Placement measure "A better turn of a small part": the angle and the millimetres it saves, for parts with two pads.
+    - Current: where nobody gave one, a net at a fuse takes the fuse's rating, passed on through a diode in series.
+      `classify_nets` turns it into a width (2 A: 0.8 mm). The router joins what carries the current first, at that width;
+      a resistor on the net hangs on by 0.25 mm. `review_design` follows the current from pad to pad and names a path
+      that is too thin, but not a thin branch.
+    - On `with` 2, with the three applied: 0 open, 0 DRC errors, no hidden text; solar input and battery at 0.8 mm (were
+      0.25). Still too thin close to the charger: BAT_CHG and VBUS, three places each, 0.2 mm where 0.8 mm is wanted.
+      The original board has the same two findings. Closing the last connection took five tries on chosen nets, so the
+      router still does not finish this board by itself.
+    - Not checked: whether a label is beside the right part. After the agent moved the connectors, "BAT 1+ 2-" stands
+      beside a three-pin header instead of the battery terminal.
 
 ### Milestone EM3 — eyes that look
 

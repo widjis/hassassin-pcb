@@ -19,7 +19,7 @@ import { boardTextStrokes } from './strokeFont.ts';
 /** A violation found here, in the shape `runDrc` reports (it adds the id when none is given). */
 export interface FoundViolation {
   id?: string;
-  kind: 'courtyardOverlap' | 'silkOverPad' | 'maskBridge' | 'annularRing' | 'holeToHole' | 'danglingTrace' | 'unusedVia' | 'detour';
+  kind: 'courtyardOverlap' | 'silkOverPad' | 'maskBridge' | 'annularRing' | 'holeToHole' | 'danglingTrace' | 'unusedVia' | 'detour' | 'textUnderPart';
   severity: 'error' | 'warning';
   message: string;
   at: Vec2;
@@ -287,6 +287,38 @@ function silkChecks(doc: Doc, engine: StyleEngine, shapes: CopperShape[], copper
   return v;
 }
 
+/** Within this distance (mm) of the courtyard's edge a text is still beside the body, not under it. */
+const COURTYARD_MARGIN = 0.4;
+
+/** Silkscreen texts that lie under the body of a part on their side: gone from sight once it is soldered. */
+export function hiddenTextChecks(doc: Doc, engine: StyleEngine): FoundViolation[] {
+  const v: FoundViolation[] = [];
+  const bodies = courtyards(doc, engine);
+  for (const n of doc.nodes.values()) {
+    if (n.type !== 'text' || engine.get(n.uid, 'enabled')?.value === false) continue;
+    const layer = String(engine.get(n.uid, 'layer')?.value ?? '');
+    if (!layer.endsWith('SilkS')) continue;
+    const t = boardTextStrokes(doc, engine, n);
+    const pts = t?.strokes.flat() ?? [];
+    if (!pts.length) continue;
+    const box = boxOf(pts);
+    for (const b of bodies) {
+      // A part's own texts are its footprint's business; without pads nothing is mounted (a hole, a mark).
+      const el = doc.nodes.get(b.el)!;
+      if (b.el === n.parent || b.layer[0] !== layer[0] || !boxesMeet(box, b.box) || !el.children.some((c) => doc.nodes.get(c)?.type === 'pad')) continue;
+      const under = pts.filter((p) => b.loops.some((l) => pointInPolygon(p, l) && l.every((q, i) => distToSegment(p, q, l[(i + 1) % l.length]!) > COURTYARD_MARGIN)));
+      if (!under.length) continue;
+      const share = Math.round((100 * under.length) / pts.length);
+      v.push({
+        id: `textUnderPart:${n.uid}|${b.el}`,
+        kind: 'textUnderPart', severity: 'warning', layer, at: under[0]!, uids: [n.uid, b.el],
+        message: `Text "${String(engine.get(n.uid, 'text')?.value ?? n.name)}" lies under ${el.name} (${Math.max(1, share)} % of it): it cannot be read once the part is mounted`,
+      });
+    }
+  }
+  return v;
+}
+
 // ---------------------------------------------------------------- solder mask (K12)
 
 /** Webs of mask between openings of different nets: too narrow, they break off and solder flows across. */
@@ -528,5 +560,5 @@ function detourChecks(shapes: CopperShape[]): FoundViolation[] {
 
 /** The P12 checks. `shapes` are the board's copper as `runDrc` collected it (pours included). */
 export function moreDrcChecks(doc: Doc, engine: StyleEngine, copper: string[], shapes = collectCopper(doc, engine, copper)): FoundViolation[] {
-  return [...courtyardChecks(doc, engine), ...silkChecks(doc, engine, shapes, copper), ...maskChecks(doc, engine, copper), ...annularChecks(doc, engine, shapes), ...holeChecks(doc, engine, shapes), ...danglingChecks(doc, engine, shapes), ...detourChecks(shapes)];
+  return [...courtyardChecks(doc, engine), ...silkChecks(doc, engine, shapes, copper), ...maskChecks(doc, engine, copper), ...annularChecks(doc, engine, shapes), ...holeChecks(doc, engine, shapes), ...danglingChecks(doc, engine, shapes), ...detourChecks(shapes), ...hiddenTextChecks(doc, engine)];
 }

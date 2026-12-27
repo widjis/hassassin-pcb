@@ -27,7 +27,7 @@ describe('autoplace + autoroute', () => {
     expect(pl.failed).toEqual([]);
     expect(pl.placed.length).toBe(6);
     // Reference texts keep their place on the part; one may now cover a neighbour's pad (a P12 warning).
-    const notText = (v: { kind: string; uids: string[] }) => !(v.kind === 'silkOverPad' && p.doc.nodes.get(v.uids[0]!)?.type === 'text');
+    const notText = (v: { kind: string; uids: string[] }) => !((v.kind === 'silkOverPad' || v.kind === 'textUnderPart') && p.doc.nodes.get(v.uids[0]!)?.type === 'text');
     expect(runDrc(p.doc, p.engine, p.copper).violations.filter((v) => v.kind !== 'unrouted' && notText(v))).toEqual([]);
     const before = computeRatsnest(p.doc, p.engine, p.copper).lines.length;
     expect(before).toBeGreaterThan(0);
@@ -54,7 +54,7 @@ describe('autoplace + autoroute', () => {
       const t = (await runTool(p, 'tune_length', { net: short, target, amplitude: 1 })) as { after: number };
       expect(Math.abs(t.after - target)).toBeLessThan(0.05);
       // Reference texts keep their place on the part; one may now cover a neighbour's pad (a P12 warning).
-    const notText = (v: { kind: string; uids: string[] }) => !(v.kind === 'silkOverPad' && p.doc.nodes.get(v.uids[0]!)?.type === 'text');
+    const notText = (v: { kind: string; uids: string[] }) => !((v.kind === 'silkOverPad' || v.kind === 'textUnderPart') && p.doc.nodes.get(v.uids[0]!)?.type === 'text');
     expect(runDrc(p.doc, p.engine, p.copper).violations.filter((v) => v.kind !== 'unrouted' && notText(v))).toEqual([]);
     } catch (e) {
       // Allowed outcome on a cramped board: refused, with the board left as it was.

@@ -178,6 +178,7 @@ import {
   SIGNAL_INTERFACES,
   planTune,
   planCheckedRoute,
+  planTidyTexts,
   type AutorouteOptions,
   autorouteSummary,
   stackupOf,
@@ -1262,7 +1263,7 @@ export const TOOLS: ToolDef[] = [
   },
   {
     name: 'run_drc',
-    description: 'Design rule check of the board (shorts, clearance, edge clearance, copper outside the board, trace width, hole size, annular ring, hole-to-hole distance, vias not through the whole board, courtyard overlap, keep-out areas, unrouted connections; warnings for silkscreen over pads, traces with an unconnected end, vias not connected on two layers, parts outside the board). Limits come from the layout rules (annularRingMin, holeToHoleMin, silkClearance …). Each violation has an id; waive_violation accepts one with a reason, and waived ones are listed apart.',
+    description: 'Design rule check of the board (shorts, clearance, edge clearance, copper outside the board, trace width, hole size, annular ring, hole-to-hole distance, vias not through the whole board, courtyard overlap, keep-out areas, unrouted connections; warnings for silkscreen over pads, texts hidden under a part, traces with an unconnected end, nets that go a long way round, vias not connected on two layers, parts outside the board). Limits come from the layout rules (annularRingMin, holeToHoleMin, silkClearance …). Each violation has an id; waive_violation accepts one with a reason, and waived ones are listed apart.',
     mutates: false,
     input: { type: 'object', properties: { limit: { type: 'number', description: 'Max violations listed (default 50)' } } },
     run: (p, a) => {
@@ -2526,8 +2527,12 @@ export const TOOLS: ToolDef[] = [
         ...(a.restarts !== undefined ? { restarts: num(a.restarts, 'restarts') } : {}),
       });
       const placed = watchPlacement(p);
-      apply(p, 'Auto-place parts', ops);
-      return { ...report, ...placed() };
+      const key = newUid('apl');
+      apply(p, 'Auto-place parts', ops, key);
+      // Parts now lie where a text was: the text gives way, in the same undo step.
+      const texts = ops.length ? planTidyTexts(p.doc, p.engine, p.copper) : null;
+      if (texts?.ops.length) apply(p, 'Auto-place parts', texts.ops, key);
+      return { ...report, ...(texts?.moved.length ? { textsMoved: texts.moved.map((m) => m.text) } : {}), ...(texts?.noRoom.length ? { textsHidden: texts.noRoom } : {}), ...placed() };
     },
   },
   {
@@ -3136,6 +3141,18 @@ export const TOOLS: ToolDef[] = [
         return { uid: g.uid, name: g.name, items: all.length, parts: all.filter((n) => n.type === 'element').map((n) => n.name), ...(groupOf(p.doc, g) ? { inGroup: groupOf(p.doc, g)!.name || groupOf(p.doc, g)!.uid } : {}) };
       }),
     }),
+  },
+  {
+    name: 'tidy_texts',
+    description: 'Move the silkscreen texts that lie under a part (run_drc kind "textUnderPart") to the nearest free spot, at most 15 mm away (3 mm for the reference of a part), clear of parts, pads, holes, other silkscreen and the board edge. Run it when the parts are in their final place. Texts without a free spot are listed: move those with move_items, or make them smaller.',
+    mutates: true,
+    input: { type: 'object', properties: {} },
+    run: (p) => {
+      const { ops, moved, noRoom } = planTidyTexts(p.doc, p.engine, p.copper);
+      if (ops.length) apply(p, 'Tidy texts', ops);
+      const r2 = (q: { x: number; y: number }) => ({ x: Math.round(q.x * 100) / 100, y: Math.round(q.y * 100) / 100 });
+      return { moved: moved.map((m) => ({ text: m.text, from: r2(m.from), to: r2(m.to) })), noRoom };
+    },
   },
   {
     name: 'move_items',

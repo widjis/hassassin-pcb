@@ -8,6 +8,7 @@ import { commentThreads } from './comments.ts';
 import { componentExtent } from './autoplace.ts';
 import { boardOutline, collectCopper } from './copper.ts';
 import { distToSegment, pointInPolygon } from './geom.ts';
+import { padGeom } from './frames.ts';
 import type { Doc, DocNode, Vec2 } from './model.ts';
 import { groundNets, partInfos, supplyNets, isSupplyPin, type ComponentKind, type PartInfo } from './partKind.ts';
 import { unverifiedParts } from './partStatus.ts';
@@ -75,6 +76,55 @@ function neck(list: Track[]): { uids: string[]; w: number; wide: number } | null
   return null;
 }
 
+/** A thin stretch no longer than this (mm) is a trace narrowed to get into a pin. */
+const PIN_ENTRY = 2.5;
+
+/**
+ * The tracks of a net thinner than `want` that its current goes through: stretches of thin track between two of the
+ * net's wide tracks and current-carrying pads. A thin branch to a resistor is not one, nor a short way into a pin.
+ */
+function thinTrunk(list: Track[], want: number, carrying: { uid: string; outline: Vec2[] }[], passing: Vec2[][]): Track[] {
+  // Tracks that end in the same pad of a resistor or capacitor are joined by it.
+  const over = new Map(list.map((x) => [x, passing.filter((o) => pointInPolygon(x.a, o) || pointInPolygon(x.b, o))]));
+  const touch = (x: Track, y: Track) => over.get(x)!.some((o) => over.get(y)!.includes(o)) || [x.a, x.b].some((p) => [y.a, y.b].some((q) => Math.hypot(q.x - p.x, q.y - p.y) < 2e-3) || (x.layer === y.layer && distToSegment(p, y.a, y.b) <= y.w / 2)) || (x.layer === y.layer && [y.a, y.b].some((q) => distToSegment(q, x.a, x.b) <= x.w / 2));
+  const isWide = (x: Track) => x.w >= want - 1e-6;
+  /** Pieces that the wide copper already joins: a number per wide track and per pad. */
+  const wide = list.filter(isWide);
+  const group = new Map<Track | string, number>();
+  let groups = 0;
+  for (const start of [...wide, ...carrying.map((c) => c.uid)]) {
+    if (group.has(start)) continue;
+    group.set(start, ++groups);
+    const todo: (Track | string)[] = [start];
+    while (todo.length) {
+      const x = todo.pop()!;
+      const next = typeof x === 'string'
+        ? wide.filter((y) => [y.a, y.b].some((p) => pointInPolygon(p, carrying.find((c) => c.uid === x)!.outline)))
+        : [...wide.filter((y) => touch(x, y)), ...carrying.filter((c) => [x.a, x.b].some((p) => pointInPolygon(p, c.outline))).map((c) => c.uid)];
+      for (const y of next) if (!group.has(y)) group.set(y, groups), todo.push(y);
+    }
+  }
+  const seen = new Set<Track>();
+  const out: Track[] = [];
+  for (const start of list) {
+    if (isWide(start) || seen.has(start)) continue;
+    seen.add(start);
+    const run = [start];
+    const meets = new Set<number>();
+    for (let k = 0; k < run.length; k++) {
+      const x = run[k]!;
+      for (const c of carrying) if ([x.a, x.b].some((p) => pointInPolygon(p, c.outline))) meets.add(group.get(c.uid)!);
+      for (const y of list) {
+        if (y === x || !touch(x, y)) continue;
+        if (isWide(y)) meets.add(group.get(y)!);
+        else if (!seen.has(y)) (seen.add(y), run.push(y));
+      }
+    }
+    if (meets.size > 1 && run.reduce((s, x) => s + Math.hypot(x.a.x - x.b.x, x.a.y - x.b.y), 0) > PIN_ENTRY) out.push(...run);
+  }
+  return out.sort((a, b) => a.w - b.w);
+}
+
 export function reviewDesign(doc: Doc, engine: StyleEngine, copper: string[]): DesignReview {
   const findings: Finding[] = [];
   const add = (check: string, area: ReviewArea, text: string, objects: string[], evidence: Finding['evidence']) => {
@@ -120,8 +170,12 @@ export function reviewDesign(doc: Doc, engine: StyleEngine, copper: string[]): D
     const rule = chosenWidth(net);
     const need = s?.current ? widthForCurrent(s.current) : 0;
     const want = Math.max(rule, need);
-    const thin = list.filter((x) => x.w < want - 1e-6);
-    if (thin.length) add('supply-width', 'power', `${short(name)} is narrower in ${thin.length} place(s) than ${need > rule ? `${s!.current} A needs` : 'the layout rule of this net says'}.`, [net.uid, thin[0]!.u], value(`${r2(thin[0]!.w)} mm at its narrowest, ${r2(want)} mm wanted`));
+    const pads = (yes: boolean) => (on.get(name) ?? []).filter((p) => (!RESISTORS.has(p.kind) && !CAPS.has(p.kind) && p.kind !== 'test-point') === yes).flatMap((p) => p.pins.filter((q) => q.net === name).flatMap((q) => {
+      const g = padGeom(doc, engine, doc.nodes.get(q.uid)!, copper);
+      return g ? [{ uid: q.uid, outline: g.outline }] : [];
+    }));
+    const thin = thinTrunk(list, want, pads(true), pads(false).map((q) => q.outline));
+    if (thin.length) add('supply-width', 'power', `${short(name)} is narrower in ${thin.length} place(s) than ${need >= rule ? `${s!.current} A needs${s!.currentFrom ? ` (${s!.currentFrom})` : ''}` : 'the layout rule of this net says'}.`, [net.uid, thin[0]!.u], value(`${r2(thin[0]!.w)} mm at its narrowest, ${r2(want)} mm wanted`));
     const n = neck(list);
     if (n) add('supply-neck', 'power', `${short(name)} has a narrow stretch between wider tracks.`, [net.uid, ...n.uids], value(`${r2(n.w)} mm between tracks of ${r2(n.wide)} mm`));
   }

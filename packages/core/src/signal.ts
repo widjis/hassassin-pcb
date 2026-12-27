@@ -40,6 +40,8 @@ export interface NetSignal {
   pair?: string;
   /** Largest current (A) given on the net or its pins (`signalCurrent`). */
   current?: number;
+  /** Where the current comes from when nobody gave it: the rating of a fuse in the net's path. */
+  currentFrom?: string;
   /** Largest voltage (V) given on the net or its pins (`signalVoltage`). */
   voltage?: number;
   /** Single-ended target impedance (Ω) given on the net or its pins (`signalImpedance`; the smallest). */
@@ -198,6 +200,22 @@ export function netSignals(doc: Doc): NetSignal[] {
   for (const p of pins) byNet.set(p.net, [...(byNet.get(p.net) ?? []), p]);
   const structural = (n: DocNode): SignalClass | null => (n.props.netClass === 'ground' ? 'ground' : n.props.netClass === 'power' ? 'power' : null);
   const netByName = new Map(nets.map((n) => [n.name, n]));
+  // A fuse says what its two nets may carry; a diode in series passes that on. A value given by hand comes first.
+  const fused = new Map<string, { amps: number; by: string }>();
+  const ends = new Map<DocNode, string[]>();
+  for (const p of pins) ends.set(p.part, [...(ends.get(p.part) ?? []), p.net]);
+  const groundLike = (net: string) => netByName.get(net)?.props.netClass === 'ground' || guessFromName(net) === 'ground';
+  for (const [el, on] of ends) {
+    const amps = /^F\d/i.test(el.name) && on.length === 2 ? /(\d+(?:[.,]\d+)?)\s*(m?)A(?![A-Za-z])/.exec(String(el.props.Value ?? el.props.value ?? '')) : null;
+    if (amps) for (const net of on) {
+      const a = Number(amps[1]!.replace(',', '.')) * (amps[2] ? 1e-3 : 1);
+      if (a > 0 && !groundLike(net) && a > (fused.get(net)?.amps ?? 0)) fused.set(net, { amps: a, by: `fuse ${el.name} ${amps[0]}` });
+    }
+  }
+  for (const [el, on] of ends) {
+    if (!/^D\d/i.test(el.name) || on.length !== 2 || on.some(groundLike)) continue;
+    for (const [a, b] of [[on[0]!, on[1]!], [on[1]!, on[0]!]] as const) if (fused.has(a) && !fused.has(b)) fused.set(b, { amps: fused.get(a)!.amps, by: `${fused.get(a)!.by}, through ${el.name}` });
+  }
   const out: NetSignal[] = [];
   for (const n of nets) {
     const ps = byNet.get(n.name) ?? [];
@@ -206,7 +224,9 @@ export function netSignals(doc: Doc): NetSignal[] {
       const vals = valsOf(k, prop);
       return vals.length ? Math.max(...vals) : undefined;
     };
-    const current = maxOf('current', 'signalCurrent');
+    const said = maxOf('current', 'signalCurrent');
+    const current = said ?? fused.get(n.name)?.amps;
+    const currentFrom = said === undefined ? fused.get(n.name)?.by : undefined;
     const voltage = maxOf('voltage', 'signalVoltage');
     const zs = valsOf('impedance', 'signalImpedance');
     const impedance = zs.length ? Math.min(...zs) : undefined;
@@ -216,6 +236,7 @@ export function netSignals(doc: Doc): NetSignal[] {
     const extra = {
       ...(partner.has(n.name) ? { pair: partner.get(n.name)! } : {}),
       ...(current ? { current } : {}),
+      ...(currentFrom ? { currentFrom } : {}),
       ...(voltage ? { voltage } : {}),
       ...(impedance ? { impedance } : {}),
       ...(frequency ? { frequency } : {}),
@@ -258,11 +279,11 @@ export function netSignals(doc: Doc): NetSignal[] {
     }
     // A current or voltage given on a pin raises the class (a set pin class counts as given, so the
     // raise is a `pin` source too).
-    const given = current !== undefined || voltage !== undefined || impedance !== undefined || frequency !== undefined || iface !== undefined || handPair.has(n.name);
+    const given = said !== undefined || voltage !== undefined || impedance !== undefined || frequency !== undefined || iface !== undefined || handPair.has(n.name);
     const raise = (cls: SignalClass, why: string) => {
       if (signalRank(cls) > signalRank(best.signal)) best = { signal: cls, source: given ? 'pin' : best.source, why };
     };
-    if (current !== undefined && current >= HIGH_CURRENT_A) raise('high-current', `${current} A`);
+    if (current !== undefined && current >= HIGH_CURRENT_A) raise('high-current', currentFrom ?? `${current} A`);
     if (voltage !== undefined && voltage >= HIGH_VOLTAGE_V) raise('high-voltage', `${voltage} V`);
     // A target impedance means a controlled-impedance line: at least high-speed.
     if (impedance !== undefined) raise('high-speed', `${impedance} Ω`);

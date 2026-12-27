@@ -40,6 +40,7 @@ export type ViolationKind =
   | 'danglingTrace'
   | 'unusedVia'
   | 'detour'
+  | 'textUnderPart'
   | 'partNotVerified';
 
 export const VIOLATION_LABEL: Record<ViolationKind, string> = {
@@ -63,6 +64,7 @@ export const VIOLATION_LABEL: Record<ViolationKind, string> = {
   danglingTrace: 'Trace with an unconnected end',
   unusedVia: 'Via not connected on two layers',
   detour: 'Trace takes a long way round',
+  textUnderPart: 'Text hidden under a part',
   partNotVerified: 'Part not verified',
 };
 

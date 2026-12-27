@@ -16,7 +16,7 @@ import { BOOT_PIN, FEEDBACK_PIN, groundNets, isElectrolytic, isSupplyPin, OSC_PI
 import { netSignals } from './signal.ts';
 
 export type MeasureId =
-  | 'decoupling' | 'bootstrap' | 'hot-loop' | 'crystal' | 'crystal-load' | 'feedback' | 'sensitive' | 'heat' | 'connector-edge' | 'connector-facing' | 'net-length' | 'pair-mismatch' | 'room' | 'block-gap' | 'board-fill' | 'esd' | 'esd-share' | 'gate' | 'shunt' | 'board-stress' | 'antenna-edge';
+  | 'decoupling' | 'bootstrap' | 'hot-loop' | 'crystal' | 'crystal-load' | 'feedback' | 'sensitive' | 'heat' | 'connector-edge' | 'connector-facing' | 'net-length' | 'pair-mismatch' | 'room' | 'block-gap' | 'board-fill' | 'esd' | 'esd-share' | 'gate' | 'shunt' | 'board-stress' | 'antenna-edge' | 'turn';
 
 export interface MeasureDef {
   title: string;
@@ -45,6 +45,7 @@ export const MEASURES: Record<MeasureId, MeasureDef> = {
   shunt: { title: 'Shunt to its amplifier', unit: 'mm', better: 'lower', definition: 'From a current shunt to the nearest sense pin of a chip, edge to edge, directly or through one resistor in between.' },
   'board-stress': { title: 'Ceramic capacitor to edge or hole', unit: 'mm', better: 'higher', definition: 'From the body of a ceramic capacitor to the nearest board edge or mounting hole, where the board bends most.' },
   'antenna-edge': { title: 'Radio module to board edge', unit: 'mm', better: 'lower', definition: 'From the body of an antenna or radio module to the nearest point of the board outline; 0 when it reaches or passes it. Which end holds the antenna is not known to the program.' },
+  turn: { title: 'A better turn of a small part', unit: 'mm', better: 'lower', definition: 'For a part with two pads: how much shorter its connections would be if it were turned on the spot, in straight lines from each pad to the nearest pad of another part on its net (nets with a pour left out). Listed from 1 mm on, and only when the turned part has room there.' },
   'board-fill': { title: 'Board fill', unit: '%', better: 'lower', definition: 'Area of the bodies on one side as a share of the board area.' },
 };
 
@@ -415,6 +416,30 @@ export function measurePlacement(doc: Doc, engine: StyleEngine, copper: string[]
     add('net-length', s.net, null, `${short(s.net)} (${c})`, lengths.get(s.net)!, pads.slice(0, 12));
   }
   for (const s of signals) if (s.pair && s.net < s.pair && lengths.has(s.net) && lengths.has(s.pair)) add('pair-mismatch', s.net, byNet.get(s.net)!.find((q) => q.part.kind === 'usb-connector')?.part ?? null, `${short(s.net)} and ${short(s.pair)}`, Math.abs(lengths.get(s.net)! - lengths.get(s.pair)!), [...byNet.get(s.net)!, ...byNet.get(s.pair)!].slice(0, 12));
+
+  // ---- small parts that would be better turned
+  const poured = new Set([...doc.nodes.values()].filter((n) => n.type === 'net' && n.children.some((c) => doc.nodes.get(c)?.type === 'fill')).map((n) => n.name));
+  for (const p of parts) {
+    if (p.pads.length !== 2 || CONNECTOR.has(p.kind) || p.kind === 'mounting-hole') continue;
+    const goals = p.pads.map((q) => (!q.pin.net || ground.has(q.pin.net) || poured.has(q.pin.net) ? [] : (byNet.get(q.pin.net) ?? []).filter((o) => o.part !== p)));
+    if (!goals.some((x) => x.length)) continue;
+    const spin = (c: Vec2, deg: number): Vec2 => {
+      const [dx, dy] = [c.x - p.at.x, c.y - p.at.y];
+      return deg === 90 ? { x: p.at.x + dy, y: p.at.y - dx } : deg === 180 ? { x: p.at.x - dx, y: p.at.y - dy } : deg === 270 ? { x: p.at.x - dy, y: p.at.y + dx } : c;
+    };
+    const length = (deg: number) => p.pads.reduce((sum, q, i) => {
+      const c = spin(q.c, deg);
+      return sum + (goals[i]!.length ? Math.min(...goals[i]!.map((o) => Math.hypot(o.c.x - c.x, o.c.y - c.y))) : 0);
+    }, 0);
+    const fits = (deg: number) => {
+      const [a, b] = [spin({ x: p.box.minX, y: p.box.minY }, deg), spin({ x: p.box.maxX, y: p.box.maxY }, deg)];
+      const box = { minX: Math.min(a.x, b.x), minY: Math.min(a.y, b.y), maxX: Math.max(a.x, b.x), maxY: Math.max(a.y, b.y) };
+      return !parts.some((o) => o !== p && o.back === p.back && box.minX < o.box.maxX - 1e-6 && o.box.minX < box.maxX - 1e-6 && box.minY < o.box.maxY - 1e-6 && o.box.minY < box.maxY - 1e-6);
+    };
+    const now = length(0);
+    const best = [90, 180, 270].filter(fits).map((deg) => ({ deg, d: length(deg) })).sort((a, b) => a.d - b.d)[0];
+    if (best && now - best.d >= 1) add('turn', p.uid, p, `${p.ref} at ${((p.rot % 360) + 360) % 360}°`, now - best.d, [p], `at ${(((p.rot + best.deg) % 360) + 360) % 360}° its connections are ${r3(best.d)} mm instead of ${r3(now)} mm`);
+  }
 
   // ---- room round fine-pitch parts and between blocks
   for (const p of parts) {

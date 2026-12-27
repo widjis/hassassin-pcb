@@ -1,7 +1,7 @@
 /** Connections the router called made, or gave up on, because of what lies at their ends (docs/10, E5). */
 import { loadNativeClipperLibInstanceAsync, NativeClipperLibRequestedFormat } from 'js-angusj-clipper/universal/index.js';
 import { beforeAll, describe, expect, it } from 'vitest';
-import { computeRatsnest, emptyPourOps, padGeom, planAutoroute, planCheckedRoute, pointInPolygon, runDrc } from '@hassassin/core';
+import { computeRatsnest, emptyPourOps, measurePlacement, netSignals, padGeom, planAutoroute, planCheckedRoute, pointInPolygon, reviewDesign, runDrc } from '@hassassin/core';
 import { ensureGeometry, newProject, runTool, type Project } from '../src/index.ts';
 
 beforeAll(() => ensureGeometry(() => loadNativeClipperLibInstanceAsync(NativeClipperLibRequestedFormat.WasmOnly)));
@@ -146,5 +146,60 @@ describe('the DRC finds what is not visible on the board', () => {
     p.engine.recompute();
     draw([a, b]);
     expect(of('detour')).toEqual([]);
+  });
+});
+
+describe('decisions a person sees at once', () => {
+  it('a text under a part is reported and moved to a free spot; the part\'s own texts are not its business', async () => {
+    const p = newProject('texts');
+    await runTool(p, 'add_part', { kind: 'connector', pins: 4, x: 0, y: 0 });
+    await net(p, 'A', 'J1.1');
+    await board(p, [{ ref: 'J1', x: 115, y: 110 }]);
+    const root = [...p.doc.nodes.values()].find((n) => !n.parent)!;
+    p.history.apply('Text', [{ op: 'add', parent: root.uid, index: 0, tree: { nodes: [{ uid: 'label', type: 'text', name: '', parent: root.uid, children: [], props: {}, rules: [{ name: 'text', value: 'BATTERY' }, { name: 'position', value: { x: 115, y: 110 } }, { name: 'layer', value: 'F.SilkS' }] }] } }]);
+    p.engine.recompute();
+    const hidden = () => runDrc(p.doc, p.engine, p.copper).violations.filter((v) => v.kind === 'textUnderPart');
+    expect(hidden().map((v) => v.message)).toEqual([expect.stringMatching(/"BATTERY" lies under J1/)]);
+    const r = (await runTool(p, 'tidy_texts', {})) as { moved: { text: string }[]; noRoom: string[] };
+    expect([r.moved.map((m) => m.text), r.noRoom]).toEqual([['BATTERY'], []]);
+    expect(hidden()).toEqual([]);
+    expect(runDrc(p.doc, p.engine, p.copper).violations.filter((v) => v.kind === 'silkOverPad')).toEqual([]);
+  });
+
+  it('a resistor lying the wrong way is measured, with the angle that is better', async () => {
+    const p = newProject('turn');
+    for (let i = 0; i < 3; i++) await runTool(p, 'add_part', { kind: 'resistor', value: '1k', x: i * 20, y: 0 });
+    await net(p, 'A', 'R1.1', 'R2.1');
+    await net(p, 'B', 'R1.2', 'R3.1');
+    // R2 is to the right of R1 and R3 to its left: pad 1 of R1 faces away from R2.
+    await board(p, [{ ref: 'R1', x: 115, y: 110 }, { ref: 'R2', x: 124, y: 110 }, { ref: 'R3', x: 106, y: 110 }]);
+    const turn = () => measurePlacement(p.doc, p.engine, p.copper).measurements.filter((m) => m.measure === 'turn' && m.what.startsWith('R1 '));
+    expect(turn()).toHaveLength(1);
+    expect(turn()[0]!.note).toMatch(/^at 180°/);
+    await runTool(p, 'move_part', { ref: 'R1', x: 115, y: 110, rotation: 180 });
+    expect(turn()).toEqual([]);
+  });
+
+  it('a fuse says how wide its path is; a resistor on that path hangs on by a thin branch', async () => {
+    const p = newProject('width');
+    await runTool(p, 'add_part', { kind: 'connector', pins: 2, x: 0, y: 0 });
+    await runTool(p, 'add_part', { kind: 'resistor', value: '2A / 16V', x: 20, y: 0, ref: 'F1' });
+    await runTool(p, 'add_part', { kind: 'resistor', value: '100k', x: 40, y: 0, ref: 'R1' });
+    await net(p, 'BAT', 'J1.1', 'F1.1', 'R1.1');
+    await board(p, [{ ref: 'J1', x: 106, y: 110 }, { ref: 'F1', x: 124, y: 110 }, { ref: 'R1', x: 115, y: 104 }]);
+    const s = netSignals(p.doc).find((x) => x.net === 'BAT')!;
+    expect([s.current, s.currentFrom]).toEqual([2, 'fuse F1 2A']);
+    await runTool(p, 'classify_nets', { apply: true });
+    await runTool(p, 'autoroute', {});
+    expect(open(p, 'BAT')).toBe(0);
+    const widths = new Set([...p.doc.nodes.values()].filter((n) => n.type === 'trace').map((n) => Number(p.engine.get(n.uid, 'traceWidth')!.value)));
+    expect(widths.has(0.8)).toBe(true);
+    expect(widths.has(0.25)).toBe(true);
+    const thin = () => reviewDesign(p.doc, p.engine, p.copper).findings.filter((f) => f.key.startsWith('supply-width'));
+    expect(thin()).toEqual([]);
+    for (const n of [...p.doc.nodes.values()].filter((x) => x.type === 'trace')) p.history.apply('Thin', [{ op: 'setRule', uid: n.uid, name: 'traceWidth', decl: { name: 'traceWidth', value: 0.25 } }]);
+    p.engine.recompute();
+    // Also where the thin way leads through the pad of the resistor.
+    expect(thin()[0]!.text).toMatch(/2 A needs \(fuse F1 2A\)/);
   });
 });

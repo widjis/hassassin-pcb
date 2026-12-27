@@ -18,6 +18,8 @@ import { boardOutline, clearanceFor, collectCopper, inArea, onBoard, type PolyWi
 import { computeRatsnest } from './connectivity.ts';
 import { arcPoints, distToSegment, pointInPolygon, route45 } from './geom.ts';
 import { netSignals } from './signal.ts';
+import { padGeom } from './frames.ts';
+import { partInfos } from './partKind.ts';
 import { shoveChains, type ShovePusher, type ShoveSeg } from './shove.ts';
 import { keepoutAreas, keepoutShapes } from './keepout.ts';
 
@@ -160,6 +162,9 @@ export function planAutoroute(doc: Doc, engine: StyleEngine, copper: string[], o
   return better ? { ops: second.ops, report: { ...second.report, ms: first.report.ms + second.report.ms, dogbonesDropped: first.report.dogbones } } : first;
 }
 
+/** Width (mm) of a branch to a part that takes next to no current from a wide net. */
+const BRANCH_WIDTH = 0.25;
+
 function planAutorouteOnce(doc: Doc, engine: StyleEngine, copper: string[], opts: AutorouteOptions = {}): { ops: Op[]; report: AutorouteReport } {
   const t0 = performance.now();
   const layers = (opts.layers ?? copper).filter((l) => copper.includes(l));
@@ -201,11 +206,59 @@ function planAutorouteOnce(doc: Doc, engine: StyleEngine, copper: string[], opts
   const netNode = new Map<string, DocNode>();
   for (const n of doc.nodes.values()) if (n.type === 'net') netNode.set(n.name, n);
   const pairSignals = netSignals(doc);
+
   const netRule = (net: string, name: string, d: number) => {
     const n = netNode.get(net);
     const v = n ? engine.get(n.uid, name)?.value : undefined;
     return typeof v === 'number' && v > 0 ? v : d;
   };
+
+  // Trunk and branches: on a net wider than a plain signal, the parts that carry its current are joined to each
+  // other first, at the net's width; a resistor on it (a divider, a pull-up) hangs on by a thin branch.
+  const branches = new Set<(typeof rats)[number]>();
+  {
+    const light = new Map<string, Vec2[][]>();
+    for (const p of partInfos(doc)) {
+      if (!p.kind.includes('resistor')) continue;
+      for (const q of p.pins) {
+        const pad = q.net && netRule(q.net, 'traceWidth', BRANCH_WIDTH) > BRANCH_WIDTH + 1e-6 ? padGeom(doc, engine, doc.nodes.get(q.uid)!, copper) : null;
+        if (pad) (light.get(q.net) ?? light.set(q.net, []).get(q.net)!).push(pad.outline);
+      }
+    }
+    for (const [net, pads] of light) {
+      const lines = rats.filter((r) => r.net === net);
+      type End = { q: Vec2; on?: string[]; thin: boolean };
+      const ends = new Map<string, End>();
+      const put = (q: Vec2, on?: string[]) => ends.set(`${q.x}|${q.y}|${on}`, { q, ...(on ? { on } : {}), thin: pads.some((o) => pointInPolygon(q, o)) });
+      for (const r of lines) put(r.a, r.aLayers), put(r.b, r.bLayers);
+      const list = [...ends.values()];
+      const make = (a: End, b: End) => ({ net, a: a.q, b: b.q, ...(a.on ? { aLayers: a.on } : {}), ...(b.on ? { bLayers: b.on } : {}) });
+      const wide = list.filter((e) => !e.thin);
+      // Only for a net whose pieces each show one end: else the lines cannot be drawn anew.
+      if (list.length !== lines.length + 1 || !wide.length || wide.length === list.length) {
+        for (const r of lines) if (ends.get(`${r.a.x}|${r.a.y}|${r.aLayers}`)!.thin || ends.get(`${r.b.x}|${r.b.y}|${r.bLayers}`)!.thin) branches.add(r);
+        continue;
+      }
+      const joined = [wide.shift()!];
+      const left = [...wide, ...list.filter((e) => e.thin)];
+      const fresh: typeof rats = [];
+      while (left.length) {
+        const pool = left.some((e) => !e.thin) ? left.filter((e) => !e.thin) : left;
+        let best = { e: pool[0]!, to: joined[0]!, d: Infinity };
+        for (const e of pool) for (const to of joined) {
+          const d = Math.hypot(e.q.x - to.q.x, e.q.y - to.q.y);
+          if (d < best.d) best = { e, to, d };
+        }
+        const line = make(best.to, best.e);
+        fresh.push(line);
+        if (best.e.thin) branches.add(line);
+        joined.push(best.e);
+        left.splice(left.indexOf(best.e), 1);
+      }
+      rats.splice(0, rats.length, ...rats.filter((r) => r.net !== net), ...fresh);
+    }
+  }
+  const widthOf = (r: (typeof rats)[number]) => (branches.has(r) ? BRANCH_WIDTH : netRule(r.net, 'traceWidth', 0.25));
   const netClear = (net: string) => {
     const n = netNode.get(net);
     const k = n ? (engine.get(n.uid, 'keepOut')?.value as KeepOut | undefined) : undefined;
@@ -645,6 +698,13 @@ function planAutorouteOnce(doc: Doc, engine: StyleEngine, copper: string[], opts
     const f = Number(fine.get(b)) - Number(fine.get(a));
     return f || lenOf(b) - lenOf(a);
   });
+  // A net's trunk before its branches, in the places the net has in that order: a wide connection that finds a
+  // branch laid already would end on it, and its current would go through the thin trace.
+  for (const net of new Set([...branches].map((r) => r.net))) {
+    const at = order.flatMap((r, i) => (r.net === net ? [i] : []));
+    const own = at.map((i) => order[i]!);
+    [...own.filter((r) => !branches.has(r)), ...own.filter((r) => branches.has(r))].forEach((r, k) => (order[at[k]!] = r));
+  }
   // Bundles (P8f): two connections of different nets whose pads are neighbours on one part at one end and
   // on one part at the other end (a bus, a row of header pins) are mates; they are counted (`bundled`) for
   // the signal classes of P16. Neighbours: centres no further apart than 1.25 × the pad's closest neighbour
@@ -750,7 +810,7 @@ function planAutorouteOnce(doc: Doc, engine: StyleEngine, copper: string[], opts
         const gaps = [{ lo: -Infinity, hi: lo(frontPads[0]!), used: 0 }];
         for (let j = 0; j + 1 < frontPads.length; j++) gaps.push({ lo: hi(frontPads[j]!), hi: lo(frontPads[j + 1]!), used: 0 });
         gaps.push({ lo: hi(frontPads[frontPads.length - 1]!), hi: Infinity, used: 0 });
-        const need = (i: number) => netRule(rats[i]!.net, 'traceWidth', 0.25) + netClear(rats[i]!.net);
+        const need = (i: number) => widthOf(rats[i]!) + netClear(rats[i]!.net);
         let cur = -Infinity;
         const plan = new Map<number, (typeof gaps)[number]>();
         let ok = true;
@@ -875,7 +935,7 @@ function planAutorouteOnce(doc: Doc, engine: StyleEngine, copper: string[], opts
   const routeConn = (r: (typeof rats)[number], pres: number, hist: Float32Array, noLane = false): { ok: true; route: Route; victims: Set<number>; contested: number[] } | { ok: false; reason: string; joined?: boolean } => {
     const lane = noLane ? undefined : lanes.get(r);
     const id = netId(r.net);
-    const width = netRule(r.net, 'traceWidth', 0.25);
+    const width = widthOf(r);
     const viaD = netRule(r.net, 'viaDiameter', 0.6);
     const viaHoleR = netRule(r.net, 'viaHole', 0.3) / 2;
     const holeGap = netRule(r.net, 'holeToHoleMin', 0.25);

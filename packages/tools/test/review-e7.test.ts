@@ -52,8 +52,9 @@ function plant() {
 describe('the review before export (E7)', () => {
   it('finds seven or more of ten planted faults, and nothing that is not so on the board without them', async () => {
     const before = (await look()).findings;
-    // Looked at by hand: three capacitors near screws, references hidden on purpose, no part numbers. All true.
-    expect(before.map((f) => f.key.split(':')[0]).sort()).toEqual(['measure-board-stress', 'measure-board-stress', 'measure-board-stress', 'no-mpn', 'no-reference']);
+    // Looked at by hand: three capacitors near screws, references hidden on purpose, no part numbers,
+    // and two paths behind the 2 A fuses (VBUS, BAT_CHG) at 0.2 and 0.6 mm, where 2 A wants 0.8 mm. All true.
+    expect(before.map((f) => f.key.split(':')[0]).sort()).toEqual(['measure-board-stress', 'measure-board-stress', 'measure-board-stress', 'no-mpn', 'no-reference', 'supply-width', 'supply-width']);
     plant();
     const now = (await look()).findings.filter((f) => !before.some((b) => b.key === f.key));
     const hit = (check: RegExp, object: RegExp) => now.some((f) => check.test(f.key) && object.test(`${f.finding} ${f.objects.join()}`));
@@ -130,7 +131,7 @@ describe('the review before export (E7)', () => {
   it('finds nothing untrue on a board without its schematic, and says that it is missing', () => {
     const b = openProject([{ name: 'solar.kicad_pcb', text: readFileSync(join(DIR, 'solar.kicad_pcb'), 'utf8') }]);
     const r = reviewDesign(b.doc, b.engine, b.copper);
-    expect(r.findings.map((f) => f.key.split(':')[0]).sort()).toEqual(['measure-board-stress', 'measure-board-stress', 'measure-board-stress', 'no-mpn', 'no-reference']);
+    expect(r.findings.map((f) => f.key.split(':')[0]).sort()).toEqual(['measure-board-stress', 'measure-board-stress', 'measure-board-stress', 'no-mpn', 'no-reference', 'supply-width', 'supply-width']);
     expect(r.notLookedAt.join()).toMatch(/needs the schematic/);
   });
 
@@ -154,7 +155,7 @@ describe('the review before export (E7)', () => {
   it('holds a supply to the width somebody chose for it', () => {
     const net = all('net').find((n) => n.name === '/SYS')!;
     apply({ op: 'setRule', uid: net.uid, name: 'traceWidth', decl: { name: 'traceWidth', value: 0.5 } });
-    const f = reviewDesign(p.doc, p.engine, p.copper).findings.find((x) => x.key.startsWith('supply-width'))!;
+    const f = reviewDesign(p.doc, p.engine, p.copper).findings.find((x) => x.key.startsWith(`supply-width:`) && x.text.startsWith('SYS'))!;
     expect(f.evidence.text).toMatch(/0\.5 mm wanted/);
   });
 });

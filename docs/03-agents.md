@@ -68,6 +68,11 @@ Route every net, ground included; `run_drc` lists each open connection with its 
 that run far longer than their pads are apart (`detour`). A pour on an inner layer is a plane and is there from
 the start. The assistant in the app and the MCP server tell their agents the same.
 
+Before routing, turn small parts the way `placement_report` proposes, give supply paths their current and call
+`classify_nets` with `apply=true` (trace widths follow the current; a fuse's rating counts when nobody gave one),
+and call `tidy_texts`, which moves texts out from under parts. `review_design` reports a supply path that is
+still too narrow after routing.
+
 Schematic style the built-in agent follows (and other agents should too): connect parts with wires,
 use a power symbol for every ground and supply connection, and keep net labels for signals that run
 between blocks.
@@ -131,6 +136,7 @@ between blocks.
 | get_stackup / set_stackup | read / write | Number of copper layers (`copper_layers` 2, 4, 6 or 8) and the stackup (including a flex preset); refused while a layer that goes holds copper |
 | impedance | read | Impedance from a width, or the width for a target impedance |
 | net_lengths / tune_length | read / write | Net lengths, differential pairs and skew, serpentines |
+| tidy_texts | write | Move silkscreen texts hidden under a part to the nearest free spot |
 | convert_vias | write | Make blind, buried and micro vias go through the whole board (all, or `targets`); run `run_drc` after it |
 | export_fab | writes a file | ZIP with Gerber, drill, BOM, pick-and-place; refused while a via does not go through the whole board |
 | export_schematic | writes a file | Vector PDF (one page per sheet) or SVG of the schematic; light, black-and-white or dark; fit to a paper size |

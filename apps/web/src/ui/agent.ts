@@ -114,6 +114,7 @@ const STEP_LABEL: Record<string, string> = {
   autoroute: 'Autoroute',
   auto_place: 'Auto-place',
   refill_pours: 'Refill pours',
+  tidy_texts: 'Move hidden texts',
   convert_vias: 'Make vias through',
   search_parts: 'Search library',
   get_part: 'Read part',
