@@ -224,7 +224,7 @@ all of them pass.
     before starting.
   - Acceptance: the figures are in this document. If the result is not better, the item stays open and the
     owner decides whether to change or drop it.
-  - *Prepared, two valid runs so far:* `apps/cli/bench/placement.ts`. A copy of the board is cleared (every part but the
+  - *Built:* `apps/cli/bench/placement.ts`. A copy of the board is cleared (every part but the
     locked mounting holes below the board, copper off except ground pours, reasons off), the agent places it over MCP in one of three
     setups, then the same autorouter routes it and the program measures. `without`: no placement tools, and the measures
     taken out of every answer and description; `with`: E3, E3a and E4; `pictures`: `view_board` as well. Routing and the review of E7
@@ -240,17 +240,41 @@ all of them pass.
     1,761 output tokens. The benchmark now allows the Hassassin tools on the run's own copy, leaves out the owner's other
     tool servers, account apps, shell and web, and marks a run with refused writes as not valid. Checked with a
     local stand-in for the model, which moved a part.
-  - *First two valid runs, 2026-12-27:* solar, same model and effort, one run per setup.
+  - *Runs of 2026-12-27:* three per setup on two boards, one with pictures; all valid, all listed. Codex 0.167.1, gpt-6.3-astra, low effort.
 
-    | Setup | Over limit (E3) | Connections routed | Vias | Copper mm | DRC errors | Steps | Tokens in (cached) / out | Minutes |
+    | Board | Setup, run | Over limit (E3) | Connections routed | Vias | Copper mm | DRC errors | Steps | Tokens in (cached) / out |
     | --- | --- | --- | --- | --- | --- | --- | --- | --- |
-    | board as it came | 3 of 32 | 72 of 76 | 34 | 490 | 0 | – | – | – |
-    | `without` | 9 of 32 | 72 of 76 | 31 | 452 | 0 | 158 | 419,616 (393,977) / 3,104 | 2.2 |
-    | `pictures` | 0 of 32 | 70 of 76 | 34 | 420 | 0 | 145 | 418,600 (392,652) / 2,923 | 2.0 |
+    | lamp | as it came | 4 of 20 | 108 of 108 | 47 | 1269 | 2 | – | – |
+    | lamp | `with` 1 | 0 of 20 | 108 of 108 | 42 | 981 | 0 | 131 | 314,458 (289,472) / 2,385 |
+    | lamp | `with` 2 | 0 of 20 | 108 of 108 | 40 | 1052 | 0 | 132 | 332,555 (308,704) / 2,007 |
+    | lamp | `with` 3 | 0 of 20 | 108 of 108 | 39 | 989 | 0 | 120 | 279,462 (256,586) / 2,002 |
+    | lamp | `without` 1 | 5 of 20 | 108 of 108 | 33 | 873 | 0 | 105 | 269,319 (247,521) / 2,038 |
+    | lamp | `without` 2 | 2 of 20 | 108 of 108 | 40 | 957 | 0 | 92 | 280,995 (259,211) / 1,831 |
+    | lamp | `without` 3 | 3 of 20 | 108 of 108 | 36 | 924 | 0 | 110 | 252,371 (230,740) / 1,821 |
+    | solar | as it came | 3 of 32 | 72 of 76 | 34 | 490 | 0 | – | – |
+    | solar | `pictures` 1 | 0 of 32 | 70 of 76 | 34 | 420 | 0 | 145 | 418,600 (392,652) / 2,923 |
+    | solar | `with` 1 | 0 of 32 | 66 of 76 | 28 | 452 | 0 | 179 | 396,594 (370,028) / 2,981 |
+    | solar | `with` 2 | 0 of 32 | 61 of 76 | 32 | 440 | 0 | 165 | 455,311 (429,412) / 3,186 |
+    | solar | `with` 3 | 0 of 32 | 69 of 76 | 34 | 468 | 0 | 164 | 436,985 (410,886) / 3,147 |
+    | solar | `without` 1 | 9 of 32 | 72 of 76 | 31 | 452 | 0 | 158 | 419,616 (393,977) / 3,104 |
+    | solar | `without` 2 | 3 of 32 | 66 of 76 | 41 | 510 | 0 | 179 | 392,491 (366,946) / 2,851 |
+    | solar | `without` 3 | 7 of 32 | 71 of 76 | 31 | 462 | 0 | 143 | 522,837 (498,185) / 3,011 |
 
-    With the eyes every limit is met (expected, see above). The independent figures are mixed: less copper, but two
-    connections fewer routed and three vias more. The `pictures` run never called `view_board`, so it says nothing about
-    pictures. One run per setup proves nothing yet; the item stays open.
+    What they say:
+    - The limits of E3 are met in all seven runs with the eyes and in none of the six without (2 to 5 over on the lamp, 3 to 9
+      on solar: decoupling, capacitors near edges and holes, ESD, antenna).
+    - Routing is not better. Lamp: everything is routed either way, but with the eyes it takes on average 40 vias and 1,007 mm
+      against 36 and 918. Solar: 10.7 connections stay open on average against 6.3; copper and vias are lower there, partly
+      because less is routed.
+    - Most of the open ones on solar are ground (7, 9, 5 with; 2, 7, 4 without), where the router is known to leave pads on cut-off
+      pieces of a pour. The others are 3, 6, 2 with and 2, 3, 1 without, several of them at the charger U1 (BTST, PMID, REGN).
+      Capacitors packed so close that its pins cannot get out would explain that; it has not been checked.
+    - Tokens: 15 % more on the lamp, 3 % fewer on solar.
+    - Pictures are untested: the one run that had `view_board` never called it.
+    - Three runs per setup show the difference in the limits; the differences in routing are within the spread between runs on solar.
+
+    So the eyes make the agent keep the rules, and do not make the board route better. By the acceptance above the item stays open
+    and the owner decides. The third board has not been run.
 
 ### Milestone EM3 — eyes that look
 
