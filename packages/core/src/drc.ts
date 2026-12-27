@@ -41,6 +41,8 @@ export type ViolationKind =
   | 'unusedVia'
   | 'detour'
   | 'textUnderPart'
+  | 'labelAway'
+  | 'labelPoles'
   | 'partNotVerified';
 
 export const VIOLATION_LABEL: Record<ViolationKind, string> = {
@@ -65,6 +67,8 @@ export const VIOLATION_LABEL: Record<ViolationKind, string> = {
   unusedVia: 'Via not connected on two layers',
   detour: 'Trace takes a long way round',
   textUnderPart: 'Text hidden under a part',
+  labelAway: 'Label not beside its part',
+  labelPoles: 'Label with + and - reversed',
   partNotVerified: 'Part not verified',
 };
 

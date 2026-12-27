@@ -329,8 +329,18 @@ all of them pass.
       0.25). Still too thin close to the charger: BAT_CHG and VBUS, three places each, 0.2 mm where 0.8 mm is wanted.
       The original board has the same two findings. Closing the last connection took five tries on chosen nets, so the
       router still does not finish this board by itself.
-    - Not checked: whether a label is beside the right part. After the agent moved the connectors, "BAT 1+ 2-" stands
-      beside a three-pin header instead of the battery terminal.
+  - *Labels belong to their part, 2026-12-27* (after the agent moved the connectors, "BAT 1+ 2-" stood beside the UPDI
+    header, and the battery terminal had no label):
+    - A text is a label of the part it names: by its property `labelFor` (`add_text` with `for`), else the one reference in
+      it, else the one connector whose value or nets have all its words. Titles belong to nothing.
+    - A label beside its part (3 mm) goes along when the part is moved, by hand or by an agent, in the same undo step.
+      It does not turn with the part.
+    - DRC: `labelAway` (warning: away from its part or beside another one) and `labelPoles` (error: + and - reversed, for
+      connectors with two pads of which one is ground).
+    - `tidy_texts` puts labels back beside their part and gives + and - a mark of their own at each pole.
+    - On `with` 2 the DRC found six labels away from their part, one of them also reversed; `tidy_texts` settled all of them.
+      The board as its author drew it gives none.
+    - Not checked: a connector without any label. Agents are told to label every connector a person wires.
 
 ### Milestone EM3 — eyes that look
 

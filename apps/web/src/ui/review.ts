@@ -8,7 +8,7 @@ import { clear, h } from './dom.ts';
 // Every kind is listed (VIOLATION_LABEL has them all); errors first, in this order.
 const ORDER = [
   'short', 'clearance', 'cutout', 'outsideBoard', 'edgeClearance', 'traceWidth', 'holeSize', 'viaNotThrough', 'annularRing', 'holeToHole', 'courtyardOverlap', 'keepout', 'unrouted',
-  'noOutline', 'partOutsideBoard', 'silkOverPad', 'danglingTrace', 'unusedVia', 'detour', 'textUnderPart',
+  'noOutline', 'partOutsideBoard', 'silkOverPad', 'danglingTrace', 'unusedVia', 'labelPoles', 'labelAway', 'detour', 'textUnderPart',
 ] as const satisfies readonly ViolationKind[];
 const ALL_KINDS: ViolationKind[] = [...ORDER, ...(Object.keys(VIOLATION_LABEL) as ViolationKind[]).filter((k) => !(ORDER as readonly string[]).includes(k))];
 

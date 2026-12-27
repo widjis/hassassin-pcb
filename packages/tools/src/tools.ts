@@ -233,6 +233,7 @@ import {
   copyItems,
   pasteOps,
   withJunctionsOps,
+  withLabelsOps,
   renameRefOps,
   annotateOps,
   routeWirePath,
@@ -361,7 +362,7 @@ function apply(p: Project, label: string, ops: Op[], mergeKey?: string): void {
   // An agent's change past a gate (A13) waits for the user's OK.
   checkGate(p, label, ops);
   // Schematic edits also add / remove junction dots where wires meet.
-  p.history.apply(label, withJunctionsOps(p.doc, p.engine, ops), mergeKey);
+  p.history.apply(label, withLabelsOps(p.doc, p.engine, p.copper, withJunctionsOps(p.doc, p.engine, ops)), mergeKey);
 }
 
 export function summarize(p: Project, n: DocNode) {
@@ -3076,9 +3077,9 @@ export const TOOLS: ToolDef[] = [
   },
   {
     name: 'add_text',
-    description: 'Put text on the board (silkscreen by default): text, x, y (mm, centre), layer (F.SilkS, B.SilkS, F.Fab, a copper layer …), size (mm height, default 1), rotation (degrees).',
+    description: 'Put text on the board (silkscreen by default): text, x, y (mm, centre), layer (F.SilkS, B.SilkS, F.Fab, a copper layer …), size (mm height, default 1), rotation (degrees). for: the reference of the part it is a label of; it then moves with that part and the DRC keeps it beside it ("none": no label, whatever it says). Every connector a person wires needs a label.',
     mutates: true,
-    input: { type: 'object', properties: { text: { type: 'string' }, x: { type: 'number' }, y: { type: 'number' }, layer: { type: 'string' }, size: { type: 'number' }, rotation: { type: 'number' } }, required: ['text', 'x', 'y'] },
+    input: { type: 'object', properties: { text: { type: 'string' }, x: { type: 'number' }, y: { type: 'number' }, layer: { type: 'string' }, size: { type: 'number' }, rotation: { type: 'number' }, for: { type: 'string' } }, required: ['text', 'x', 'y'] },
     run: (p, a) => {
       const board = layoutContainer(p, 'Board');
       const uid = newUid('tx');
@@ -3086,7 +3087,9 @@ export const TOOLS: ToolDef[] = [
       const rules: RuleDecl[] = [{ name: 'position', value: { x: num(a.x, 'x'), y: num(a.y, 'y') } }, { name: 'text', value: str(a.text, 'text') }, { name: 'layer', value: layer }, { name: 'fontSize', value: optNum(a.size, 'size') ?? 1 }];
       const rot = optNum(a.rotation, 'rotation');
       if (rot) rules.push({ name: 'rotation', value: rot });
-      apply(p, 'Add text', [...board.ops, { op: 'add', parent: board.uid, index: board.index, tree: { nodes: [{ uid, type: 'text', name: str(a.text, 'text'), props: {}, rules, parent: board.uid, children: [] }] } }]);
+      const owner = typeof a.for === 'string' ? a.for : '';
+      if (owner && owner !== 'none' && ![...p.doc.nodes.values()].some((n) => n.type === 'element' && n.name === owner)) throw new ToolError(`No part "${owner}" on the board.`);
+      apply(p, 'Add text', [...board.ops, { op: 'add', parent: board.uid, index: board.index, tree: { nodes: [{ uid, type: 'text', name: str(a.text, 'text'), props: owner ? { labelFor: owner } : {}, rules, parent: board.uid, children: [] }] } }]);
       return { uid, layer };
     },
   },
@@ -3144,14 +3147,14 @@ export const TOOLS: ToolDef[] = [
   },
   {
     name: 'tidy_texts',
-    description: 'Move the silkscreen texts that lie under a part (run_drc kind "textUnderPart") to the nearest free spot, at most 15 mm away (3 mm for the reference of a part), clear of parts, pads, holes, other silkscreen and the board edge. Run it when the parts are in their final place. Texts without a free spot are listed: move those with move_items, or make them smaller.',
+    description: 'Move the silkscreen texts that lie under a part (run_drc kind "textUnderPart") to the nearest free spot, at most 15 mm away (3 mm for the reference of a part), clear of parts, pads, holes, other silkscreen and the board edge. A label that stands away from its part ("labelAway") goes back beside it, and + and - that are reversed ("labelPoles") or run across the poles become two marks, each at its own pole. Which part a text is about comes from add_text `for`, else from the reference, value or net it names. Run it when the parts are in their final place. Texts without a free spot are listed: move those with move_items, or make them smaller.',
     mutates: true,
     input: { type: 'object', properties: {} },
     run: (p) => {
-      const { ops, moved, noRoom } = planTidyTexts(p.doc, p.engine, p.copper);
+      const { ops, moved, noRoom } = planTidyTexts(p.doc, p.engine, p.copper, { poles: true });
       if (ops.length) apply(p, 'Tidy texts', ops);
       const r2 = (q: { x: number; y: number }) => ({ x: Math.round(q.x * 100) / 100, y: Math.round(q.y * 100) / 100 });
-      return { moved: moved.map((m) => ({ text: m.text, from: r2(m.from), to: r2(m.to) })), noRoom };
+      return { moved: moved.map((m) => ({ text: m.text, ...(m.part ? { labelOf: m.part } : {}), from: r2(m.from), to: r2(m.to) })), noRoom };
     },
   },
   {

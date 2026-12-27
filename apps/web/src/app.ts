@@ -95,7 +95,7 @@ import { settleFindingOps, hasReasons, isBroken, reasonStates, type ReasonState,
 import { importKicadPcb, importKicadSchematic, type LayerInfo } from '@hassassin/kicad-import';
 import { DEFAULT_LAYERS, newProject } from '@hassassin/tools';
 import { buildFab, fabZip } from '@hassassin/fab';
-import { attachOps, canComment, commentsContainer, commentThreads, CommentView, newThreadOps, replyOps, type CommentPlace, type ThreadState } from '@hassassin/core';
+import { withLabelsOps, attachOps, canComment, commentsContainer, commentThreads, CommentView, newThreadOps, replyOps, type CommentPlace, type ThreadState } from '@hassassin/core';
 import { ensureComments, opsAllowed, type SyncClient, type SyncTarget } from '@hassassin/sync';
 import { layerColor, layerCss, type RGBA } from './render/colors.ts';
 import { GLRenderer, screenToWorld, worldToScreen, type View } from './render/gl.ts';
@@ -441,7 +441,7 @@ export class App {
       }
     }
     try {
-      this.history.apply(label, ops, mergeKey);
+      this.history.apply(label, this.engine ? withLabelsOps(this.doc, this.engine, this.copper, ops) : ops, mergeKey);
       return true;
     } catch (e) {
       this.say(`Could not ${label.toLowerCase()}: ${(e as Error).message}`);
