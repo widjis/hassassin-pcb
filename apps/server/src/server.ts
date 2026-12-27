@@ -27,7 +27,7 @@
 import { createServer, type IncomingMessage, type ServerResponse } from 'node:http';
 import { appendFile, mkdir, readFile, stat } from 'node:fs/promises';
 import { dirname, extname, isAbsolute, join, normalize } from 'node:path';
-import { fromFile, toFile, type DocFile } from '@hassassin/core';
+import { agentOpsAllowed, fromFile, toFile, type DocFile } from '@hassassin/core';
 import { opsAllowed, type ClientMsg, type Presence, type Role, type ServerMsg, type User } from '@hassassin/sync';
 import { WebSocketServer, type WebSocket } from 'ws';
 import { Store, agentEdits, planUndo, publicInfo, type LiveProject } from './store.ts';
@@ -44,7 +44,7 @@ import { CLI_LABEL, CliAgentSession, cliStatus, LoginJob, type CliId } from './c
 import { fileURLToPath } from 'node:url';
 import { moveLines, McpClient, PluginHost, pluginNote, pluginToolName, type ActivePlugin } from './plugins.ts';
 import { Catalog } from './catalog.ts';
-import { autonomyNote, choiceOf, chooseOps, GateError, limitsOf, recommendedKey, type GateInfo, type Recommended } from '@hassassin/tools';
+import { autonomyNote, commentsNote, selectionNote, choiceOf, chooseOps, GateError, limitsOf, recommendedKey, type GateInfo, type Recommended } from '@hassassin/tools';
 import type { Op } from '@hassassin/core';
 import { aiFlowNote, type ExternalTool } from '@hassassin/tools';
 
@@ -585,6 +585,14 @@ export async function startServer(opts: ServerOptions) {
     const prompt = String(b.prompt ?? '').trim();
     if (!prompt) return json(res, 400, { error: 'Empty message' });
     const mode: AgentMode = b.mode === 'ask' || role !== 'edit' ? 'ask' : 'agent';
+    // Threads to work on, and what is selected (docs/10, E2): their text is read here, from the project itself.
+    const uidList = (v: unknown, max: number) => (Array.isArray(v) ? v : []).filter((x): x is string => typeof x === 'string').slice(0, max);
+    let asked = '';
+    try {
+      asked = [commentsNote(lp.doc, uidList(b.comments, 20)), selectionNote(lp.doc, uidList(b.selection, 500))].filter(Boolean).join('\n\n');
+    } catch (e) {
+      return json(res, 400, { error: (e as Error).message });
+    }
     const reuse = typeof b.chat === 'string' ? chats.get(b.chat) : undefined;
     const chatId = reuse && reuse.project === id && reuse.backend === backend ? reuse.id : `chat-${Math.random().toString(36).slice(2, 10)}`;
     let chat = chats.get(chatId);
@@ -715,7 +723,7 @@ export async function startServer(opts: ServerOptions) {
       const offerNote = offers.length
         ? ['Plugins you can ask for with request_plugin (id and why): the project\'s settings decide whether it is switched on at once or the user is asked.', ...offers.map((o) => `- ${o.id}: ${o.name}${o.description ? ` — ${o.description}` : ''} (${o.permission}${o.hosts.length ? `; contacts ${o.hosts.join(', ')}` : ''}${o.installed ? '' : '; installed from the catalog'})`)].join('\n')
         : '';
-      const note = [autonomyNote(lp.doc), pluginNote(active, skipped), offerNote, aiFlowNote(lp.doc), together].filter(Boolean).join('\n\n');
+      const note = [autonomyNote(lp.doc), pluginNote(active, skipped), offerNote, aiFlowNote(lp.doc), together, asked].filter(Boolean).join('\n\n');
       if (chat.session instanceof CliAgentSession) {
         chat.session.plugins = active;
         chat.session.pluginNote = note;
@@ -1073,7 +1081,7 @@ export async function startServer(opts: ServerOptions) {
           return broadcast(c.project, { t: 'presence', peer: c.presence }, c);
         }
         if (msg.t === 'tx') {
-          const why = opsAllowed(c.role, c.project.doc, msg.ops);
+          const why = opsAllowed(c.role, c.project.doc, msg.ops) ?? (c.user.kind === 'agent' ? agentOpsAllowed(c.project.doc, msg.ops) : null);
           if (why) return send({ t: 'reject', id: msg.id, reason: why });
           try {
             const seq = await store.commit(c.project, c.user, msg.label, msg.ops);

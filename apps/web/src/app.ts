@@ -172,6 +172,8 @@ export class App {
   fileName = '';
   /** Send a message to the agent as the user (set by the Agent tab; used by the AI Full wizard, A14). */
   agentStart: ((prompt: string) => void) | null = null;
+  /** Asks the agent to work on comment threads (set by the Agent panel). */
+  agentComments: ((uids: string[]) => void) | null = null;
   dirty = false;
   readonly route: RouteTool;
   /** Drawing tools on the board (P6). */
@@ -631,7 +633,7 @@ export class App {
 
   /** What someone writes here carries their name, and that they may only comment when that is so. */
   private commentText(text: string, author: string, color: string) {
-    return { text, author, color, ...(this.collab?.role === 'comment' ? { role: 'comment' as const } : {}) };
+    return { text, author, color, role: this.collab?.role === 'comment' ? ('comment' as const) : ('edit' as const) };
   }
 
   addComment(at: CommentPlace & { w?: number; h?: number }, uids: string[], text: string, author: string, color: string, blocking = false): void {

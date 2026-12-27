@@ -137,6 +137,8 @@ between blocks.
 | add_dimension / set_dimension / list_dimensions | yes / yes / no | Dimension lines tied to pads, parts, vias or the board outline (`board: true`: its width and height); unit, digits, text |
 | add_picture | yes | A PNG as filled silkscreen shapes (width, threshold, invert), or a picture kept to draw over |
 | import_dxf | yes | A DXF drawing as the board outline with its cut-outs, or as a drawing on another layer; refuses an open outline and says where |
+| list_comments | no | Comments on the design with their objects, place, state and messages; says which ones ask for work and which only inform |
+| reply_comment / add_comment | yes | Answer in a thread (it becomes *answered*; only a person resolves it) / leave a comment on objects or at a place |
 | undo / redo / apply_ops | write | History, raw operations |
 
 ## Built-in agent

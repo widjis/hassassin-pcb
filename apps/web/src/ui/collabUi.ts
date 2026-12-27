@@ -4,6 +4,7 @@
  */
 import { USER_COLORS } from '../theme/palette.ts';
 import type { DocNode } from '@hassassin/core';
+import { isRequest, isWaiting } from '@hassassin/tools';
 import type { App } from '../app.ts';
 import { openLink, shareLink, type Collab } from '../collab.ts';
 import { clear, h } from './dom.ts';
@@ -175,6 +176,8 @@ export function mountComments(app: App, collab: Collab, root: HTMLElement, focus
         find),
     );
     if (typing) find.focus();
+    const todo = open.filter((t) => isWaiting(t) && isRequest(app.doc!, t));
+    if (app.collab.role === 'edit' && todo.length > 1) root.append(h('button', { type: 'button', class: 'comment-on', title: 'The agent takes them one by one and answers in each', onclick: () => app.agentComments?.(todo.slice(0, 20).map((t) => t.uid)) }, `✦ Work on ${todo.length} open comments`));
     const list = threads.filter((t) => {
       const settled = !!t.props.resolved;
       if (filter.show === 'open' ? settled : filter.show === 'blocking' ? settled || !t.props.blocking : filter.show === 'answered' ? settled || !t.props.answered : filter.show === 'resolved' ? !settled : false) return false;
@@ -197,7 +200,7 @@ export function mountComments(app: App, collab: Collab, root: HTMLElement, focus
         ...[threadObjects(app, t)].filter((x) => !!x),
         h('div', { class: 'thread-text' }, String(t.props.text ?? '')),
       );
-      for (const r of replies) box.append(h('div', { class: 'reply' }, h('strong', {}, String(r.props.author ?? '?')), ' ', String(r.props.text ?? ''), h('span', { class: 'dim', style: 'font-size:11px' }, ` · ${ago(String(r.props.createdAt ?? ''))}`)));
+      for (const r of replies) box.append(h('div', { class: 'reply' }, h('strong', {}, String(r.props.author ?? '?')), r.props.agent ? h('span', { class: 'role-tag' }, 'agent') : null, ' ', String(r.props.text ?? ''), h('span', { class: 'dim', style: 'font-size:11px' }, ` · ${ago(String(r.props.createdAt ?? ''))}`)));
       const input = h('input', { placeholder: 'Reply…', value: drafts.get(t.uid) ?? '', 'aria-label': 'Reply' }) as HTMLInputElement;
       input.addEventListener('input', () => drafts.set(t.uid, input.value));
       input.addEventListener('keydown', (e) => {
@@ -213,6 +216,9 @@ export function mountComments(app: App, collab: Collab, root: HTMLElement, focus
           'div',
           { class: 'thread-actions' },
           input,
+          app.collab?.role === 'edit' && !t.props.resolved
+            ? h('button', { type: 'button', ...(isRequest(app.doc!, t) ? {} : { disabled: true }), title: isRequest(app.doc!, t) ? 'The agent works on this comment and answers here' : 'Written by someone who may only comment: reply first to take it up', onclick: () => app.agentComments?.([t.uid]) }, '✦ Ask')
+            : null,
           h('button', { onclick: () => app.setCommentProp(t.uid, 'resolved', !t.props.resolved) }, t.props.resolved ? 'Reopen' : 'Resolve'),
           t.props.author === collab.user.name ? h('button', { onclick: () => app.apply('Delete comment', [{ op: 'remove', uid: t.uid }]) }, 'Delete') : null,
         ),

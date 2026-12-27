@@ -386,6 +386,10 @@ details.step pre { margin: 2px 9px 6px 28px; max-height: 220px; overflow: auto; 
 .agent-hints .chip:hover { color: var(--text); border-color: var(--accent); }
 .agent-hints .usage { font-size: 10.5px; color: var(--dim); white-space: nowrap; }
 .agent-composer { position: relative; border: 1px solid var(--line); border-radius: 12px; background: var(--bg); padding: 8px 44px 8px 10px; }
+.composer-selection:not(:empty) { margin-bottom: 6px; }
+.sel-chip { display: inline-flex; align-items: center; gap: 4px; max-width: 100%; padding: 1px 4px 1px 9px; font-size: 11.5px; border: 1px solid var(--line); border-radius: 999px; background: var(--panel); }
+.sel-chip button { border: none; background: transparent; color: var(--dim); padding: 0 5px; line-height: 1.5; }
+.sel-chip button:hover { color: var(--text); }
 .agent-composer:focus-within { border-color: var(--accent); }
 .agent-composer textarea { width: 100%; box-sizing: border-box; resize: none; border: none; outline: none; background: transparent; color: var(--text); font: inherit; font-size: 13.5px; line-height: 1.45; max-height: 220px; display: block; }
 .composer-actions { position: absolute; right: 6px; bottom: 6px; display: flex; gap: 4px; }

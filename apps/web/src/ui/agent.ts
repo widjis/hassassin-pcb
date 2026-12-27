@@ -8,11 +8,12 @@
  * undoable and in the history. The conversation is kept per project in this browser.
  */
 import { aiFlowOf, AUTONOMY_LABEL, computeGates, isGoAhead, limitsOf, nextStage, STAGE_TITLES, AI_STAGES, type AgentQuestion, type Autonomy } from '@hassassin/tools';
+import { canComment } from '@hassassin/core';
 import type { App } from '../app.ts';
 import type { Collab } from '../collab.ts';
 import { clear, h } from './dom.ts';
 import { renderMarkdown } from './markdown.ts';
-import { toggleLeft, toggleRight, toggleWideLeft } from './resize.ts';
+import { showLeft, toggleLeft, toggleRight, toggleWideLeft } from './resize.ts';
 
 interface Step {
   id: string;
@@ -273,7 +274,24 @@ export function mountAgent(app: App, collab: Collab, root: HTMLElement, onShare:
   const sendBtn = h('button', { class: 'send', title: 'Send (Enter) · new line: Shift+Enter' }, '↑');
   const stopBtn = h('button', { class: 'stop', title: 'Stop' }, '■');
   const hintRow = h('div', { class: 'agent-hints' });
-  const composer = h('div', { class: 'agent-composer' }, input, h('div', { class: 'composer-actions' }, stopBtn, sendBtn));
+  // What is selected goes with the message (docs/10, E2), unless the chip is closed; a new selection brings it back.
+  const chosen = h('div', { class: 'composer-selection' });
+  let leftOut = '';
+  const selected = () => {
+    const uids = [...app.selection].filter((u) => canComment(app.node(u)));
+    return uids.join() === leftOut ? [] : uids;
+  };
+  const drawChosen = () => {
+    clear(chosen);
+    const uids = selected();
+    const view = uids.length ? app.commentView() : null;
+    if (!view || !collab.session) return;
+    const names = uids.slice(0, 3).map((u) => view.describe(app.node(u)!));
+    chosen.append(h('span', { class: 'sel-chip', title: 'The agent is told what is selected when you send' }, `${names.join(', ')}${uids.length > 3 ? ` +${uids.length - 3}` : ''}`,
+      h('button', { type: 'button', title: 'Leave it out', 'aria-label': 'Leave the selection out', onclick: () => ((leftOut = [...app.selection].filter((u) => canComment(app.node(u))).join()), drawChosen(), input.focus()) }, '×')));
+  };
+  app.on('selection', () => ([...app.selection].filter((u) => canComment(app.node(u))).join() !== leftOut && (leftOut = ''), drawChosen()));
+  const composer = h('div', { class: 'agent-composer' }, chosen, input, h('div', { class: 'composer-actions' }, stopBtn, sendBtn));
   const bottom = h('div', { class: 'agent-bottom' }, hintRow, composer);
   let renderSeq = 0;
   const nodes = new Map<Item, HTMLElement>();
@@ -1083,7 +1101,7 @@ export function mountAgent(app: App, collab: Collab, root: HTMLElement, onShare:
   };
 
   // ---------------------------------------------------------------- sending
-  const send = async (text?: string, advanceTo?: (typeof AI_STAGES)[number]) => {
+  const send = async (text?: string, advanceTo?: (typeof AI_STAGES)[number], comments?: string[]) => {
     const prompt = (text ?? input.value).trim();
     if (!prompt || working() || !collab.session || (sendBtn.disabled && text === undefined)) return;
     input.placeholder = 'Ask about the design, or tell the agent what to do…';
@@ -1092,6 +1110,7 @@ export function mountAgent(app: App, collab: Collab, root: HTMLElement, onShare:
       drawLog();
       drawTasks();
     }
+    const selection = text === undefined ? selected() : [];
     if (text === undefined) input.value = '';
     autoGrow();
     // A typed "lanjut" / "continue" while an AI Full stage waits is the Continue button (A14).
@@ -1116,7 +1135,7 @@ export function mountAgent(app: App, collab: Collab, root: HTMLElement, onShare:
       const r = await fetch(`/api/agent/${project}?token=${encodeURIComponent(collab.session.token)}`, {
         method: 'POST',
         headers: { 'content-type': 'application/json' },
-        body: JSON.stringify({ prompt, chat, mode, backend, user: { name: collab.user.name } }),
+        body: JSON.stringify({ prompt, chat, mode, backend, user: { name: collab.user.name }, ...(selection.length ? { selection } : {}), ...(comments?.length ? { comments } : {}) }),
       });
       if (!r.ok || !r.body) {
         const d = await r.json().catch(() => ({}));
@@ -1205,6 +1224,18 @@ export function mountAgent(app: App, collab: Collab, root: HTMLElement, onShare:
     mode = 'agent';
     drawHeader();
     void send(prompt);
+  };
+  app.agentComments = (uids: string[]) => {
+    const threads = app.comments();
+    const view = uids.map((u) => app.node(u)).filter((t) => !!t);
+    if (!view.length) return;
+    showLeft();
+    if (working()) return app.say('The agent is still working. Ask again when it is done, or stop it first.');
+    mode = 'agent';
+    drawHeader();
+    // Only which threads: the server reads their words from the project and tells requests from information.
+    const name = (t: (typeof view)[number]) => `${threads.indexOf(t) + 1}${app.commentState(t).objects.length ? ` (${app.commentState(t).objects.slice(0, 3).map((o) => o.name).join(', ')})` : ''}`;
+    void send(view.length === 1 ? `Work on comment ${name(view[0]!)}.` : `Work on these open comments, one by one: ${view.map(name).join(', ')}.`, undefined, view.map((t) => t.uid));
   };
   stopBtn.addEventListener('click', () => collab.session && chat && fetch(`/api/agent/${collab.session.id}/stop?token=${encodeURIComponent(collab.session.token)}`, { method: 'POST', body: JSON.stringify({ chat }) }));
   input.addEventListener('keydown', (e) => {

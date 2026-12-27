@@ -38,6 +38,8 @@ export interface Project {
   dirty: boolean;
   /** What the KiCad import could not take over as it was. */
   importWarnings?: string[];
+  /** Who its comments are signed by (an agent's name). */
+  author?: string;
   /** While an agent works on it: the gates its changes are checked against (A13). */
   guard?: AgentGuard;
 }

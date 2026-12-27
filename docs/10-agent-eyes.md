@@ -70,7 +70,7 @@ all of them pass.
     keeps how far along it the comment is, and leaves it on the net. The panel filters by state, author and
     object. Commenters may write, settle and attach threads, but no longer change other people's words, and
     what they write is marked as theirs (checked by the server). Old comments stay points.
-- [ ] **E2. The agent reads and answers comments.**
+- [x] **E2. The agent reads and answers comments.**
   - Tools: list the comments (open ones first, with their objects, place and replies), reply, and add one.
     `project_status` says how many are open.
   - *Ask the agent* on a thread sends that thread with its objects; *Work on open comments* takes them one by
@@ -86,6 +86,15 @@ all of them pass.
   - Acceptance: tests of the tools and roles; a comment on a capacitor leads to a change of that capacitor
     and an answer; a viewer's or commenter's text starts nothing; the agent cannot resolve a thread; the same
     works through MCP.
+  - *Built (2026-12-27)*: tools `list_comments`, `reply_comment`, `add_comment`; the counts in `project_status`;
+    *Ask* on a thread and *Work on N open comments* in the panel; the selection chip above the message box. Every
+    message in a thread carries who wrote it: an editor, a commenter, an agent, or unknown (written before roles
+    were kept), and only an editor's words are given to the agent as a request. A reply of an editor takes a
+    commenter's comment up. The browser sends only which threads and objects are meant; the server reads their
+    text from the project and refuses a thread nobody with the edit role asked for. Whatever tool it uses, an
+    agent cannot resolve a thread, or change or remove what a person wrote: the tools refuse it and so does the
+    server. Tested with a scripted model and through MCP, not yet with a real one. The measured values in the
+    answer come with E3.
 
 ### Milestone EM2 — eyes that measure
 

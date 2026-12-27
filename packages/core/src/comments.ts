@@ -54,6 +54,12 @@ export function commentsContainer(doc: Doc): DocNode | undefined {
   return undefined;
 }
 
+/** Give a document its place for comments, if it has none. */
+export function commentsContainerOps(doc: Doc): Op[] {
+  if (commentsContainer(doc)) return [];
+  return [{ op: 'add', parent: doc.rootId, index: doc.nodes.get(doc.rootId)!.children.length, tree: { nodes: [{ uid: newUid('comments'), type: 'container', name: COMMENTS_CONTAINER, props: {}, rules: [], parent: doc.rootId, children: [] }] } }];
+}
+
 export function commentThreads(doc: Doc): DocNode[] {
   return (commentsContainer(doc)?.children ?? []).map((u) => doc.nodes.get(u)!).filter((n) => n?.type === 'comment');
 }
@@ -293,8 +299,8 @@ export interface CommentText {
   text: string;
   author: string;
   color?: string;
-  /** Written by someone who may only comment: it never starts work of an agent (docs/10, E2). */
-  role?: 'comment';
+  /** The writer's role: only an editor's words start work of an agent (docs/10, E2). None: written before this was kept. */
+  role?: 'edit' | 'comment';
   /** Written by an agent. */
   agent?: boolean;
 }
@@ -325,6 +331,43 @@ export function attachOps(thread: DocNode, at: CommentPlace, anchors: CommentAnc
     { op: 'setProp', uid: thread.uid, key: 'x', value: at.x },
     { op: 'setProp', uid: thread.uid, key: 'y', value: at.y },
   ];
+}
+
+/** What an agent may set on a thread that is not its own: that it answered, and where an object last stood. */
+const AGENT_PROPS = new Set(['answered', 'space', 'sheet', 'x', 'y']);
+/**
+ * Why an agent may not apply `ops`, or null (docs/10, E2): it writes comments as an agent and may change or remove
+ * those, but it never settles a thread, and never touches what a person wrote, whichever tool it uses.
+ */
+export function agentOpsAllowed(doc: Doc, ops: Op[]): string | null {
+  const own = new Set<string>();
+  const holds = (uid: string): boolean => {
+    const n = doc.nodes.get(uid);
+    return !!n && ((n.type === 'comment' && !n.props.agent) || (n.type === 'container' && n.name === COMMENTS_CONTAINER) || n.children.some(holds));
+  };
+  for (const op of ops) {
+    if (op.op === 'add') {
+      for (const n of op.tree.nodes) {
+        if (n.type !== 'comment') continue;
+        if (n.props.agent !== true || n.props.role) return 'A comment of an agent has to say so.';
+        if (n.props.resolved) return 'Only a person resolves a comment.';
+        own.add(n.uid);
+      }
+      continue;
+    }
+    if (op.op === 'remove') {
+      if (holds(op.uid)) return 'Only a person removes the comments of people.';
+      continue;
+    }
+    if (!('uid' in op)) continue;
+    const n = doc.nodes.get(op.uid);
+    if (n?.type !== 'comment' && !own.has(op.uid)) continue;
+    if (op.op === 'setProp' && op.key === 'resolved') return 'Only a person resolves a comment. Mark it answered with reply_comment.';
+    if (op.op === 'setProp' && (op.key === 'agent' || op.key === 'role' || op.key === 'author')) return 'Who wrote a comment cannot be changed.';
+    if (op.op === 'setProp' && AGENT_PROPS.has(op.key)) continue;
+    if (!own.has(op.uid) && !n?.props.agent) return 'An agent changes only its own comments.';
+  }
+  return null;
 }
 
 /**

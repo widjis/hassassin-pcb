@@ -53,6 +53,7 @@ export async function openLive(link: LiveLink, user?: Partial<User>): Promise<Li
     },
   });
   await client.connect();
+  holder.project!.author = me.name;
   holder.project!.name = client.project?.name ?? holder.project!.name;
   client.sendPresence(null, []);
   return { project: holder.project!, client };
