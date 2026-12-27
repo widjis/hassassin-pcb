@@ -997,6 +997,31 @@ P9 and P10 (shoving and pair routing while routing by hand) move to PM1 next to 
   - *Accepted (2026-11-14):* the owner accepted both readings above in chat ("Yes, tick them"): the RGB
     lamp's 4 pour-against-pour errors are P6 work, and the solar per-connection figures are compared with
     the hand routing of the same nets, not with v0.0.3's partial result. P8g is done.
+- [x] **P8h. Routing in stages.** (Added 2026-12-27, asked for by the owner: not everything at once, but as a person
+  does it by hand.)
+  - Order: critical (switch nodes, bootstrap and input capacitors, pairs, clocks, nets with `autoPlacePriority`), power,
+    short and easy (one layer, nearly straight), a bend or a via, long, ground last. A pin with one way out left goes
+    before the trace that would close it.
+  - A stage's result is kept: a later one may shove it, but critical and power traces do not get longer by it, and
+    critical ones are ripped up only as a last resort.
+  - `autoroute` has `until`; the Board panel has "Up to: …"; the progress line names the stage.
+  - *Built, 2026-12-27:* `core/routeStages.ts` and `core/autoroute.ts`, now the default (`order: 'staged'`). When stages
+    leave something open, the rest of the time goes to routing all together, and the better result is kept
+    (`stagesDropped` says so). Ground of a net with a pour that finds no trace is left to the pour.
+  - Measured against the former order (all together, short first), every trace ripped up, pours filled afterwards:
+
+    | Board | Open, former | Open, stages | Remarks |
+    |---|---|---|---|
+    | Fixtures | same | same | one falls back to all together |
+    | E5, full size | 3 | 2 | vias in power traces 7 → 2 |
+    | Solar, 4 variants | 1 / 1 / 28 / 32 | 1 / 1 / 29 / 32 | on the first: vias in power traces 5 → 2, in signals 35 → 43 |
+
+    Stopping between stages fixes what is laid: the next run goes round it and does not move it. On the `mcu` fixture
+    stopping after power leaves 3 connections open that one run closes.
+
+    So it does not finish more boards. What it gains is the critical and power traces; it costs some more vias in signals
+    and, on dense boards, up to 60 s instead of 30 s. On the half-size board the stages lose and the former way is kept.
+
 - [x] **P9. Shove engine (core).**
   - A core function that, given a new trace or via, moves traces and vias of other nets in its way aside
     (walk-around first, then push), keeping their clearance and connections, and refuses when they cannot

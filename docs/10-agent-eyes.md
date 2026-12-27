@@ -341,6 +341,18 @@ all of them pass.
     - On `with` 2 the DRC found six labels away from their part, one of them also reversed; `tidy_texts` settled all of them.
       The board as its author drew it gives none.
     - Not checked: a connector without any label. Agents are told to label every connector a person wires.
+  - *References arranged together, 2026-12-27* (asked for by the owner): `arrange_labels` and the button **Arrange labels**
+    in the Board panel show the reference of every part and place all of them at once (`core/arrangeLabels.ts`):
+    - Places on four sides, lying or standing; none under a part, on a pad or hole, over other silkscreen or off the board.
+    - A label must be nearer to its own part than to any other. Then count: a clear lead over parts of the same kind, lying
+      rather than standing, not over the hole of a via, alike along a row.
+    - The part with the fewest places goes first and may push others out; a fuse, connector or chip wins from a resistor or
+      capacitor. Letters are 0.8 mm, 0.7 mm where that finds no room.
+    - A part without a clear place stays hidden and is named; nothing is placed where it misleads.
+    - DRC warning `labelUnclear`: a reference nearer to another part of the same kind than to its own.
+    - On the half-size board: 46 of 49 shown, C5, C7 and R7 hidden, 5 over the hole of a via, no new warning. On four other
+      boards 42 to 50 shown, 0 to 7 hidden, and the warnings about texts fell or stayed as they were.
+    - Not built: one label for a row of parts ("C10 C16").
 
 ### Milestone EM3 — eyes that look
 

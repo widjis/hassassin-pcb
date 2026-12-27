@@ -2,6 +2,7 @@
  * Live projects: a share link (http://host/?p=<id>&t=<token>) opens the project on the
  * collaboration server. Tool edits go to everyone who has it open, labelled as an agent.
  */
+import { stageName } from '@hassassin/core';
 import { SyncClient, type User } from '@hassassin/sync';
 import { DEFAULT_LAYERS, refreshLayers, wrapProject, type Project, type ToolContext } from '@hassassin/tools';
 import { routeInThread } from './routeThread.ts';
@@ -75,7 +76,7 @@ export function liveRouting(s: LiveSession, signal?: () => AbortSignal | undefin
         {
           ...opts,
           onProgress: (q) => {
-            note = `routing ${q.routed}/${q.total} connections, round ${q.round + 1} · ${Math.round((Date.now() - t0) / 1000)} s`;
+            note = `routing ${q.routed}/${q.total} connections${q.stage ? `, ${stageName(q.stage)}` : ''}, round ${q.round + 1} · ${Math.round((Date.now() - t0) / 1000)} s`;
             opts.onProgress?.(q);
           },
           onSnapshot: (snap) => {

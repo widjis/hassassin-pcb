@@ -129,7 +129,7 @@ between blocks.
 | set_part_info | write | MPN, manufacturer, datasheet, LCSC, value; marks: not populated (`dnp`), `exclude_from_bom`, `exclude_from_placement`; `rename` for a new reference |
 | import_offers / set_offer | write | Price and stock data (CSV / by hand) |
 | import_kicad_library | write | Copy `.kicad_sym` / `.kicad_mod` into the project |
-| auto_place / autoroute | write | Automatic placement and routing (vias never land on pads) |
+| auto_place / autoroute | write | Automatic placement and routing (vias never land on pads); `autoroute` works in stages, `until` stops after one |
 | get_board_outline / set_board_outline | read / write | Board shape: read the (simplified) points and the cut-outs / set a size or polygon (cut-outs stay) |
 | add_cutout | write | A hole or slot in the board: rectangle (with `corner_radius`), circle (`diameter`) or `points` |
 | delete | write | Delete objects (uid, list, ref, selector); `purge_disabled` clears disabled leftovers |
@@ -137,6 +137,7 @@ between blocks.
 | impedance | read | Impedance from a width, or the width for a target impedance |
 | net_lengths / tune_length | read / write | Net lengths, differential pairs and skew, serpentines |
 | tidy_texts | write | Move silkscreen texts hidden under a part to the nearest free spot, labels back beside their part, + and - to their poles |
+| arrange_labels | write | Show and place the references of all parts together, each clearly beside its own part; those without a clear place stay hidden and are listed |
 | convert_vias | write | Make blind, buried and micro vias go through the whole board (all, or `targets`); run `run_drc` after it |
 | export_fab | writes a file | ZIP with Gerber, drill, BOM, pick-and-place; refused while a via does not go through the whole board |
 | export_schematic | writes a file | Vector PDF (one page per sheet) or SVG of the schematic; light, black-and-white or dark; fit to a paper size |

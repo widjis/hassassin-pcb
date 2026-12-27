@@ -10,7 +10,7 @@ import { dimensionLayout } from './dimensions.ts';
 import { frameOf, toWorld } from './frames.ts';
 import { arcPoints, distToSegment, emptyBox, growBox, pointInPolygon, segSegDist, segSegMid, type BBox } from './geom.ts';
 import { fromIPath, hasClipper, intersect, toIAreas } from './clip.ts';
-import { labelChecks } from './labels.ts';
+import { labelChecks, referenceChecks } from './labels.ts';
 import type { Doc, Vec2 } from './model.ts';
 import { boardNode, openingsOn } from './openings.ts';
 import type { StyleEngine } from './style.ts';
@@ -20,7 +20,7 @@ import { boardTextStrokes } from './strokeFont.ts';
 /** A violation found here, in the shape `runDrc` reports (it adds the id when none is given). */
 export interface FoundViolation {
   id?: string;
-  kind: 'courtyardOverlap' | 'silkOverPad' | 'maskBridge' | 'annularRing' | 'holeToHole' | 'danglingTrace' | 'unusedVia' | 'detour' | 'textUnderPart' | 'labelAway' | 'labelPoles';
+  kind: 'courtyardOverlap' | 'silkOverPad' | 'maskBridge' | 'annularRing' | 'holeToHole' | 'danglingTrace' | 'unusedVia' | 'detour' | 'textUnderPart' | 'labelAway' | 'labelUnclear' | 'labelPoles';
   severity: 'error' | 'warning';
   message: string;
   at: Vec2;
@@ -561,5 +561,5 @@ function detourChecks(shapes: CopperShape[]): FoundViolation[] {
 
 /** The P12 checks. `shapes` are the board's copper as `runDrc` collected it (pours included). */
 export function moreDrcChecks(doc: Doc, engine: StyleEngine, copper: string[], shapes = collectCopper(doc, engine, copper)): FoundViolation[] {
-  return [...courtyardChecks(doc, engine), ...silkChecks(doc, engine, shapes, copper), ...maskChecks(doc, engine, copper), ...annularChecks(doc, engine, shapes), ...holeChecks(doc, engine, shapes), ...danglingChecks(doc, engine, shapes), ...detourChecks(shapes), ...hiddenTextChecks(doc, engine), ...labelChecks(doc, engine, copper)];
+  return [...courtyardChecks(doc, engine), ...silkChecks(doc, engine, shapes, copper), ...maskChecks(doc, engine, copper), ...annularChecks(doc, engine, shapes), ...holeChecks(doc, engine, shapes), ...danglingChecks(doc, engine, shapes), ...detourChecks(shapes), ...hiddenTextChecks(doc, engine), ...labelChecks(doc, engine, copper), ...referenceChecks(doc, engine, copper)];
 }

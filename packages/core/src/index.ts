@@ -31,6 +31,8 @@ export * from './symbolGen.ts';
 export * from './footprints.ts';
 export * from './parts.ts';
 export * from './autoroute.ts';
+export * from './routeStages.ts';
+export * from './arrangeLabels.ts';
 export * from './autoplace.ts';
 export * from './stackup.ts';
 export * from './copperLayers.ts';

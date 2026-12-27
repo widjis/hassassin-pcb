@@ -169,6 +169,8 @@ export function planCheckedRoute(doc: Doc, engine: StyleEngine, copper: string[]
   };
 
   const empty = emptyPourOps(doc, copper);
+  // Only the first stages: the rest is still to come, so there is nothing to complete and no pour to look at.
+  if (opts.until && opts.until !== 'ground') return onBoard(empty, false, () => planned(opts));
   const last = () => complete(() => onBoard(empty, false, () => planned({ ...opts, ...limit() })), true);
   if (extra.pourLast) return last().best;
   const a = complete(() => planned(opts), !empty.length && poured.size > 0);
@@ -200,6 +202,9 @@ export interface AutorouteSummary {
   shoved: number;
   /** Differential pairs routed together (P10). */
   pairs: number;
+  /** Connections laid in each stage (P8h); `stagesDropped`: all together left fewer open, so that was kept. */
+  stages?: AutorouteReport['stages'];
+  stagesDropped?: boolean;
 }
 
 /** The figures the `autoroute` tool, the CLI bench and the Board panel all report (P8g). */
@@ -224,5 +229,7 @@ export function autorouteSummary(report: AutorouteReport): AutorouteSummary {
     bundled: report.bundled ?? 0,
     shoved: report.shoved ?? 0,
     pairs: report.pairs ?? 0,
+    ...(report.stages ? { stages: report.stages } : {}),
+    ...(report.stagesDropped ? { stagesDropped: true } : {}),
   };
 }

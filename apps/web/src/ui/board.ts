@@ -23,9 +23,13 @@ import {
   netSignals,
   planAutoplace,
   planTidyTexts,
+  arrangeLabels,
   planSignalClasses,
   SIGNAL_CLASSES,
   planAutoroute,
+  ROUTE_STAGES,
+  stageName,
+  type RouteStage,
   planTune,
   runDrc,
   stackupOf,
@@ -51,6 +55,8 @@ export function mountBoard(app: App, root: HTMLElement, onRouting?: (running: bo
   // The autorouter runs in a Web Worker (P8g); the panel is redrawn on every change, so its state lives here.
   let job: { worker: Worker; changed: boolean } | null = null;
   let routeMsg = '';
+  /** The last stage Autoroute goes through (P8h). */
+  let until: RouteStage = 'ground';
   let statusEl: HTMLElement | null = null;
   const setMsg = (m: string) => {
     routeMsg = m;
@@ -79,7 +85,7 @@ export function mountBoard(app: App, root: HTMLElement, onRouting?: (running: bo
       if (m.type === 'snapshot') return void (job && app.setLivePreview(m.snap));
       if (m.type === 'progress') {
         const s = ((performance.now() - t0) / 1000).toFixed(0);
-        setMsg(m.stage === 'check' ? `Checking the result with DRC… ${s} s` : `Routing: ${m.routed}/${m.total} connections, round ${(m.round ?? 0) + 1} · ${s} s`);
+        setMsg(m.stage === 'check' ? `Checking the result with DRC… ${s} s` : `Routing${m.phase ? ` (${stageName(m.phase)})` : ''}: ${m.routed}/${m.total} connections, round ${(m.round ?? 0) + 1} · ${s} s`);
         return;
       }
       const changed = job?.changed;
@@ -109,7 +115,7 @@ export function mountBoard(app: App, root: HTMLElement, onRouting?: (running: bo
       setMsg(`Autoroute failed: ${e.message}`);
       render();
     };
-    const req: RouteRequest = { doc: stringifyDoc(doc), copper: app.copper };
+    const req: RouteRequest = { doc: stringifyDoc(doc), copper: app.copper, ...(until === 'ground' ? {} : { opts: { until } }) };
     worker.postMessage(req);
     render();
   };
@@ -123,6 +129,9 @@ export function mountBoard(app: App, root: HTMLElement, onRouting?: (running: bo
       return;
     }
     // ---- automatic placement & routing
+    const upTo = h('select', { title: 'Autoroute works in stages: critical, power, short and easy, a bend or a via, long, ground. Stop after one to look at it or correct it by hand; Autoroute again goes on.' }, ...ROUTE_STAGES.map((s) => h('option', { value: s }, s === 'ground' ? 'All stages' : `Up to: ${stageName(s).split(', ')[1]}`)));
+    upTo.value = until;
+    upTo.addEventListener('change', () => ((until = upTo.value as RouteStage), upTo.blur()));
     const status = h('div', { class: 'dim', style: 'font-size:11.5px;min-height:1em;flex-shrink:0' }, routeMsg);
     statusEl = status;
     root.append(
@@ -146,10 +155,20 @@ export function mountBoard(app: App, root: HTMLElement, onRouting?: (running: bo
             setMsg(`Placed ${report.placed.length} part(s)${r ? `; ratsnest ${r.greedy} → ${r.improved} mm` : ''}${report.decoupling?.length ? `; ${report.decoupling.length} decoupling cap(s) at their IC` : ''}${report.failed.length ? `; no room for ${report.failed.join(', ')}` : ''}.`);
           },
         }, 'Auto-place'),
+        h('button', {
+          title: 'Show the reference of every part on the silkscreen, each clearly beside its own part; one without a clear place stays hidden and is named. Best when parts and traces are final.',
+          onclick: () => {
+            const r = arrangeLabels(doc, engine, app.copper);
+            if (r.ops.length && !app.apply('Arrange labels', r.ops)) return;
+            setMsg(`${r.placed.length} label(s) placed${r.noRoom.length ? `; no clear place for ${r.noRoom.join(', ')} (hidden)` : ''}${r.onVia.length ? `; over a via: ${r.onVia.join(', ')}` : ''}.`);
+            app.runDrcSoon(0);
+          },
+        }, 'Arrange labels'),
         h('button', { title: 'Select the parts of a laid-out block (e.g. one channel), then lay out every other block of the schematic made of the same parts like it, with its routing', onclick: () => app.replicateSelection() }, 'Replicate layout'),
         job
           ? h('button', { title: 'Stop routing; the board stays as it is', onclick: () => (stopJob(), setMsg('Autoroute cancelled; nothing changed.'), render()) }, 'Cancel')
           : h('button', { title: 'Route the unrouted connections (45°, vias, clearances kept), checked with DRC before it is applied. Runs in the background; undo removes it in one step.', onclick: startRoute }, 'Autoroute'),
+        upTo,
       ),
       status,
     );

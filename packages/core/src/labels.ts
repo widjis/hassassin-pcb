@@ -149,6 +149,52 @@ export function labelChecks(doc: Doc, engine: StyleEngine, copper: string[]): Fo
   return v;
 }
 
+/** The text of a part that shows its reference on the silkscreen, hidden or not. */
+export function referenceText(doc: Doc, engine: StyleEngine, el: DocNode): DocNode | undefined {
+  return el.children
+    .map((u) => doc.nodes.get(u)!)
+    .find((n) => n?.type === 'text' && String(engine.get(n.uid, 'layer')?.value ?? '').endsWith('SilkS') && String(engine.get(n.uid, 'text')?.value ?? n.name) === el.name);
+}
+
+const letters = (ref: string) => /^[A-Za-z]*/.exec(ref)![0].toUpperCase();
+/**
+ * How much nearer (mm) a label stands to its own part than to the next part it could be about: one of the same
+ * kind (C6 beside C19). Negative: it reads as the other one's.
+ */
+export function ownership(box: BBox, own: BBox, ref: string, others: { ref: string; box: BBox }[]): { margin: number; other?: string } {
+  const gap = boxDistance(box, own);
+  let best: { margin: number; other?: string } = { margin: Infinity };
+  for (const o of others) {
+    if (o.ref === ref || letters(o.ref) !== letters(ref)) continue;
+    const margin = boxDistance(box, o.box) - gap;
+    if (margin < best.margin) best = { margin, other: o.ref };
+  }
+  return best;
+}
+
+/** References on the silkscreen that stand nearer to another part of the same kind than to their own. */
+export function referenceChecks(doc: Doc, engine: StyleEngine, copper: string[]): FoundViolation[] {
+  const v: FoundViolation[] = [];
+  const parts = [...doc.nodes.values()].filter((n) => n.type === 'element').map((el) => ({ el, ref: el.name, t: referenceText(doc, engine, el) }));
+  const shown = parts.flatMap((p) => {
+    const box = p.t ? labelBox(doc, engine, p.t) : null;
+    return box ? [{ ...p, t: p.t!, label: box }] : [];
+  });
+  if (!shown.length) return v;
+  const back = (el: DocNode) => String(engine.get(referenceText(doc, engine, el)?.uid ?? el.uid, 'layer')?.value ?? '').startsWith('B.');
+  const boxes = parts.map((p) => ({ ref: p.ref, back: back(p.el), uid: p.el.uid, box: bodyBox(doc, engine, p.el, copper) }));
+  for (const p of shown) {
+    const layer = String(engine.get(p.t.uid, 'layer')?.value ?? '');
+    const near = ownership(p.label, boxes.find((b) => b.uid === p.el.uid)!.box, p.ref, boxes.filter((b) => b.back === layer.startsWith('B.')));
+    if (near.margin >= -0.05) continue;
+    v.push({
+      id: `labelUnclear:${p.t.uid}`, kind: 'labelUnclear', severity: 'warning', layer, at: { x: (p.label.minX + p.label.maxX) / 2, y: (p.label.minY + p.label.maxY) / 2 },
+      uids: [p.t.uid, p.el.uid], message: `"${p.ref}" stands nearer to ${near.other} than to ${p.ref} itself: it can be taken for the label of ${near.other}`,
+    });
+  }
+  return v;
+}
+
 /** Moves of parts, with the labels that stand beside them: they go along unless the edit places them itself. */
 export function withLabelsOps(doc: Doc, engine: StyleEngine, copper: string[], ops: Op[]): Op[] {
   const moves = new Map<string, Vec2>();

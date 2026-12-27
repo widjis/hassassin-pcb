@@ -46,7 +46,7 @@ describe('BGA dog-bones (P8f)', () => {
     const p = await fixtureBga();
     // With the default layer directions the dog-boned routes run down the bottom layer and two
     // second-ring balls are shut in; without dog-bones every connection is routed.
-    const r = (await runTool(p, 'autoroute', { time_limit: 300 })) as { routed: number; failed: unknown[]; dogbones?: number; dogbonesDropped?: number };
+    const r = (await runTool(p, 'autoroute', { time_limit: 300, order: 'short' })) as { routed: number; failed: unknown[]; dogbones?: number; dogbonesDropped?: number };
     expect(r.failed).toEqual([]);
     expect(r.routed).toBe(20);
     expect(r.dogbonesDropped).toBe(4);

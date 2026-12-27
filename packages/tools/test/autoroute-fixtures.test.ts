@@ -60,7 +60,7 @@ describe('autoroute fixtures: invariants', { timeout: 60_000 }, () => {
   // P8d: on one layer, net A (routed first, straight across) blocks net B. Without rip-up B fails;
   // with it, B's route rips A up and A goes round above B's upper pad.
   it('channel: rip-up and retry routes a connection the first pass leaves (P8d)', async () => {
-    const once = await measureAutoroute(await fixtureChannel(), { layers: ['F.Cu'], rounds: 1 });
+    const once = await measureAutoroute(await fixtureChannel(), { layers: ['F.Cu'], rounds: 1, order: 'short' });
     expect([once.routed, once.connections]).toEqual([1, 2]);
     const f = await figures('channel');
     expect([f.routed, f.connections, f.unroutedAfter]).toEqual([2, 2, 0]);

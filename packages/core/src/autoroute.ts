@@ -21,6 +21,7 @@ import { netSignals } from './signal.ts';
 import { padGeom } from './frames.ts';
 import { partInfos } from './partKind.ts';
 import { shoveChains, type ShovePusher, type ShoveSeg } from './shove.ts';
+import { easeOf, ROUTE_STAGES, stageClasses, type RouteStage } from './routeStages.ts';
 import { keepoutAreas, keepoutShapes } from './keepout.ts';
 
 export interface AutorouteOptions {
@@ -39,8 +40,16 @@ export interface AutorouteOptions {
   directionCost?: number;
   /** Cost per grid step of running right next to other nets' copper, fading out one trace pitch away (default 0.3; 0 = off). */
   proximityCost?: number;
-  /** Order of connections: `short` (default: shortest first) or `difficulty` (fine-pitch pads first, then long connections). The `autoPlacePriority` rule comes before either. */
-  order?: 'difficulty' | 'short';
+  /**
+   * Order of connections: `staged` (default, P8h: critical, power, short and easy, medium, long, ground; each stage keeps
+   * what the ones before it laid), `short` (all together, shortest first) or `difficulty` (all together, fine-pitch
+   * pads first, then long connections). The `autoPlacePriority` rule comes before any of them.
+   */
+  order?: 'staged' | 'difficulty' | 'short';
+  /** With `staged`: stop after this stage; what belongs to a later one is reported as `later stage`. */
+  until?: RouteStage;
+  /** With `staged`: nets whose signals go right after the critical ones, because they were shut in otherwise. */
+  early?: string[];
   /**
    * Cost per grid step of running over a gap in the reference plane (P8f): where no pour lies on a
    * neighbouring copper layer, or a trace laid by this run cuts it (default 0 = off: on the benchmark board it
@@ -58,7 +67,7 @@ export interface AutorouteOptions {
    * Called now and then while routing (P8g, for a progress line): the rip-up round, the connections that
    * hold a route and how many there are.
    */
-  onProgress?: (p: { round: number; routed: number; total: number }) => void;
+  onProgress?: (p: RouteProgress) => void;
   /**
    * Called now and then while routing (P4, live preview), at most every `snapshotMs` (default 400): the
    * routes held at that moment. They may still be ripped up; nothing on the board changes until the end.
@@ -73,11 +82,23 @@ export interface AutorouteOptions {
   cornerStyle?: '45' | 'arc' | '90';
   /** Rounds of rip-up and retry (default 30; 1 = route once, no rip-up). */
   rounds?: number;
-  /** Stop after this many milliseconds (default 30 s); connections not tried are reported as `time limit`. */
+  /** Stop after this many milliseconds (default 30 s; 60 s with `staged`, for all its tries together); connections not tried are reported as `time limit`. */
   timeLimitMs?: number;
 }
 
+export interface RouteProgress {
+  round: number;
+  routed: number;
+  total: number;
+  /** With `order: 'staged'`: the stage at work. */
+  stage?: RouteStage;
+}
+
 export interface AutorouteReport {
+  /** Connections laid in each stage (P8h). */
+  stages?: Partial<Record<RouteStage, number>>;
+  /** Set when routing in stages left more open than all together did, and that result was kept instead. */
+  stagesDropped?: boolean;
   /** `uids`: the trace and via objects the plan adds for this connection (P8g: to take it out again). */
   routed: { net: string; from: Vec2; to: Vec2; length: number; vias: number; uids?: string[] }[];
   failed: { net: string; from: Vec2; to: Vec2; reason: string }[];
@@ -152,6 +173,31 @@ export interface RouteSnapshot {
 }
 
 export function planAutoroute(doc: Doc, engine: StyleEngine, copper: string[], opts: AutorouteOptions = {}): { ops: Op[]; report: AutorouteReport } {
+  const t0 = performance.now();
+  let best = planAutorouteDogbones(doc, engine, copper, opts);
+  const open = (r: AutorouteReport) => r.failed.filter((x) => x.reason !== LEFT_TO_POUR).length;
+  if (!staged(opts) || opts.until || !open(best.report)) return best;
+  // Stages keep what the earlier ones laid, which can shut a connection in. Then all together,
+  // and, as a person would, once more from the start with the ones left over drawn early. The first result with the fewest open stays.
+  const total = opts.timeLimitMs ?? 60000;
+  const early = new Set<string>();
+  for (const way of ['flat', 'early', 'early'] as const) {
+    const left = total - (performance.now() - t0);
+    if (left < total * 0.1 || !open(best.report)) break;
+    if (way === 'early') {
+      const more = best.report.failed.filter((x) => x.reason !== LEFT_TO_POUR).map((x) => x.net).filter((n) => !early.has(n));
+      if (!more.length) continue;
+      for (const n of more) early.add(n);
+    }
+    const next = planAutorouteDogbones(doc, engine, copper, { ...opts, timeLimitMs: left, ...(way === 'flat' ? { order: 'short' as const } : { early: [...early] }) });
+    if (open(next.report) < open(best.report)) best = way === 'flat' ? { ops: next.ops, report: { ...next.report, stagesDropped: true } } : next;
+  }
+  return { ops: best.ops, report: { ...best.report, ms: performance.now() - t0 } };
+}
+
+const staged = (opts: AutorouteOptions) => (opts.order ?? 'staged') === 'staged';
+
+function planAutorouteDogbones(doc: Doc, engine: StyleEngine, copper: string[], opts: AutorouteOptions): { ops: Op[]; report: AutorouteReport } {
   const first = planAutorouteOnce(doc, engine, copper, opts);
   // Dog-bones are fixed before routing and cannot be ripped up: when a run with them leaves connections
   // open, the board is routed again without them and the better result kept (more routed, then fewer vias).
@@ -161,6 +207,12 @@ export function planAutoroute(doc: Doc, engine: StyleEngine, copper: string[], o
   const better = second.report.routed.length > first.report.routed.length || (second.report.routed.length === first.report.routed.length && vias(second.report) < vias(first.report));
   return better ? { ops: second.ops, report: { ...second.report, ms: first.report.ms + second.report.ms, dogbonesDropped: first.report.dogbones } } : first;
 }
+
+/** Reason of a ground connection that found no free room: the pour joins it, or the check after pouring reports it. */
+export const LEFT_TO_POUR = 'left to the pour';
+
+/** What `routeConn` answers when a probe got out. */
+const PROBE_OK = 'can leave';
 
 /** Width (mm) of a branch to a part that takes next to no current from a wide net. */
 const BRANCH_WIDTH = 0.25;
@@ -694,10 +746,11 @@ function planAutorouteOnce(doc: Doc, engine: StyleEngine, copper: string[], opts
   const order = rats.slice().sort((a, b) => {
     const p = prio(b) - prio(a);
     if (p) return p;
-    if (opts.order !== 'difficulty') return lenOf(a) - lenOf(b);
+    if (opts.order !== 'difficulty') return lenOf(a) - lenOf(b); // staged too: shortest first within a stage
     const f = Number(fine.get(b)) - Number(fine.get(a));
     return f || lenOf(b) - lenOf(a);
   });
+  const stageCls = staged(opts) ? stageClasses(doc, engine, copper, order) : null;
   // A net's trunk before its branches, in the places the net has in that order: a wide connection that finds a
   // branch laid already would end on it, and its current would go through the thin trace.
   for (const net of new Set([...branches].map((r) => r.net))) {
@@ -932,8 +985,24 @@ function planAutorouteOnce(doc: Doc, engine: StyleEngine, copper: string[], opts
   }
 
   /** Try one connection. `pres` = cost per run-route in the way (Infinity: only free room). */
-  const routeConn = (r: (typeof rats)[number], pres: number, hist: Float32Array, noLane = false): { ok: true; route: Route; victims: Set<number>; contested: number[] } | { ok: false; reason: string; joined?: boolean } => {
+  /** What it costs to cross a route already laid: 1, more for a supply, BARRED for a critical one (only another critical one may). */
+  const BARRED = 255;
+  /** Last resort: a connection that finds no way otherwise may ask a critical route to give way. */
+  let relaxed = false;
+  const guard = (key: number, mine: string | undefined): number => {
+    if (!stageCls) return 1;
+    const c = routes.get(key)?.conn ?? -1;
+    const its = c >= 0 ? stageCls.get(order[c]!) : undefined;
+    if (its === 'critical') return mine === 'critical' ? 6 : relaxed ? 20 : BARRED;
+    return its === 'power' && mine !== 'critical' && mine !== 'power' ? 6 : 1;
+  };
+  /**
+   * Find a route. `pres` = Infinity: in free room only; else routes of other nets may stand in the way at that
+   * price. `probe`: only whether the net can still get that far (mm) away from end a, nothing is laid.
+   */
+  const routeConn = (r: (typeof rats)[number], pres: number, hist: Float32Array, noLane = false, probe = 0): { ok: true; route: Route; victims: Set<number>; contested: number[] } | { ok: false; reason: string; joined?: boolean } => {
     const lane = noLane ? undefined : lanes.get(r);
+    const mine = stageCls?.get(r);
     const id = netId(r.net);
     const width = widthOf(r);
     const viaD = netRule(r.net, 'viaDiameter', 0.6);
@@ -996,7 +1065,7 @@ function planAutorouteOnce(doc: Doc, engine: StyleEngine, copper: string[], opts
       for (const cp of capsNear(li, p)) {
         if (cp.id === id) continue;
         if (distToSegment(p, cp.a, cp.b) - cp.r < half + slack + Math.max(cn, cp.cl, pairCl(id, cp.id)) - 1e-6) {
-          n++;
+          n += stageCls ? guard(cp.route, mine) : 1;
           out?.add(cp.route);
         }
       }
@@ -1044,7 +1113,7 @@ function planAutorouteOnce(doc: Doc, engine: StyleEngine, copper: string[], opts
       return n;
     };
     /** Every cell on the path must have room for the trace (necked down near narrow end pads). */
-    const usable = (li: number, c: number) => fixedOk(li, c) && (soft || crowd(li, c) === 0);
+    const usable = (li: number, c: number) => fixedOk(li, c) && (soft ? !stageCls || crowd(li, c) < BARRED : crowd(li, c) === 0);
     const viaOk = (c: number) => {
       const m = viaMemo[c]!;
       if (m >> 1 === call) return (m & 1) === 1;
@@ -1055,7 +1124,7 @@ function planAutorouteOnce(doc: Doc, engine: StyleEngine, copper: string[], opts
       for (let li = 0; li < L && ok; li++) {
         const k = core[li]![c]!;
         if ((k !== 0 && k !== id) || !clear(li, c, viaD / 2, 0)) ok = false;
-        else if (!soft && dynHits(li, { x: cx(i), y: cy(j) }, viaD / 2, 0)) ok = false;
+        else if ((!soft || stageCls) && dynHits(li, { x: cx(i), y: cy(j) }, viaD / 2, 0) >= (soft ? BARRED : 1)) ok = false;
       }
       // Room from every other drilled hole: those on the board, and the vias of the routes held so far.
       if (ok) {
@@ -1513,6 +1582,10 @@ function planAutorouteOnce(doc: Doc, engine: StyleEngine, copper: string[], opts
       const s = heap.pop();
       if (closed[s] === run) continue;
       closed[s] = run;
+      if (probe) {
+        const pc = s % N;
+        if (goals.has(s) || Math.hypot(cx(pc % W) - r.a.x, cy(Math.floor(pc / W)) - r.a.y) > probe) return { ok: false, reason: PROBE_OK };
+      }
       if (goals.has(s) && goalOk(s)) {
         found = s;
         break;
@@ -1888,6 +1961,8 @@ function planAutorouteOnce(doc: Doc, engine: StyleEngine, copper: string[], opts
           if (other.id !== id && segSegDist(cp.a, cp.b, other.a, other.b) - other.r - cp.r < Math.max(cn, other.cl) - 1e-6) victims.add(other.route);
       for (const cl of cells) if (crowd(cl.li, cl.c) > 0) contested.push(cl.li * N + cl.c);
     }
+    // The grid let it by, the exact check finds a critical route in the way after all.
+    if (stageCls) for (const v of victims) if (guard(v, mine) >= BARRED) return { ok: false, reason: 'no free path with the current clearances' };
     return { ok: true, route, victims, contested };
   };
 
@@ -1980,6 +2055,11 @@ function planAutorouteOnce(doc: Doc, engine: StyleEngine, copper: string[], opts
     for (const k of changed) {
       const rt = routes.get(k)!;
       for (const sg of rt.segs) if (ok && !pieceOk(rt.net, sg.li, sg.a, sg.b, sg.w / 2, k)) ok = false;
+    }
+    // A critical or supply route may be moved, not made longer.
+    if (stageCls) for (const [k, bk] of backup) {
+      const rt = routes.get(k)!;
+      if (ok && ['critical', 'power'].includes(stageCls.get(order[rt.conn]!) ?? '') && rt.length > bk.length * 1.1 + 0.2) ok = false;
     }
     // The new route itself, now that the others moved.
     for (const sg of res.route.segs) if (ok && !pieceOk(r.net, sg.li, sg.a, sg.b, sg.w / 2, res.route.key)) ok = false;
@@ -2351,8 +2431,14 @@ function planAutorouteOnce(doc: Doc, engine: StyleEngine, copper: string[], opts
       }
     }
   }
-  let pending = order.map((_, i) => i);
-  let pres = 2;
+  let stage: RouteStage | undefined;
+  /** When the stage at work has to hand over (ms since the start); the last ones have all the time there is. */
+  let stageLimit = Infinity;
+  const late = () => {
+    const ms = performance.now() - t0;
+    if (ms > limit) timedOut = true;
+    return ms > Math.min(limit, stageLimit);
+  };
   let timedOut = false;
   let told = 0;
   const tell = (round: number, force = false) => {
@@ -2360,7 +2446,7 @@ function planAutorouteOnce(doc: Doc, engine: StyleEngine, copper: string[], opts
     const now = performance.now();
     if (!force && now - told < 150) return;
     told = now;
-    opts.onProgress({ round, routed: routeOf.size + joined.size, total: order.length });
+    opts.onProgress({ round, routed: routeOf.size + joined.size, total: order.length, ...(stage ? { stage } : {}) });
   };
   let shot = 0;
   const snapshot = (force = false) => {
@@ -2376,56 +2462,214 @@ function planAutorouteOnce(doc: Doc, engine: StyleEngine, copper: string[], opts
     }
     opts.onSnapshot(s);
   };
-  for (let round = 0; round < maxRounds && pending.length && !timedOut; round++) {
-    const again = new Set<number>();
-    tell(round, true);
-    for (const ci of pending) {
-      tell(round);
-      snapshot();
-      if (routeOf.has(ci) || joined.has(ci)) continue;
-      if (performance.now() - t0 > limit) {
-        timedOut = true;
-        again.add(ci);
-        continue;
-      }
-      const r = order[ci]!;
-      failReason.delete(ci);
-      const hard = routeConn(r, Infinity, hist);
-      if (hard.ok) {
-        commit(ci, hard.route);
-        continue;
-      }
-      if (hard.joined) {
-        joined.add(ci);
-        continue;
-      }
-      if (hard.reason !== 'no free path with the current clearances' && hard.reason !== 'no room to leave the pad with the current clearances') {
-        failReason.set(ci, hard.reason);
-        continue;
-      }
-      let res = round + 1 < maxRounds ? routeConn(r, pres, hist) : hard;
-      // A bus lane that cannot be kept (even by ripping up others) is given up for this connection.
-      if (!res.ok && lanes.has(r)) {
-        const free = routeConn(r, Infinity, hist, true);
-        res = free.ok ? free : round + 1 < maxRounds ? routeConn(r, pres, hist, true) : free;
-      }
-      if (!res.ok) {
-        // Blocked by fixed copper, not by other routes of this run: no rip-up can help.
-        failReason.set(ci, res.ok === false && !res.joined ? res.reason : hard.reason);
-        continue;
-      }
-      for (const s of res.contested) hist[s] = hist[s]! + 1;
-      if (tryShove(ci, res)) {
+  // Rip-up can end at a bad moment: the state with the most connections laid is remembered, and put back at the end.
+  let bestSeen: { n: number; routes: Route[]; joined: number[] } | undefined;
+  const remember = () => {
+    const n = routeOf.size + joined.size;
+    if (n > (bestSeen?.n ?? 0)) bestSeen = { n, routes: [...routes.values()].map((x) => ({ ...x, deps: new Set(x.deps) })), joined: [...joined] };
+  };
+  const backToBest = () => {
+    if (!bestSeen || bestSeen.n <= routeOf.size + joined.size) return;
+    for (const x of routes.values()) for (const cp of x.caps) fileCap(cp, false);
+    routes.clear(), routeOf.clear(), joined.clear();
+    for (const x of bestSeen.routes) commit(x.conn, x);
+    for (const ci of bestSeen.joined) joined.add(ci);
+  };
+  /** Route these connections, ripping up and trying again; returns those still waiting at the end. */
+  const negotiate = (list: number[], rounds: number, patience = Infinity): number[] => {
+    let pending = list;
+    let top = routeOf.size + joined.size;
+    let since = 0;
+    let pres = 2;
+    for (let round = 0; round < rounds && pending.length && !late(); round++) {
+      const again = new Set<number>();
+      tell(round, true);
+      for (const ci of pending) {
+        tell(round);
+        snapshot();
+        if (routeOf.has(ci) || joined.has(ci)) continue;
+        if (late()) {
+          again.add(ci);
+          continue;
+        }
+        const r = order[ci]!;
+        failReason.delete(ci);
+        const hard = routeConn(r, Infinity, hist);
+        if (hard.ok) {
+          commit(ci, hard.route);
+          continue;
+        }
+        if (hard.joined) {
+          joined.add(ci);
+          continue;
+        }
+        if (hard.reason !== 'no free path with the current clearances' && hard.reason !== 'no room to leave the pad with the current clearances') {
+          failReason.set(ci, hard.reason);
+          continue;
+        }
+        let res = round + 1 < rounds ? routeConn(r, pres, hist) : hard;
+        // A bus lane that cannot be kept (even by ripping up others) is given up for this connection.
+        if (!res.ok && lanes.has(r)) {
+          const free = routeConn(r, Infinity, hist, true);
+          res = free.ok ? free : round + 1 < rounds ? routeConn(r, pres, hist, true) : free;
+        }
+        if (!res.ok) {
+          // Blocked by fixed copper, not by other routes of this run: no rip-up can help.
+          failReason.set(ci, res.ok === false && !res.joined ? res.reason : hard.reason);
+          continue;
+        }
+        for (const s of res.contested) hist[s] = hist[s]! + 1;
+        if (tryShove(ci, res)) {
+          commit(ci, res.route);
+          continue;
+        }
+        for (const v of res.victims) rip(v, again);
         commit(ci, res.route);
-        continue;
       }
-      for (const v of res.victims) rip(v, again);
-      commit(ci, res.route);
+      remember();
+      pending = [...again].sort((a, b) => a - b);
+      if (routeOf.size + joined.size > top) (top = routeOf.size + joined.size), (since = 0);
+      else if (++since >= patience) break;
+      pres *= 1.6;
     }
-    pending = [...again].sort((a, b) => a - b);
-    pres *= 1.6;
+    return pending;
+  };
+  let pending: number[];
+  if (!stageCls) {
+    negotiate(order.map((_, i) => i), maxRounds);
+    backToBest();
+    pending = order.map((_, i) => i).filter((ci) => !routeOf.has(ci) && !joined.has(ci) && !failReason.has(ci));
   }
-  for (const ci of pending) if (!routeOf.has(ci) && !joined.has(ci)) failReason.set(ci, timedOut ? 'time limit' : 'congestion: could not be fitted in after rip-up and retry');
+  else {
+    const open = (list: number[]) => list.filter((ci) => !routeOf.has(ci) && !joined.has(ci));
+    const all = order.map((_, i) => i);
+    const of = (c: string) => all.filter((ci) => stageCls.get(order[ci]!) === c);
+    const counts: Partial<Record<RouteStage, number>> = {};
+    const poured = new Map<string, boolean>();
+    /** A ground net with a pour, laid already or to come (rule `pourLayers`). */
+    const toPour = (net: string) => {
+      let v = poured.get(net);
+      if (v === undefined) {
+        const n = netNode.get(net);
+        v = !!n && (n.children.some((u) => doc.nodes.get(u)?.type === 'fill') || engine.get(n.uid, 'pourLayers')?.source.kind !== 'default') && order.some((r) => r.net === net && stageCls.get(r) === 'ground');
+        poured.set(net, v);
+      }
+      return v;
+    };
+    const reached = (s: RouteStage) => !opts.until || ROUTE_STAGES.indexOf(s) <= ROUTE_STAGES.indexOf(opts.until);
+    // Share of the time after which a stage hands over: one that cannot be finished must not starve the others.
+    const SHARE: Record<RouteStage, number> = { critical: 0.2, power: 0.35, short: 0.5, medium: 0.6, long: 0.85, ground: 1 };
+    const start = performance.now() - t0;
+    const run1 = (s: RouteStage, fn: () => void) => {
+      if (!reached(s) || timedOut) return;
+      stage = s;
+      stageLimit = start + (limit - start) * SHARE[s];
+      const before = routeOf.size + joined.size;
+      fn();
+      remember();
+      counts[s] = (counts[s] ?? 0) + routeOf.size + joined.size - before;
+      snapshot(true);
+    };
+    // Both ends of a waiting connection, to ask whether its net can still get away from there.
+    const turned = new Map<number, (typeof rats)[number]>();
+    const end = (ci: number, b: boolean) => {
+      const r = order[ci]!;
+      if (!b) return r;
+      let t = turned.get(ci);
+      if (!t) {
+        t = { ...r, a: r.b, b: r.a, aLayers: r.bLayers, bLayers: r.aLayers } as typeof r;
+        turned.set(ci, t);
+        if (branches.has(r)) branches.add(t);
+        stageCls.set(t, stageCls.get(r)!);
+      }
+      return t;
+    };
+    const stuck = new Set<string>();
+    const canLeave = (ci: number, b: boolean) => {
+      const res = routeConn(end(ci, b), Infinity, hist, true, 2);
+      return res.ok || res.joined || res.reason === PROBE_OK;
+    };
+    /** Waiting connections with an end the route comes near, whose way out it closes. */
+    const shutIn = (route: Route): number[] => {
+      const out: number[] = [];
+      for (const ci of open(all)) {
+        const r = order[ci]!;
+        if (r.net === route.net) continue;
+        for (const b of [false, true]) {
+          const q = b ? r.b : r.a;
+          if (stuck.has(`${ci}${b}`) || !route.caps.some((cp) => distToSegment(q, cp.a, cp.b) < 1.2 + cp.r)) continue;
+          if (canLeave(ci, b)) continue;
+          // Not this route's doing if the way was closed before it.
+          for (const cp of route.caps) fileCap(cp, false);
+          const free = canLeave(ci, b);
+          for (const cp of route.caps) fileCap(cp, true);
+          if (free) out.push(ci);
+          else stuck.add(`${ci}${b}`);
+          break;
+        }
+      }
+      return out;
+    };
+    /** Lay what goes in free room and is as good as asked for; the rest waits. */
+    const lay = (list: number[], good: (ci: number, route: Route) => boolean) => {
+      const first = new Set<number>();
+      const queue = open(list);
+      while (queue.length) {
+        const ci = queue.shift()!;
+        tell(0);
+        snapshot();
+        if (routeOf.has(ci) || joined.has(ci)) continue;
+        if (late()) return;
+        const res = routeConn(order[ci]!, Infinity, hist);
+        if (!res.ok) {
+          if (res.joined) joined.add(ci);
+          continue;
+        }
+        if (!good(ci, res.route) && !first.has(ci)) continue;
+        commit(ci, res.route);
+        // A pin with one way left goes before the route that would close it.
+        const shut = shutIn(res.route).filter((x) => !first.has(x));
+        if (!shut.length) continue;
+        const again = new Set<number>();
+        rip(res.route.key, again);
+        for (const x of shut) first.add(x);
+        queue.unshift(...shut, ...again);
+      }
+    };
+    run1('critical', () => (lay(of('critical'), () => true), negotiate(open(of('critical')), Math.min(maxRounds, 12))));
+    if (opts.early?.length) {
+      const early = open(of('signal')).filter((ci) => opts.early!.includes(order[ci]!.net));
+      run1('critical', () => (lay(early, () => true), negotiate(open(early), Math.min(maxRounds, 12))));
+    }
+    run1('power', () => {
+      lay(of('power'), () => true);
+      negotiate(open(of('power')), Math.min(maxRounds, 12));
+    });
+    const signals = of('signal');
+    run1('short', () => lay(signals, (ci, rt) => easeOf(order[ci]!, { length: rt.length, vias: rt.vias.length }) === 'short'));
+    run1('medium', () => lay(signals, (ci, rt) => easeOf(order[ci]!, { length: rt.length, vias: rt.vias.length }) !== 'long'));
+    run1('long', () => negotiate(open(all.filter((ci) => stageCls.get(order[ci]!) !== 'ground')), maxRounds, 5));
+    run1('ground', () => {
+      lay(of('ground'), () => true);
+      // What a pour will join has no need to push signals aside.
+      const rest = () => open(all).filter((ci) => !toPour(order[ci]!.net));
+      negotiate(rest(), maxRounds, 5);
+      if (rest().length && !late()) {
+        backToBest();
+        relaxed = true;
+        negotiate(rest(), maxRounds, 6);
+      }
+      backToBest();
+      lay(open(all).filter((ci) => toPour(order[ci]!.net)), () => true);
+    });
+    backToBest();
+    report.stages = counts;
+    pending = open(all);
+    for (const ci of pending) if (reached('ground') && toPour(order[ci]!.net)) failReason.set(ci, LEFT_TO_POUR);
+    if (!reached('ground')) for (const ci of pending) if ((stageCls.get(order[ci]!) === 'signal' && !reached('long')) || !failReason.has(ci)) failReason.set(ci, 'later stage');
+    stage = undefined;
+  }
+  for (const ci of pending) if (!routeOf.has(ci) && !joined.has(ci) && !(stageCls && failReason.has(ci) && !timedOut)) failReason.set(ci, timedOut ? 'time limit' : 'congestion: could not be fitted in after rip-up and retry');
   snapshot(true);
 
 
