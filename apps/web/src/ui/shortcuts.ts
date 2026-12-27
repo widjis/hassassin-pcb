@@ -25,6 +25,7 @@ export const SHORTCUTS: { group: string; items: Shortcut[] }[] = [
       { keys: 'Ctrl+Shift+P', what: 'Draw the board outline (polygon)', as: 'KiCad' },
       { keys: 'Ctrl+Shift+L', what: 'Draw a silkscreen line', as: 'KiCad' },
       { keys: 'T', what: 'Place text', as: 'own', note: "KiCad's Ctrl+Shift+T reopens a tab in the browser" },
+      { keys: 'Ctrl+F', what: 'Find on the board; in the schematic: find and replace', as: 'KiCad' },
       { keys: 'P', what: 'Part library', as: 'own' },
       { keys: 'Esc', what: 'Stop the tool, back to Select' },
     ],

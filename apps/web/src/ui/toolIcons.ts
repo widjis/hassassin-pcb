@@ -69,6 +69,10 @@ export const TOOL_ICONS = {
   part: svg('<rect x="5" y="5" width="8" height="10" rx="1"/><path d="M2.5 8H5M2.5 12H5M13 8h2"/><path d="M16 11.5v5M13.5 14h5"/>'),
   // Annotate: references numbered in order.
   annotate: svg('<path d="M3 5h3M3 10h3M3 15h3"/><path d="M8.5 5h8M8.5 10h8M8.5 15h8" opacity="0.6"/><path d="M4.5 3.5V6.5M4 8.5h1.5l-1.5 3h2M3.5 13.5h2l-1 1.2h.3a1 1 0 0 1 0 2H3.5" stroke-width="1"/>'),
+  // Find: a magnifying glass.
+  find: svg('<circle cx="8.5" cy="8.5" r="5"/><path d="M12.3 12.3L17 17"/>'),
+  // The table of parts.
+  table: svg('<rect x="2.5" y="3.5" width="15" height="13" rx="1"/><path d="M2.5 7.5h15M7.5 7.5v9"/><path d="M2.5 12h15" opacity="0.6"/>'),
   // A drawing frame with its title block.
   frame: svg('<rect x="2.5" y="3.5" width="15" height="13" rx="1"/><path d="M10.5 16.5v-4h7M10.5 14.5h7"/>'),
   // Export: an arrow out of a tray.

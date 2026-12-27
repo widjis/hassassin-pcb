@@ -765,6 +765,21 @@ export class App {
     this.requestRender();
   }
 
+  /** Select something and bring it to the middle of the board. */
+  showOnBoard(uids: string[], at?: Vec2): void {
+    const found = uids.filter((u) => this.doc?.nodes.has(u));
+    const p = at ?? (this.engine?.get(found[0] ?? '', 'position')?.value as Vec2 | undefined);
+    this.setSpace('layout');
+    if (p) {
+      this.view.cx = p.x;
+      this.view.cy = p.y;
+      this.view.scale = Math.max(this.view.scale, 20);
+    }
+    this.select(found);
+    this.emit('view');
+    this.requestRender();
+  }
+
   /** Apply a change to the project rulesets as one undoable step. */
   updateRulesets(label: string, mutate: (rulesets: Ruleset[]) => void): void {
     if (!this.doc) return;

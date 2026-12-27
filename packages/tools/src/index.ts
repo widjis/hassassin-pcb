@@ -9,5 +9,7 @@ export * from './agentGate.ts';
 export * from './partChoice.ts';
 export * from './partPlacement.ts';
 export * from './partData.ts';
+export * from './partTable.ts';
+export * from './findReplace.ts';
 export * from './partChecks.ts';
 export * from './partBench.ts';

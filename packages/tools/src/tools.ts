@@ -216,6 +216,8 @@ import { choiceKey, chooseOps, limitBreaks, type ChoiceCandidate, type ChoiceOff
 import { checkPartData } from './partChecks.ts';
 import { automaticFor } from './partBench.ts';
 import { choicesOf } from './partChoice.ts';
+import { editsByHeader, footprintsIn, partEditOps, partTable, readCsv, writeCells, type PartEdit } from './partTable.ts';
+import { describeEffect, FIND_KINDS, findInSchematic, findOnBoard, planReplace, replacedParts, type FindKind } from './findReplace.ts';
 import { checkAgainstText, partDataKey, PartDataError, readPartData, verificationFor, type PartData } from './partData.ts';
 import { comparePins, familyQueries, isPowerNet, mpnMatch, packageFits, pinKey, recommendedKey, type Recommended, type RecommendedPart } from './partPlacement.ts';
 import { checkGate, GateError } from './agentGate.ts';
@@ -3275,6 +3277,109 @@ export const TOOLS: ToolDef[] = [
       }
       apply(p, `Part info ${ref}`, ops);
       return { ref: typeof a.rename === 'string' && a.rename.trim() ? a.rename.trim() : ref, set: props, ...Object.fromEntries(marks.map(([k]) => [k, a[k]])) };
+    },
+  },
+  {
+    name: 'find_text',
+    description: 'Find a text in the schematic (references, values, properties, labels and power ports, pin names, notes, titles, on every sheet) and on the board (parts, nets, texts). Returns where each one is.',
+    mutates: false,
+    input: { type: 'object', properties: { text: { type: 'string' }, kinds: { type: 'array', items: { type: 'string', enum: FIND_KINDS.map((k) => k.kind) }, description: 'Only these (default: all)' }, whole: { type: 'boolean', description: 'The whole text, not a part of it' }, match_case: { type: 'boolean' } }, required: ['text'] },
+    run: (p, a) => {
+      const o = { whole: a.whole === true, matchCase: a.match_case === true, ...(Array.isArray(a.kinds) ? { kinds: a.kinds.map(String) as FindKind[] } : {}) };
+      const q = str(a.text, 'text');
+      const all = [...findInSchematic(p.doc, p.engine, q, o), ...findOnBoard(p.doc, p.engine, q, o)];
+      return { found: all.length, hits: all.slice(0, 200).map((x) => ({ kind: x.kind, text: x.text, of: x.what, ...(x.sheetName ? { sheet: x.sheetName } : {}), at: { x: +x.at.x.toFixed(2), y: +x.at.y.toFixed(2) } })) };
+    },
+  },
+  {
+    name: 'replace_text',
+    description: 'Replace a text in labels and power ports, values, properties, notes and titles of the schematic, on every sheet, in one undo step. When renaming labels would join nets or split one, nothing is changed and the nets are named; repeat with allow_net_changes=true only when that is wanted. dry_run lists the changes. The board follows with update_pcb (nets) at once for values and properties.',
+    mutates: true,
+    input: { type: 'object', properties: { find: { type: 'string' }, replace: { type: 'string' }, kinds: { type: 'array', items: { type: 'string', enum: ['label', 'value', 'property', 'note', 'title'] }, description: 'Only these (default: all five)' }, sheet: { type: 'string', description: 'Only on this sheet (its name)' }, whole: { type: 'boolean', description: 'The whole text, not a part of it' }, match_case: { type: 'boolean' }, dry_run: { type: 'boolean' }, allow_net_changes: { type: 'boolean' } }, required: ['find', 'replace'] },
+    run: async (p, a, ctx) => {
+      const kinds = (Array.isArray(a.kinds) ? a.kinds.map(String) : ['label', 'value', 'property', 'note', 'title']).filter((k) => !['reference', 'pin'].includes(k)) as FindKind[];
+      const o = { whole: a.whole === true, matchCase: a.match_case === true, kinds };
+      const q = str(a.find, 'find');
+      const to = String(a.replace ?? '');
+      const hits = findInSchematic(p.doc, p.engine, q, o).filter((x) => typeof a.sheet !== 'string' || !a.sheet || x.sheetName === a.sheet);
+      const wanted = footprintsIn(replacedParts(p.doc, hits, q, to, o));
+      const resolveFootprint = await libOf(ctx).resolver(p.doc, wanted);
+      let plan;
+      try {
+        plan = planReplace(p.doc, p.engine, hits, q, to, o, { resolveFootprint, copper: p.copper, netlist: wanted.length ? extractNetlist(p.doc, p.engine) : null });
+      } catch (e) {
+        throw new ToolError(`${(e as Error).message} Nothing was changed.`);
+      }
+      const effects = plan.effects.map(describeEffect);
+      const out = { changes: plan.changes.slice(0, 200).map((c) => ({ kind: c.hit.kind, of: c.hit.what, sheet: c.hit.sheetName, from: c.hit.text, to: c.to })), count: plan.changes.length, ...(effects.length ? { netChanges: effects } : {}) };
+      if (a.dry_run === true || !plan.ops.length) return { applied: false, ...out };
+      if (effects.length && a.allow_net_changes !== true) throw new ToolError(`Nothing was changed: this ${effects.slice(0, 6).join('; ')}${effects.length > 6 ? ' …' : ''}. Repeat with allow_net_changes=true if that is wanted.`);
+      apply(p, `Replace ${q} with ${to}`, plan.ops);
+      return { applied: true, ...out };
+    },
+  },
+  {
+    name: 'edit_parts',
+    description: 'Change properties of many parts at once, on schematic and board together, in one undo step: value, footprint (rebuilt in place, traces stay), MPN, manufacturer, marks (dnp, exclude_from_bom, exclude_from_pos_files: "yes" or ""), any other property, or the reference (two parts can swap theirs). changes: [{"refs": ["R1","R2"], "set": {"Value": "10k", "Footprint": "chip-0603"}}]; an empty text clears a property. Or csv: a table with a Reference column and one column per property. Nothing is changed when one of the changes cannot be made.',
+    mutates: true,
+    input: {
+      type: 'object',
+      properties: {
+        changes: { type: 'array', items: { type: 'object', properties: { refs: { type: 'array', items: { type: 'string' } }, set: { type: 'object', description: 'Property → new text' } }, required: ['refs', 'set'] } },
+        csv: { type: 'string', description: 'CSV or TSV text with a Reference column, instead of changes' },
+      },
+    },
+    run: async (p, a, ctx) => {
+      const { rows, columns } = partTable(p.doc);
+      const edits: PartEdit[] = [];
+      let ignored: string[] = [];
+      const unknown: string[] = [];
+      if (typeof a.csv === 'string' && a.csv.trim()) {
+        const cells = readCsv(a.csv);
+        if (!cells[0]?.some((c) => /^ref/i.test(c) || /^designators?$/i.test(c))) throw new ToolError('The table needs a Reference column.');
+        const r = editsByHeader(rows, columns, cells);
+        edits.push(...r.edits);
+        unknown.push(...r.unknown);
+        ignored = r.ignored;
+      } else {
+        for (const c of Array.isArray(a.changes) ? (a.changes as Record<string, unknown>[]) : []) {
+          const refs = Array.isArray(c.refs) ? c.refs.map(String) : typeof c.refs === 'string' ? c.refs.split(/[\s,;]+/).filter(Boolean) : [];
+          if (!refs.length || !c.set || typeof c.set !== 'object') throw new ToolError('Each change needs refs and set.');
+          for (const ref of refs) {
+            const found = rows.filter((r) => r.ref === ref);
+            if (!found.length) unknown.push(ref);
+            for (const row of found)
+              for (const [k, v] of Object.entries(c.set)) {
+                const col = columns.find((x) => x.key.toLowerCase() === k.toLowerCase() || x.title.toLowerCase() === k.toLowerCase());
+                edits.push({ row, key: col?.key ?? k, value: v === true ? 'yes' : v === false || v === null || v === undefined ? '' : String(v) });
+              }
+          }
+        }
+        if (!edits.length && !unknown.length) throw new ToolError('Give changes or csv.');
+      }
+      if (unknown.length) throw new ToolError(`No part ${[...new Set(unknown)].slice(0, 12).join(', ')}. Nothing was changed.`);
+      const wanted = footprintsIn(edits);
+      const resolveFootprint = await libOf(ctx).resolver(p.doc, wanted);
+      try {
+        const r = partEditOps(p.doc, edits, { resolveFootprint, copper: p.copper, netlist: wanted.length ? extractNetlist(p.doc, p.engine) : null });
+        apply(p, `Edit ${r.parts.length} part${r.parts.length === 1 ? '' : 's'}`, r.ops);
+        return { parts: r.parts, changed: r.changed, ...(ignored.length ? { columnsLeftAlone: ignored } : {}) };
+      } catch (e) {
+        throw new ToolError(`${(e as Error).message} Nothing was changed.`);
+      }
+    },
+  },
+  {
+    name: 'export_parts',
+    description: 'Write the table of parts as CSV: one line per part with its reference and every property. out: path ending in .csv.',
+    mutates: false,
+    input: { type: 'object', properties: { out: { type: 'string', description: 'Path of the .csv to write' } }, required: ['out'] },
+    run: async (p, a, ctx) => {
+      if (!ctx.writeFile) throw new ToolError('This host cannot write files.');
+      const out = str(a.out, 'out');
+      const { rows, columns } = partTable(p.doc);
+      await ctx.writeFile(out, writeCells(columns, rows));
+      return { written: out, parts: rows.length, columns: columns.map((c) => c.title) };
     },
   },
   {

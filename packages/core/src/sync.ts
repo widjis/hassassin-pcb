@@ -21,6 +21,7 @@ import type { Netlist } from './netlist.ts';
 import { emptyBox, growBox } from './geom.ts';
 import { boardOutline } from './copper.ts';
 import { mirrorRuleToOtherSide } from './boardEdit.ts';
+import { partTextOps } from './parts.ts';
 import { footprintNodes, type FootprintSpec } from './footprints.ts';
 
 /** Properties copied from schematic symbols onto PCB components. */
@@ -174,6 +175,41 @@ function placeholderFootprint(info: SymInfo, origin: Vec2, netOf: (pin: string) 
   return nodes;
 }
 
+/**
+ * Put another footprint on a component where it stands: position, rotation, side, lock and properties stay
+ * (`el.props` and `el.name` as they are given), the pads and drawings are the footprint's. A pad keeps the
+ * net its number had, so copper that is there stays connected; a number that is new takes `netOf`, when that
+ * net is on the board already (else Update PCB brings it).
+ */
+export function footprintSwapOps(doc: Doc, el: DocNode, fp: FootprintSpec, o: { ref: string; value: string; copper?: string[]; netOf?: (pin: string) => string | null }): Op[] {
+  const parent = el.parent ? doc.nodes.get(el.parent) : undefined;
+  if (!parent) return [];
+  const had = new Map<string, string | null>();
+  for (const c of el.children) {
+    const p = doc.nodes.get(c);
+    if (p?.type === 'pad') had.set(String(p.props.number ?? p.name), typeof p.props.net === 'string' ? p.props.net : null);
+  }
+  const nets = new Set([...doc.nodes.values()].filter((n) => n.type === 'net').map((n) => n.name));
+  const netOf = (pin: string) => {
+    if (had.has(pin)) return had.get(pin)!;
+    const net = o.netOf?.(pin) ?? null;
+    return net && nets.has(net) ? net : null;
+  };
+  const { placeholder: _p, ...props } = el.props;
+  return [{ op: 'remove', uid: el.uid }, { op: 'add', parent: parent.uid, index: parent.children.indexOf(el.uid), tree: { nodes: swapNodes(el, fp, { ...o, netOf }, { ...props, Footprint: fp.name }) } }];
+}
+
+/** The nodes of `el` with another footprint in it. */
+function swapNodes(el: DocNode, fp: FootprintSpec, o: { ref: string; value: string; copper?: string[]; netOf: (pin: string) => string | null }, props: DocNode['props']): DocNode[] {
+  const nodes = footprintNodes(fp, { uid: el.uid, ref: o.ref, value: o.value, copper: o.copper, netOf: o.netOf });
+  // A part on the bottom keeps its pads there.
+  if (el.rules.some((r) => r.name === 'side' && r.value === 'bottom')) for (const n of nodes.slice(1)) n.rules = n.rules.map((r) => ({ ...r, value: mirrorRuleToOtherSide(r.name, r.value) }));
+  const root = nodes[0]!;
+  root.rules = el.rules.filter((r) => ['position', 'rotation', 'side'].includes(r.name) || !root.rules.some((x) => x.name === r.name)).concat(root.rules.filter((r) => !el.rules.some((x) => x.name === r.name)));
+  root.props = props;
+  return nodes;
+}
+
 const fpBase = (s: string) => s.split(':').pop() ?? s;
 
 export function planSync(doc: Doc, engine: StyleEngine, netlist: Netlist, opts: SyncOptions = {}): { ops: Op[]; report: SyncReport } {
@@ -221,6 +257,7 @@ export function planSync(doc: Doc, engine: StyleEngine, netlist: Netlist, opts: 
     for (const [k, v] of Object.entries(sym.props)) {
       if (String(el.props[k] ?? '') !== v) {
         ops.push({ op: 'setProp', uid: el.uid, key: k, value: v });
+        if (k === 'Value') ops.push(...partTextOps(doc, el, String(el.props.Value ?? ''), v));
         report.propChanges++;
       }
     }
@@ -235,14 +272,10 @@ export function planSync(doc: Doc, engine: StyleEngine, netlist: Netlist, opts: 
       const fp = resolve(sym.footprint);
       if (fp) {
         const parent = el.parent ? doc.nodes.get(el.parent) : undefined;
-        const nodes = footprintNodes(fp, { uid: el.uid, ref, value: sym.value, copper: opts.copper, netOf: (pin) => want(ref, pin) });
-        // A part on the bottom keeps its pads there.
-        if (el.rules.some((r) => r.name === 'side' && r.value === 'bottom')) for (const n of nodes.slice(1)) n.rules = n.rules.map((r) => ({ ...r, value: mirrorRuleToOtherSide(r.name, r.value) }));
-        const root = nodes[0]!;
-        root.rules = el.rules.filter((r) => ['position', 'rotation', 'side'].includes(r.name) || !root.rules.some((x) => x.name === r.name)).concat(root.rules.filter((r) => !el.rules.some((x) => x.name === r.name)));
         const { placeholder: _ph, ...keep } = el.props;
-        root.props = { ...keep, ...sym.props, Footprint: sym.footprint };
-        for (const [k, v] of marks) if (v) root.props[k] = v; else delete root.props[k];
+        const props: DocNode['props'] = { ...keep, ...sym.props, Footprint: sym.footprint };
+        for (const [k, v] of marks) if (v) props[k] = v; else delete props[k];
+        const nodes = swapNodes(el, fp, { ref, value: sym.value, copper: opts.copper, netOf: (pin) => want(ref, pin) }, props);
         ops.push({ op: 'remove', uid: el.uid }, { op: 'add', parent: el.parent!, index: parent ? parent.children.indexOf(el.uid) : 0, tree: { nodes } });
         report.footprintsChanged.push(ref);
         const pads = new Set<string>();

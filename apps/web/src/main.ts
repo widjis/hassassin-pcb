@@ -2,7 +2,8 @@ import { layerCss } from './render/colors.ts';
 import { onTheme, setTheme, themeChoice, type ThemeChoice } from './theme/theme.ts';
 import { loadNativeClipperLibInstanceAsync, NativeClipperLibRequestedFormat } from 'js-angusj-clipper/web';
 import { openNewProjectDialog } from './ui/newProject.ts';
-import { describeBackChange, kicadNetlist, kicadPcb, kicadSchematic, planBackAnnotation, SHEET_PIN_SHAPES, type SheetPinShape, annotateOps, compactBlocksOps, localDate, schematicPdf, schematicSvgs, allSheets, sheetPath, setSheetFrameOps, sheetFrame, type AlignMode, schematicGrid, setSchematicGridOp, tidyWiresOps, withJunctionsOps, PART_KINDS, setClipper, type PartKind } from '@hassassin/core';
+import {
+  sheetOf, describeBackChange, kicadNetlist, kicadPcb, kicadSchematic, planBackAnnotation, SHEET_PIN_SHAPES, type SheetPinShape, annotateOps, compactBlocksOps, localDate, schematicPdf, schematicSvgs, allSheets, sheetPath, setSheetFrameOps, sheetFrame, type AlignMode, schematicGrid, setSchematicGridOp, tidyWiresOps, withJunctionsOps, PART_KINDS, setClipper, type PartKind } from '@hassassin/core';
 import { FabRefused, zip } from '@hassassin/fab';
 import { App, type Mode, type Space } from './app.ts';
 import type { DrawKind } from './tools/draw.ts';
@@ -11,6 +12,8 @@ import { CORNER_MODES, VIA_PRESETS, WIDTH_PRESETS, type RouteMode } from './tool
 import { isTrackpadScroll, SchematicView } from './sch/view.ts';
 import { Collab, HttpError } from './collab.ts';
 import { askFile } from './ui/files.ts';
+import { mountFind } from './ui/find.ts';
+import { openPartTable } from './ui/partTable.ts';
 import { openBoardPrint } from './ui/boardPrint.ts';
 import { mountCollabBar, mountComments, mountHistory, openShareDialog } from './ui/collabUi.ts';
 import { BEND_STYLES, BOX_KINDS, LAYOUT_GRIDS, nonThroughVias, unverifiedParts, type BoxKind, type DocNode, type Vec2 } from '@hassassin/core';
@@ -57,12 +60,7 @@ const rail = mountRail($('rail'), $('flyout'), [
 ]);
 const sch = new SchematicView(app, $<HTMLCanvasElement>('sch'));
 mountReview(app, $('reviewPanel'), $('reviewBadge'), (v) => {
-  app.setSpace('schematic');
-  if (v.sheet && v.sheet !== sch.sheet()?.uid) sch.openSheet(v.sheet);
-  sch.view.cx = v.at.x;
-  sch.view.cy = v.at.y;
-  sch.view.scale = Math.max(sch.view.scale, 12);
-  app.select(v.uids.filter((u) => app.node(u)));
+  sch.show(v.sheet ?? sch.sheet()?.uid ?? '', v.uids, v.at);
   app.focusedViolation = v.id;
   app.emit('drc');
   sch.requestRender();
@@ -460,6 +458,17 @@ const openAnnotate = () => {
   });
   dlg.showModal();
 };
+const showPartTable = () =>
+  openPartTable(app, (row) => {
+    const sym = app.doc?.nodes.get(row.symbols[0] ?? '');
+    const el = row.elements[0] ? app.doc?.nodes.get(row.elements[0]) : undefined;
+    if (el && (app.space === 'layout' || !sym)) return app.showOnBoard([el.uid]);
+    const at = sym && (app.engine?.get(sym.uid, 'position')?.value as Vec2 | undefined);
+    if (sym && at) sch.show(sheetOf(app.doc!, sym)!.uid, row.symbols, at);
+  });
+$('partTableBtn').addEventListener('click', showPartTable);
+const finder = mountFind(app, sch, $('findPanel'));
+$('findBtn').addEventListener('click', () => finder.open());
 $('annotateBtn').addEventListener('click', openAnnotate);
 
 // Align / distribute the selected parts (S8); refused if a connection would change.
@@ -663,6 +672,7 @@ mountParts(app, $('partsPanel'), {
     app.setSpace('schematic');
     sch.placePart(part, extra);
   },
+  table: () => showPartTable(),
   shareAuth: () => (app.collab && collab.session && app.collab.role === 'edit' ? { project: collab.session.id, token: collab.session.token, author: collab.user.name } : null),
   session: () => (app.collab && collab.session ? { project: collab.session.id, token: collab.session.token, user: collab.user.name } : null),
 });
@@ -738,6 +748,8 @@ for (const b of $('schToolSeg').querySelectorAll<HTMLButtonElement>('button')) {
 iconize($('labelBtn'), 'label', 'Net label');
 iconize($('subSheetBtn'), 'subsheet', 'Sub-sheet');
 iconize($('libBtn'), 'part', 'Add a part');
+iconize($('findBtn'), 'find', 'Find and replace');
+iconize($('partTableBtn'), 'table', 'Parts table');
 iconize($('annotateBtn'), 'annotate', 'Annotate');
 iconize($('frameBtn'), 'frame', 'Frame and title block');
 iconize($('schExportBtn'), 'export', 'Export PDF / SVG');
@@ -1233,6 +1245,8 @@ window.addEventListener('keydown', (e) => {
     e.preventDefault();
     return void save(e.shiftKey);
   }
+  // Cmd/Ctrl+F finds in the project, not in the page (Ctrl+Shift+F draws a pour).
+  if (mod && !e.shiftKey && !e.altKey && e.key.toLowerCase() === 'f' && app.doc && !(e.target as HTMLElement).closest('dialog')) return void (e.preventDefault(), finder.open());
   // Ctrl+\ hides / shows the left (agent) panel, also from the chat box.
   if (mod && e.key === '\\') return void (e.preventDefault(), toggleLeft());
   const tgt = e.target as HTMLElement;

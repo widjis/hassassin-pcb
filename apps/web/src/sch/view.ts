@@ -179,6 +179,17 @@ export class SchematicView {
     this.app.emit('sheet');
   }
 
+  /** Select things on a sheet and bring them to the middle of the view. */
+  show(sheetUid: string, uids: string[], at: Vec2): void {
+    this.app.setSpace('schematic');
+    if (sheetUid !== this.sheet()?.uid) this.openSheet(sheetUid);
+    this.view.cx = at.x;
+    this.view.cy = at.y;
+    this.view.scale = Math.max(this.view.scale, 12);
+    this.app.select(uids.filter((u) => this.app.node(u)));
+    this.requestRender();
+  }
+
   path(): string {
     const s = this.sheet();
     return s && this.app.doc ? sheetPath(this.app.doc, s) : '';

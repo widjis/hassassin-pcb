@@ -147,6 +147,8 @@
             <select id="partSelect" title="Add a part at the view centre (A)">
               <option value="">+ Part…</option>
             </select>
+            <button id="findBtn" title="Find and replace on every sheet (Cmd/Ctrl+F)">Find</button>
+            <button id="partTableBtn" title="Every part in one table: sort, filter, edit many at once, paste from a spreadsheet">Parts table</button>
             <button id="annotateBtn" title="Renumber references (R1, R2 …) in reading order">Annotate</button>
             <select id="alignSelect" title="Align or spread the selected parts">
               <option value="">Align…</option>
@@ -177,6 +179,7 @@
         <canvas id="gl"></canvas>
         <canvas id="overlay"></canvas>
         <canvas id="sch" class="hidden"></canvas>
+        <div class="find-panel hidden" id="findPanel" role="search"></div>
         <div class="drop-hint" id="dropHint">
           <div>Drop a <b>.kicad_pcb</b> (with its <b>.kicad_sch</b> files) or a <b>.hpcb</b> here — or start with <b>File → New project</b>.</div>
           <button id="restoreBtn" class="hidden"></button>

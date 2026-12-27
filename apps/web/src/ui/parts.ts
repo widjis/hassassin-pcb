@@ -174,6 +174,8 @@ export interface PartsHooks {
   place: (part: PartDef, extra: Op[]) => void;
   /** Edit link of the shared project, for publishing to the team library. */
   shareAuth: () => { project: string; token: string; author: string } | null;
+  /** Open the table of parts (K10). */
+  table: () => void;
   /** The shared project this page is connected to (any role), for live distributor prices. */
   session?: () => { project: string; token: string; user: string } | null;
 }
@@ -438,7 +440,7 @@ export function mountParts(app: App, root: HTMLElement, hooks: PartsHooks): void
     boardsIn.addEventListener('change', () => ((boards = Math.max(1, Number(boardsIn.value) || 1)), renderBom()));
     const total = Object.entries(bom.total).map(([c, v]) => `${v.toFixed(2)} ${c}`).join(' + ') || '—';
     bomEl.append(
-      h('div', { class: 'section-title', style: 'margin-top:12px' }, h('span', {}, `Parts in this project (${bom.lines.reduce((n, l) => n + l.qty, 0)})`)),
+      h('div', { class: 'section-title', style: 'margin-top:12px' }, h('span', {}, `Parts in this project (${bom.lines.reduce((n, l) => n + l.qty, 0)})`), h('button', { class: 'btn', title: 'Every part in one table: sort, filter, edit many at once, paste from a spreadsheet', onclick: hooks.table }, 'Open as table…')),
       h('div', { style: 'display:flex;gap:6px;align-items:center;font-size:12px;flex-wrap:wrap' }, 'Boards', boardsIn, h('span', { class: 'dim' }, `parts cost ${total}`)),
       h(
         'div',

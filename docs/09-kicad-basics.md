@@ -300,19 +300,41 @@ all of them pass.
       used in the browser in both themes. Not printed on a real printer.
     - Found on the way: drawings and texts on a **copper** layer were left out of the Gerbers in silence. They
       are still not written (they are not copper for DRC either), but the export now says so first.
-- [ ] **K10. Table of parts.**
+- [x] **K10. Table of parts.**
   - All parts in one table: reference, value, footprint, MPN, manufacturer, the marks of K1 and any other
     property. Sort, filter, group equal parts, edit many at once, paste from a spreadsheet, export CSV.
   - One change is one undo step, and goes to schematic and board together.
   - Acceptance: a value and footprint changed on 20 parts at once is right on both sides and undone by one
     undo; 500 parts scroll smoothly.
-- [ ] **K11. Find and replace.**
+  - Built (2026-12-27):
+    - *Parts table* in the schematic toolbar, *Open as table…* in the Parts panel. Cells are selected as in a
+      spreadsheet; what is typed or pasted goes to every selected cell. Equal parts can share a line, columns
+      can be hidden and a new property added. A pasted table or a CSV with a Reference column is matched by
+      reference. The agent has `edit_parts`; `hassassin export-parts` writes the CSV.
+    - A new footprint is put in place at once: position, nets and traces stay, and Update PCB has nothing left
+      to do. If one cell cannot be changed (footprint not found, reference in use), nothing is.
+    - A mark in the corner of a cell says that the board still has another value than the schematic.
+    - Checked: 20 parts with value, footprint and a new property in one step, one undo, on the file's contents;
+      the netlist is the same before and after. With 500 parts in the browser the table opened in 72 ms and a
+      scroll step took at most 4.3 ms; used in both themes.
+    - Fixed on the way: a renamed part or a changed value kept its old text on the silkscreen, also after
+      Annotate and Update PCB. The text now follows.
+- [x] **K11. Find and replace.**
   - Cmd/Ctrl+F in the schematic finds references, values, labels, pin names, properties and notes on every
     sheet, and jumps to each; replace one or all, for labels, values, properties and notes. On the board
     it finds parts, nets and texts.
   - Replacing a label shows the nets it joins or splits before it is applied.
   - Acceptance: a net renamed across three sheets keeps the same pins; a replacement that would join two
     nets says so first.
+  - Built (2026-12-27):
+    - Cmd/Ctrl+F opens a panel over the canvas; Enter and Shift+Enter go through the hits and bring each into
+      view beside the panel. Everything or one kind, whole text only, upper and lower case. In the schematic
+      it also finds box and sheet titles and power ports. References and pin names are found, not replaced.
+    - Before labels are renamed the netlist is worked out with the new names; nets that would join or split are
+      named, and nothing changes until that is confirmed. Values and properties go to the board at once, net
+      names with Update PCB. The agent has `find_text` and `replace_text` with the same check.
+    - Checked: a net on three sheets keeps its pins after renaming, one undo; joining and splitting are said
+      first and leave the file untouched; used in the browser in both themes.
 
 ### Milestone KM4 — the rest
 

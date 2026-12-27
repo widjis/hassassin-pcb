@@ -42,6 +42,7 @@ const POSITIONAL: Record<string, string[]> = {
   export_fab: ['out'],
   export_schematic: ['out'],
   export_board: ['out'],
+  export_parts: ['out'],
   export_netlist: ['out'],
   export_kicad_schematic: ['out'],
   export_kicad_pcb: ['out'],

@@ -255,12 +255,29 @@ export function unitNodes(doc: Doc, sheetUid: string, u: PartUnit, props: DocNod
   return { nodes: [sym, ...pins], uid };
 }
 
+/**
+ * Texts of a board component that show its reference or value (they hold the text itself) follow when it changes.
+ */
+export function partTextOps(doc: Doc, el: DocNode, from: string, to: string): Op[] {
+  if (!from || !to || from === to) return [];
+  const ops: Op[] = [];
+  for (const c of el.children) {
+    const n = doc.nodes.get(c);
+    const decl = n?.type === 'text' ? n.rules.find((r) => r.name === 'text') : undefined;
+    if (!n || decl?.value !== from) continue;
+    ops.push({ op: 'setRule', uid: n.uid, name: 'text', decl: { ...decl, value: to } });
+    if (n.name === from) ops.push({ op: 'setName', uid: n.uid, name: to });
+  }
+  return ops;
+}
+
 /** Ops that set properties on every symbol unit and the PCB component with this reference. */
 export function setPartPropsOps(doc: Doc, ref: string, props: Record<string, string | null>): Op[] {
   const ops: Op[] = [];
   for (const n of doc.nodes.values()) {
     if ((n.type === 'symbol' && !n.props.power && String(n.props.ref ?? n.name) === ref) || (n.type === 'element' && n.name === ref)) {
       for (const [k, v] of Object.entries(props)) if ((n.props[k] ?? null) !== v) ops.push({ op: 'setProp', uid: n.uid, key: k, value: v });
+      if (n.type === 'element' && props.Value) ops.push(...partTextOps(doc, n, String(n.props.Value ?? ''), props.Value));
     }
   }
   return ops;
@@ -535,6 +552,7 @@ export function renameRefOps(doc: Doc, from: string, to: string): Op[] {
     } else if (n.type === 'element' && n.name === from) {
       ops.push({ op: 'setName', uid: n.uid, name: next });
       if (n.props.ref !== undefined) ops.push({ op: 'setProp', uid: n.uid, key: 'ref', value: next });
+      ops.push(...partTextOps(doc, n, from, next));
     }
   }
   return ops;

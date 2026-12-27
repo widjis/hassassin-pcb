@@ -7,6 +7,7 @@
 import type { Op } from './commands.ts';
 import type { Doc, DocNode, Vec2 } from './model.ts';
 import type { StyleEngine } from './style.ts';
+import { partTextOps } from './parts.ts';
 import { allSheets, sheetOf } from './schematic.ts';
 
 export interface AnnotateOptions {
@@ -101,7 +102,7 @@ export function annotateOps(doc: Doc, engine: StyleEngine, opts: AnnotateOptions
       if (u.name === from && !u.props.power) ops.push({ op: 'setName', uid: u.uid, name: to });
     }
     // The board component follows (only for a real, numbered reference that it can match).
-    if (!/[\u0000\u0001]/.test(key)) for (const n of doc.nodes.values()) if (n.type === 'element' && n.name === from) ops.push({ op: 'setName', uid: n.uid, name: to });
+    if (!/[\u0000\u0001]/.test(key)) for (const n of doc.nodes.values()) if (n.type === 'element' && n.name === from) ops.push({ op: 'setName', uid: n.uid, name: to }, ...partTextOps(doc, n, from, to));
   }
   return { ops, renames: out };
 }
