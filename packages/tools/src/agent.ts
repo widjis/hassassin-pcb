@@ -89,7 +89,7 @@ export function parseQuestions(input: unknown): AgentQuestion[] {
 }
 
 /** Tools the agent may not use: they touch the host's files or bypass the typed tools. */
-const HIDDEN = new Set(['export_fab', 'export_schematic', 'export_board', 'export_parts', 'export_netlist', 'export_kicad_schematic', 'export_kicad_pcb', 'import_kicad_library', 'apply_ops']);
+const HIDDEN = new Set(['export_fab', 'export_schematic', 'export_board', 'export_step', 'export_parts', 'export_netlist', 'export_kicad_schematic', 'export_kicad_pcb', 'import_kicad_library', 'apply_ops']);
 
 const TASK_TOOL = {
   name: 'update_tasks',

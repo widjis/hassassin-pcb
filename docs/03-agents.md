@@ -126,6 +126,8 @@ between blocks.
 | edit_parts | yes | Change properties of many parts at once on schematic and board (value, footprint, MPN, marks, any property, references), from a list or a CSV, in one undo step |
 | export_parts | writes a file | The table of parts as CSV |
 | export_board | writes a file | The board on paper: chosen layers as vector PDF, SVG or a ZIP of SVGs; a page each or combined, 1:1 or fitted, mirrored for the bottom, colour or black, with a drill map and title block |
+| export_step | writes a file | The board with its parts as a STEP file for mechanical CAD: 3D models from KiCad's library or the project, else plain boxes (`boxes: false` leaves those out) |
+| set_part_model | yes | The 3D model of a part: a KiCad library file, `project:<name>`, `none` or `auto`; offset (mm) and turn (°) |
 | undo / redo / apply_ops | write | History, raw operations |
 
 ## Built-in agent

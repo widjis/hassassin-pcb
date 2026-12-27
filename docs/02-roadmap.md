@@ -262,7 +262,7 @@ Known limitations:
   (`_P/_N`, `+/-`, `DP/DM`) with skew, length-match groups (net property `lengthGroup`), automatic
   serpentines to match lengths (undone automatically if they cause DRC errors).
 - **3D view** (three.js, loaded when opened): the board extruded to the stackup thickness with drill
-  holes, top/bottom pads and traces, component bodies as boxes from their courtyards. **3D** button / key `3`.
+  holes, top/bottom pads and traces, component bodies from their 3D models (docs/09, K13) or as boxes from their courtyards. **3D** button / key `3`.
 - **New tools**: `auto_place`, `autoroute`, `get_board_outline`, `set_board_outline`, `delete`, `add_power`,
   `get_stackup`, `set_stackup`, `impedance`, `net_lengths`, `tune_length` (CLI, MCP and agent).
   **Web**: *Board* tab.
@@ -272,7 +272,6 @@ Known limitations:
   left to route by hand. No coupled routing of differential pairs yet (routed as two nets).
 - Impedance formulas are estimates (±5–10 %); use the fabricator's calculator for production.
 - Simple serpentines (90° corners) on the longest straight segment only.
-- 3D uses boxes, not manufacturer STEP models; no STEP export yet.
 - Flex / rigid-flex is limited to the stackup (polyimide material); no bend zones or per-area stackups yet.
 
 ## End-to-end test: an RGB sleep lamp from a requirements prompt

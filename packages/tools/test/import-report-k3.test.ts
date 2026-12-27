@@ -56,7 +56,7 @@ describe('K3: the import says what it left out', () => {
       dimension: 2, image: 1, group: 1, target: 1, 'Bézier curve': 2, 'text box': 2, table: 1, 'title block': 1,
       'length-tuning pattern': 1, 'arc in the old form': 1, 'knockout text': 1, 'text in a special font': 1, 'text aligned to its top or bottom': 1,
       '“gizmo” item': 1, 'lock mark': 2, 'net tie': 1, 'copper area inside a footprint': 1, 'value or field printed on the board': 1,
-      'pad with cut corners': 1, 'pad with its hole off centre': 1, 'custom pad of several shapes': 1, '3D model link': 1, stackup: 1,
+      'pad with cut corners': 1, 'pad with its hole off centre': 1, 'custom pad of several shapes': 1, stackup: 1,
     });
     expect(r.items.filter((i) => i.made).map((i) => i.what).sort()).toEqual([
       'Bézier curve', 'arc in the old form', 'custom pad of several shapes', 'image', 'copper area inside a footprint', 'knockout text',
@@ -90,7 +90,7 @@ describe('K3: the import says what it left out', () => {
     expect(importReportText(importReport(p.doc)!, { max: 2 })).toMatch(/^[^,]+, [^,]+ and \d+ more$/);
     const again = openProject([{ name: 't.hpcb', text: saveProject(p) }]);
     expect(importReport(again.doc)).toEqual(importReport(p.doc));
-    expect(((await runTool(again, 'project_status', {})) as { notTakenOver: string[] }).notTakenOver).toEqual(expect.arrayContaining(['2 dimensions', '1 image (changes the made board)', '1 3D model link']));
+    expect(((await runTool(again, 'project_status', {})) as { notTakenOver: string[] }).notTakenOver).toEqual(expect.arrayContaining(['2 dimensions', '1 image (changes the made board)']));
   });
 
   it('a board with nothing unread gives no message', () => {
@@ -99,10 +99,10 @@ describe('K3: the import says what it left out', () => {
     expect(importReport(p.doc)).toBeUndefined();
   });
 
-  it('a 3D model link alone is kept in the list but gives no message', () => {
+  it('a 3D model link is read (K13), so nothing is left out', () => {
     const p = pcb(board(PLAIN.replace('(embedded_fonts no)', '(model "x.step")')));
     expect(p.importWarnings).toBeUndefined();
-    expect(importReportText(importReport(p.doc)!, { minor: true })).toBe('1 3D model link');
+    expect(importReport(p.doc)).toBeUndefined();
   });
 
   it('a trace and a line that are open in the solder mask stay on their own layer', () => {

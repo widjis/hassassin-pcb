@@ -11,6 +11,8 @@ export { crc32, zip } from './zip.ts';
 export { copperGerber, graphicsGerber, padLayerGerber } from './gerber.ts';
 export { collectHoles } from '@hassassin/core';
 export { excellon } from './excellon.ts';
+export { meshStep, type StepMesh } from './stepMesh.ts';
+export { boardStep, type StepBoardOptions, type StepBoardResult } from './stepBoard.ts';
 
 export interface FabFile {
   name: string;

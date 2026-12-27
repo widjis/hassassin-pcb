@@ -13,3 +13,4 @@ export * from './partTable.ts';
 export * from './findReplace.ts';
 export * from './partChecks.ts';
 export * from './partBench.ts';
+export * from './models.ts';

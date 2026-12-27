@@ -5,7 +5,7 @@
  * Formats are read from KiCad's public file-format documentation and example files.
  * The library files themselves stay on the user's machine; nothing is bundled.
  */
-import type { FootprintSpec, FpGraphic, FpKeepout, FpPad, KeepoutKind, PadKind, PadShape, PartDef, PartUnit, Vec2 } from '@hassassin/core';
+import type { ModelRef, Vec3, FootprintSpec, FpGraphic, FpKeepout, FpPad, KeepoutKind, PadKind, PadShape, PartDef, PartUnit, Vec2 } from '@hassassin/core';
 import { child, children, flag, head, isList, num, parseSExpr, str, type SList } from './sexpr.ts';
 import { parseSymbolDefs } from './importSch.ts';
 
@@ -36,6 +36,21 @@ export function openingRules(e: SList, board = false): { maskMargin?: number; pa
   // Zero on the board is the usual; on a part or a pad it overrides the board.
   const keep = (v: number | undefined) => v !== undefined && (!board || v !== 0);
   return { ...(keep(mask) ? { maskMargin: mask! } : {}), ...(keep(paste) ? { pasteMargin: paste! } : {}), ...(keep(ratio) ? { pasteRatio: ratio! } : {}) };
+}
+
+/** The 3D models of a part or a library footprint (K13). */
+export function modelRefs(fp: SList): ModelRef[] {
+  return children(fp, 'model').flatMap((m) => {
+    const file = str(m[1]);
+    const v = (k: string): Vec3 | undefined => {
+      // Boards from before KiCad 5 gave the offset in inches, as "at".
+      const at = child(child(m, k) ?? (k === 'offset' ? child(m, 'at') : undefined) ?? [], 'xyz')?.slice(1, 4).map((x) => num(x) ?? 0);
+      return at?.length === 3 ? ((k === 'offset' && !child(m, 'offset') ? at.map((x) => x * 25.4) : at) as Vec3) : undefined;
+    };
+    if (!file || hidden(m)) return [];
+    const [offset, rotate, scale] = [v('offset'), v('rotate'), v('scale')];
+    return [{ file, ...(offset?.some((x) => x) ? { offset } : {}), ...(rotate?.some((x) => x) ? { rotate } : {}), ...(scale?.some((x) => x !== 1) ? { scale } : {}) }];
+  });
 }
 
 /** Parse one footprint (.kicad_mod text, or a footprint S-list). */
@@ -133,6 +148,7 @@ export function parseKicadFootprint(input: string | SList, lib = ''): FootprintS
   }
   const descr = str(child(fp, 'descr')?.[1]);
   const tags = str(child(fp, 'tags')?.[1]);
+  const models = modelRefs(fp);
   return {
     name: lib ? `${lib}:${name}` : name,
     ...(descr ? { description: descr } : {}),
@@ -140,6 +156,7 @@ export function parseKicadFootprint(input: string | SList, lib = ''): FootprintS
     pads,
     graphics,
     ...(keepouts.length ? { keepouts } : {}),
+    ...(models.length ? { models } : {}),
     source: lib ? `kicad:${lib}` : 'kicad',
   };
 }

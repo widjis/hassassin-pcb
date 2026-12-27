@@ -61,6 +61,7 @@ export function kicadSystemLibrary(): KicadSystemLibrary | null {
     origin: dirs.origin,
     symbolsDir: dirs.symbols,
     footprintsDir: dirs.footprints,
+    modelsDir: Object.entries(process.env).find(([k]) => /^KICAD\d*_3DMODEL_DIR$/.test(k))?.[1] ?? join(dirname(dirs.footprints), '3dmodels'),
     cachePath,
     writeCache: async (p, t) => {
       await mkdir(dirname(p), { recursive: true });

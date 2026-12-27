@@ -40,6 +40,11 @@ export class ServerLibrary implements LibrarySource {
     if (!(await this.check())) return null;
     return get<FootprintSpec>(`/api/library/footprint?name=${encodeURIComponent(name)}`);
   }
+  async getModel(path: string): Promise<string | null> {
+    if (!(await this.check())) return null;
+    const r = await fetch(`/api/library/model?path=${encodeURIComponent(path)}`).catch(() => null);
+    return r?.ok ? r.text() : null;
+  }
 }
 
 export const serverLibrary = new ServerLibrary();

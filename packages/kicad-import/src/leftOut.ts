@@ -13,7 +13,7 @@ const READ = {
     segment arc via zone embedded_fonts ${DRAWN.map((k) => `gr_${k}`).join(' ')}`),
   part: set(`version generator generator_version at attr descr tags layer uuid tstamp tedit path property sheetname sheetfile units
     embedded_fonts pad duplicate_pad_numbers_are_jumpers placed autoplace_cost90 autoplace_cost180 private_layers locked
-    net_tie_pad_groups zone solder_mask_margin solder_paste_margin solder_paste_ratio solder_paste_margin_ratio clearance zone_connect
+    net_tie_pad_groups model zone solder_mask_margin solder_paste_margin solder_paste_ratio solder_paste_margin_ratio clearance zone_connect
     thermal_width thermal_gap ${DRAWN.map((k) => `fp_${k}`).join(' ')}`),
   sheet: set(`version host generator generator_version uuid paper page title_block lib_symbols symbol_instances sheet_instances embedded_fonts
     symbol wire bus bus_entry label global_label hierarchical_label junction no_connect text sheet`),
@@ -22,7 +22,7 @@ const READ = {
 /** Names for kinds that are not read. */
 const NAME: Record<string, string> = {
   gr_curve: 'Bézier curve', fp_curve: 'Bézier curve', gr_text_box: 'text box', fp_text_box: 'text box', text_box: 'text box',
-  generated: 'length-tuning pattern', model: '3D model link', embedded_files: 'embedded file', net_class: 'net class', property: 'text variable',
+  generated: 'length-tuning pattern', embedded_files: 'embedded file', net_class: 'net class', property: 'text variable',
   dimension: 'dimension', image: 'image', group: 'group', target: 'target', table: 'table', point: 'point', barcode: 'barcode',
   polyline: 'drawn shape', rectangle: 'drawn shape', circle: 'drawn shape', arc: 'drawn shape', bezier: 'drawn shape',
   netclass_flag: 'net class flag', directive_label: 'net class flag', rule_area: 'rule area', bus_alias: 'bus alias',
@@ -70,7 +70,7 @@ export class LeftOut {
       if (!h || READ[of].has(h)) continue;
       const name = NAME[h] ?? `“${h}” item`;
       // The traces of a tuning pattern are read; only its settings are not.
-      this.item(name, { made: h !== 'generated' && isMade(e as SList), minor: h === 'model' });
+      this.item(name, { made: h !== 'generated' && isMade(e as SList) });
     }
   }
 

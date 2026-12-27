@@ -15,6 +15,7 @@
  * - The project file carries one net class per set of rules (clearance, trace width, via) with the nets
  *   that use it, and the board's minimum values (trace width, annular ring, hole to hole, edge clearance).
  */
+import { modelsOf, type Vec3 } from './models3d.ts';
 import type { Doc, DocNode, Vec2 } from './model.ts';
 import { isMarked, PART_MARKS } from './partMarks.ts';
 import type { StyleEngine } from './style.ts';
@@ -341,6 +342,14 @@ export function kicadPcb(doc: Doc, engine: StyleEngine, opts: KicadPcbOptions = 
     const attrs = [anyPad ? (through ? 'through_hole' : 'smd') : '', ...PART_MARKS.map((m) => (isMarked(el.props[m.prop]) ? m.prop : ''))].filter(Boolean);
     lines.push(...ownMargins(el.uid, boardAt).map((x) => `    ${x}`));
     if (attrs.length) lines.push(`    (attr ${attrs.join(' ')})`);
+    const { models, guessed } = modelsOf(el);
+    const xyz = (v: Vec3 | undefined, d: number) => `(xyz ${(v ?? [d, d, d]).map(n).join(' ')})`;
+    // A footprint that came from KiCad without a model stays without; a generic one gets KiCad's by its name.
+    if (!guessed || !String(el.props.Footprint ?? '').includes(':'))
+      for (const m of models) {
+        if (m.file.startsWith('project:')) warn(`The 3D model ${m.file.slice(8)} is kept in the project and has no path for KiCad: it was not written.`);
+        else body.push(`    (model ${q(m.file)} (offset ${xyz(m.offset, 0)}) (scale ${xyz(m.scale, 1)}) (rotate ${xyz(m.rotate, 0)}))`);
+      }
     out.push(...lines, ...body, '  )');
   }
 

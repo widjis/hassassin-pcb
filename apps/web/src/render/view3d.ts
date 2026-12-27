@@ -1,34 +1,23 @@
 /**
  * 3D board view (three.js): the board outline extruded to its stackup thickness with
- * drilled holes, copper pads and traces on both sides, and each component as a simple
- * body sized from its courtyard. Bodies are boxes, not vendor 3D models.
+ * drilled holes, copper pads and traces on both sides, and each component with its 3D model
+ * (K13: from KiCad's installation or the project), or as a box sized from its courtyard
+ * until the model is there, or when there is none.
  */
 import { col } from '../theme/theme.ts';
 import * as THREE from 'three';
 import { OrbitControls } from 'three/examples/jsm/controls/OrbitControls.js';
-import { boardOutline, componentExtent, padGeom, stackupOf, type Vec2 } from '@hassassin/core';
+import { mergeVertices, toCreasedNormals } from 'three/examples/jsm/utils/BufferGeometryUtils.js';
+import { boardOutline, modelPlacement, modelsOf, MODEL_PREFIX, padGeom, partPlacement, simpleBody, stackupOf, type Vec2 } from '@hassassin/core';
+import { readModel } from '@hassassin/tools';
 import type { App } from '../app.ts';
+import { library } from '../library.ts';
+import type { ModelReply } from '../modelWorker.ts';
 
 const vec = (v: unknown): Vec2 | undefined => (v && typeof v === 'object' && 'x' in v ? (v as Vec2) : undefined);
 
-/** Rough body height from the footprint name (mm). */
-function bodyHeight(fp: string): number {
-  const s = fp.toLowerCase();
-  if (/header|pinheader|pin_header/.test(s)) return 8.5;
-  if (/terminal|screw/.test(s)) return 10;
-  if (/usb|jack|barrel/.test(s)) return 3.5;
-  if (/dip|to-220|to220/.test(s)) return 3.5;
-  if (/hole|mounting/.test(s)) return 0;
-  if (/0201|0402/.test(s)) return 0.35;
-  if (/0603/.test(s)) return 0.5;
-  if (/0805|1206|1210|chip/.test(s)) return 0.7;
-  if (/qfn|dfn|son/.test(s)) return 0.9;
-  if (/sot|sod|tssop|msop/.test(s)) return 1.1;
-  if (/soic|so-|sop/.test(s)) return 1.6;
-  if (/sma|smb|smc|to-252|dpak|sot-223/.test(s)) return 2.3;
-  if (/inductor|l_|cd54|ihlp/.test(s)) return 3;
-  return 1.5;
-}
+/** Geometries of a model by the file it came from; null when it cannot be read. */
+type Shape = { geo: THREE.BufferGeometry; mat: THREE.Material }[] | null;
 
 export class Board3D {
   private renderer: THREE.WebGLRenderer;
@@ -40,6 +29,11 @@ export class Board3D {
   private frame = 0;
   private resize: ResizeObserver;
   private framed = false;
+  private shapes = new Map<string, Shape | Promise<Shape>>();
+  private worker: Worker | null = null;
+  private waiting = new Map<number, (r: ModelReply) => void>();
+  private asked = 0;
+  private later = 0;
 
   constructor(host: HTMLElement) {
     this.host = host;
@@ -88,7 +82,54 @@ export class Board3D {
     });
   }
 
+  /** Shapes of a model file: at once when they are there, else null and the view is built again when they come. */
+  private shape(app: App, file: string): Shape {
+    const doc = app.doc!;
+    // A file kept in the project can be replaced by another of the same name.
+    const data = file.startsWith('project:') ? String(doc.meta[MODEL_PREFIX + file.slice(8)] ?? '') : '';
+    const key = data ? `${file}#${data.length}#${data.slice(-24)}` : file;
+    const had = this.shapes.get(key);
+    if (had !== undefined) return had instanceof Promise ? null : had;
+    const load = async (): Promise<Shape> => {
+      const text = await readModel(doc, library, file).catch(() => null);
+      if (!text) return null;
+      if (!this.worker) {
+        this.worker = new Worker(new URL('../modelWorker.ts', import.meta.url), { type: 'module' });
+        this.worker.onmessage = (e: MessageEvent<ModelReply>) => {
+          this.waiting.get(e.data.id)?.(e.data);
+          this.waiting.delete(e.data.id);
+        };
+      }
+      const id = ++this.asked;
+      const r = await new Promise<ModelReply>((ok) => {
+        this.waiting.set(id, ok);
+        this.worker!.postMessage({ id, text });
+      });
+      return (
+        r.mesh?.parts.map((p) => {
+          const flat = new THREE.BufferGeometry();
+          flat.setAttribute('position', new THREE.BufferAttribute(p.positions, 3));
+          // Round where the surface is round, sharp at its edges.
+          const geo = p.positions.length < 900_000 ? mergeVertices(toCreasedNormals(flat, 0.6)) : flat;
+          if (geo === flat) geo.computeVertexNormals();
+          return { geo, mat: new THREE.MeshStandardMaterial({ color: new THREE.Color().setRGB(...p.color, THREE.SRGBColorSpace), roughness: 0.55, metalness: 0.15, side: THREE.DoubleSide }) };
+        }) ?? null
+      );
+    };
+    const coming = load().catch((): Shape => null);
+    this.shapes.set(key, coming);
+    void coming.then((sh) => {
+      this.shapes.set(key, sh);
+      if (!sh) return;
+      clearTimeout(this.later);
+      this.later = window.setTimeout(() => this.build(app), 60);
+    });
+    return null;
+  }
+
   dispose() {
+    this.worker?.terminate();
+    clearTimeout(this.later);
     this.resize.disconnect();
     this.controls.dispose();
     this.renderer.dispose();
@@ -179,21 +220,28 @@ export class Board3D {
     const light = new THREE.MeshStandardMaterial({ color: col.terminal3d, roughness: 0.5 });
     for (const el of doc.nodes.values()) {
       if (el.type !== 'element') continue;
-      const fpName = String(el.props.Footprint ?? '');
-      const hgt = bodyHeight(fpName);
-      if (!hgt) continue;
-      const pos = vec(engine.get(el.uid, 'position')?.value);
-      if (!pos) continue;
-      const e = componentExtent(doc, engine, el, app.copper);
-      const shrink = 0.85;
-      const w = (e.maxX - e.minX) * shrink;
-      const d = (e.maxY - e.minY) * shrink;
-      if (!(w > 0 && d > 0)) continue;
-      const bottom = engine.get(el.uid, 'side')?.value === 'bottom';
-      const mat = /0201|0402|0603|0805|1206|chip|c_|r_/i.test(fpName) ? light : body;
-      const geo = new THREE.BoxGeometry(w, d, hgt);
+      const at = partPlacement(engine, el, T);
+      if (!at) continue;
+      let shown = false;
+      for (const ref of modelsOf(el).models) {
+        const shape = this.shape(app, ref.file);
+        if (!shape) continue;
+        shown = true;
+        const m = modelPlacement(at, ref);
+        const holder = new THREE.Group();
+        holder.matrixAutoUpdate = false;
+        holder.matrix.set(m[0]!, m[1]!, m[2]!, m[3]!, m[4]!, m[5]!, m[6]!, m[7]!, m[8]!, m[9]!, m[10]!, m[11]!, 0, 0, 0, 1);
+        if (ref.scale) holder.matrix.scale(new THREE.Vector3(...ref.scale));
+        for (const x of shape) holder.add(new THREE.Mesh(x.geo, x.mat));
+        this.group.add(holder);
+      }
+      if (shown) continue;
+      const b = simpleBody(doc, engine, el, app.copper, T);
+      if (!b) continue;
+      const mat = /0201|0402|0603|0805|1206|chip|c_|r_/i.test(String(el.props.Footprint ?? '')) ? light : body;
+      const geo = new THREE.BoxGeometry(b.max[0] - b.min[0], b.max[1] - b.min[1], b.max[2] - b.min[2]);
       const m = new THREE.Mesh(geo, mat);
-      m.position.set(pos.x + (e.minX + e.maxX) / 2, -(pos.y + (e.minY + e.maxY) / 2), bottom ? -T - hgt / 2 : hgt / 2);
+      m.position.set((b.min[0] + b.max[0]) / 2, (b.min[1] + b.max[1]) / 2, (b.min[2] + b.max[2]) / 2);
       this.group.add(m);
     }
 

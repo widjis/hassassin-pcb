@@ -32,6 +32,8 @@ export interface LibrarySource {
   searchFootprints(q: string, limit: number): Promise<FootprintSummary[]>;
   getPart(id: string): Promise<PartDef | null>;
   getFootprint(name: string): Promise<FootprintSpec | null>;
+  /** Text of a 3D model by its path in KiCad's model folder (`Lib.3dshapes/Name.step`, K13). */
+  getModel?(path: string): Promise<string | null>;
 }
 
 export class Library {
@@ -98,6 +100,15 @@ export class Library {
     return doc ? resolveFootprintLocal(doc, name) : null;
   }
 
+  /** Text of a 3D model by its path in KiCad's model folder. */
+  async getModel(path: string): Promise<string | null> {
+    for (const s of this.sources) {
+      const m = await s.getModel?.(path).catch(() => null);
+      if (m) return m;
+    }
+    return null;
+  }
+
   /** Resolve a set of names up front, for the synchronous schematic → PCB update. */
   async resolver(doc: Doc, names: Iterable<string>): Promise<(name: string) => FootprintSpec | null> {
     const map = new Map<string, FootprintSpec | null>();
@@ -162,13 +173,14 @@ export class KicadSystemLibrary implements LibrarySource {
   private fs: LibFs;
   private symDir: string;
   private fpDir: string;
+  private modelsDir: string | undefined;
   private cachePath: string | undefined;
   private writeCache: ((path: string, text: string) => Promise<void>) | undefined;
   private index: KicadIndex | null = null;
   private building: Promise<KicadIndex> | null = null;
   private fileCache = new Map<string, Map<string, string>>();
 
-  constructor(opts: { fs: LibFs; symbolsDir: string; footprintsDir: string; cachePath?: string; writeCache?: (path: string, text: string) => Promise<void>; origin?: 'installed' | 'downloaded' }) {
+  constructor(opts: { fs: LibFs; symbolsDir: string; footprintsDir: string; cachePath?: string; writeCache?: (path: string, text: string) => Promise<void>; modelsDir?: string; origin?: 'installed' | 'downloaded' }) {
     this.origin = opts.origin ?? 'installed';
     this.symbolsDir = opts.symbolsDir;
     this.footprintsDir = opts.footprintsDir;
@@ -177,6 +189,7 @@ export class KicadSystemLibrary implements LibrarySource {
     this.fpDir = opts.footprintsDir;
     this.cachePath = opts.cachePath;
     this.writeCache = opts.writeCache;
+    this.modelsDir = opts.modelsDir;
   }
 
   private async stamp(): Promise<string> {
@@ -281,6 +294,13 @@ export class KicadSystemLibrary implements LibrarySource {
     }
     const part = partsFromSymbolLists(lists, m[1]!, new Set([m[2]!])).parts[0];
     return part ? { ...part, license: KICAD_LICENSE } : null;
+  }
+
+  async getModel(path: string): Promise<string | null> {
+    // Two plain names, so that no path leads out of the folder.
+    if (!this.modelsDir || !/^[^/\\]+\.3dshapes\/[^/\\]+\.step$/i.test(path) || path.startsWith('.')) return null;
+    const file = `${this.modelsDir}/${path}`;
+    return (await this.fs.exists(file)) ? this.fs.readText(file) : null;
   }
 
   async getFootprint(name: string): Promise<FootprintSpec | null> {

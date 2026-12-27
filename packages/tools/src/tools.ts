@@ -210,6 +210,8 @@ import {
   sheetBlocks,
 } from '@hassassin/core';
 import { buildFab, FabRefused, fabZip, zip } from '@hassassin/fab';
+import { KICAD_MODELS, modelsOf, projectModels, type Vec3 } from '@hassassin/core';
+import { boardStepFile, readModel } from './models.ts';
 import { computeGates, SPEC_FIELDS, type Spec } from './gates.ts';
 import { aiFlowOf, limitsOf, nextStage, STAGE_TITLES, type AiFlow } from './aiFlow.ts';
 import { choiceKey, chooseOps, limitBreaks, type ChoiceCandidate, type ChoiceOffer, type PartChoice } from './partChoice.ts';
@@ -2861,6 +2863,51 @@ export const TOOLS: ToolDef[] = [
         if (e instanceof ToolError) throw e;
         throw new ToolError((e as Error).message);
       }
+    },
+  },
+  {
+    name: 'export_step',
+    description: "Write the board with its parts as a STEP file for a mechanical CAD program (case design, fit check). out: path ending in .step. Parts show their 3D model where KiCad's library or the project has one, else a plain box; boxes: false leaves those out.",
+    mutates: false,
+    input: { type: 'object', properties: { out: { type: 'string', description: 'Path of the .step file to write' }, boxes: { type: 'boolean', description: 'Plain boxes for parts without a model (default true)' } }, required: ['out'] },
+    run: async (p, a, ctx) => {
+      if (!ctx.writeFile) throw new ToolError('This host cannot write files.');
+      const out = str(a.out, 'out');
+      if (!/\.(step|stp)$/i.test(out)) throw new ToolError('out must end in .step');
+      const name = String(p.doc.meta.projectName ?? '') || p.name.replace(/\.(hpcb|kicad_pcb)$/i, '') || 'board';
+      let r;
+      try {
+        r = await boardStepFile(p.doc, p.engine, p.layers.map((l) => l.name), libOf(ctx), { name, boxes: !(a.boxes === false || a.boxes === 'false') });
+      } catch (e) {
+        throw new ToolError((e as Error).message);
+      }
+      const data = new TextEncoder().encode(r.text);
+      await ctx.writeFile(out, data);
+      return { written: out, bytes: data.length, with_model: r.withModel.length, as_box: r.asBox, ...(r.leftOut.length ? { left_out: r.leftOut } : {}), ...(r.warnings.length ? { warnings: r.warnings } : {}) };
+    },
+  },
+  {
+    name: 'set_part_model',
+    description: 'Choose the 3D model that shows a part in the 3D view and in the STEP file. file: a path in KiCad\'s library ("Package_SO.3dshapes/SOIC-8_3.9x4.9mm_P1.27mm.step") or "project:<name>" for a file kept in the project; "none" shows a plain box, "auto" takes the one that belongs to the footprint. offset [x,y,z] in mm, rotate [x,y,z] in degrees.',
+    mutates: true,
+    input: { type: 'object', properties: { ref: { type: 'string' }, file: { type: 'string' }, offset: { type: 'array', items: { type: 'number' } }, rotate: { type: 'array', items: { type: 'number' } } }, required: ['ref', 'file'] },
+    run: async (p, a, ctx) => {
+      const ref = str(a.ref, 'ref');
+      const el = [...p.doc.nodes.values()].find((n) => n.type === 'element' && n.name === ref);
+      if (!el) throw new ToolError(`No part ${ref} on the board`);
+      const given = str(a.file, 'file');
+      const v3 = (v: unknown, k: string): Vec3 | undefined => {
+        if (v === undefined) return undefined;
+        const l = (Array.isArray(v) ? v : String(v).split(',')).map(Number);
+        if (l.length !== 3 || l.some((x) => !Number.isFinite(x))) throw new ToolError(`${k} must be three numbers`);
+        return l as Vec3;
+      };
+      const [offset, rotate] = [v3(a.offset, 'offset'), v3(a.rotate, 'rotate')];
+      const file = /^(project:|\$)/.test(given) ? given : KICAD_MODELS + given;
+      if (given !== 'none' && given !== 'auto' && !(await readModel(p.doc, libOf(ctx), file))) throw new ToolError(`No 3D model ${given} here.${file.startsWith('project:') ? ` In the project: ${projectModels(p.doc).join(', ') || 'none'}.` : ''}`);
+      const value = given === 'auto' ? null : given === 'none' ? [] : [{ file, ...(offset ? { offset } : {}), ...(rotate ? { rotate } : {}) }];
+      apply(p, `3D model of ${ref}`, [{ op: 'setData', uid: el.uid, key: 'models', value }]);
+      return { ref, models: modelsOf(p.doc.nodes.get(el.uid)!).models };
     },
   },
   {

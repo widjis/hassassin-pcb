@@ -352,10 +352,27 @@ all of them pass.
       file and from the one written here. Used in the browser in both themes.
     - Found on the way: a pad lying straight in a turned part was read turned with it (KiCad leaves out an
       angle of zero). Tracks left open in the mask are still named in the import report only.
-- [ ] **K13. 3D models and STEP.** Component models read from the user's KiCad installation or a file, shown
+- [x] **K13. 3D models and STEP.** Component models read from the user's KiCad installation or a file, shown
   in the 3D view, and a STEP export of the board with its parts. Acceptance: the exported file opens in a
   CAD program with the right size and positions. The library for reading STEP is chosen, with its license
   and size, before work starts.
+  - *Library*: none. OpenCascade, the usual choice, is LGPL and about 60 MB of WebAssembly; this project takes
+    only MIT, BSD, Apache and BSL code. STEP is a published text format, so the reader and the writer are our
+    own: `stepText.ts`, `stepMesh.ts` and `stepBoard.ts` in `packages/fab/src`.
+  - *Built*: a part's models are read from KiCad boards and footprints and written back (`data.models`,
+    `packages/core/src/models3d.ts`); a part without one takes the model that has its footprint's name. The
+    files stay in the KiCad installation; a STEP file of one's own is kept, compressed, in the project (3 MB
+    at most). The 3D view reads them in a Web Worker and shows a box until then, or when there is none. The
+    component panel chooses the model, its offset and turn. *File → 3D model (STEP)…*, the tools
+    `export_step` and `set_part_model`, and the CLI.
+  - The board is written with its full stackup thickness, true round holes, slots and cut-outs, zero at its
+    top; every model goes in once, unchanged, and is placed as often as it is used.
+  - *Checked*: 726 of KiCad's 7,252 models (every tenth) read, 14 of 265,532 faces left out; a board with parts turned,
+    offset and on both sides stands as in KiCad's own STEP export (0.03 mm); our file goes through
+    OpenCascade (in KiCad) at the size we read ourselves.
+  - *Not done*: VRML models (the STEP file of the same name is taken); a scale set for a model shows in the 3D
+    view but not in the STEP file, which says so; vias, copper and legend are not in the STEP file; a model
+    kept in the project has no path for a KiCad board file, which is reported.
 - [ ] **K14. Dimensions, pictures and DXF.** Dimension lines that follow what they measure, a picture turned
   into silkscreen, and a board outline from a DXF file; K3's list gets shorter. Acceptance: a dimension and
   a picture survive KiCad → Hassassin → KiCad; a DXF outline has the size of its drawing.

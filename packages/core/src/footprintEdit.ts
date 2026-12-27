@@ -6,6 +6,7 @@
  *
  * Coordinates are footprint-local millimetres, y down, seen from the top. Values are kept on 1 µm.
  */
+import type { ModelRef } from './models3d.ts';
 import type { Op } from './commands.ts';
 import { mirrorRuleToOtherSide } from './boardEdit.ts';
 import { footprintNodes, type FootprintSpec, type FpGraphic, type FpKeepout, type FpPad, type PadKind, type PadShape } from './footprints.ts';
@@ -600,6 +601,7 @@ export function footprintFromElement(doc: Doc, engine: StyleEngine, uid: string,
   };
   walk(el);
   if (keepouts.length) fp.keepouts = keepouts;
+  if (Array.isArray(el.data?.models)) fp.models = el.data.models as ModelRef[];
   return fp;
 }
 

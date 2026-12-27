@@ -793,6 +793,12 @@ export async function startServer(opts: ServerOptions) {
       const f = await library.getFootprint(null, url.searchParams.get('name') ?? '');
       return f ? json(res, 200, f) : json(res, 404, { error: 'No such footprint' });
     }
+    if (req.method === 'GET' && what === 'model') {
+      const m = await library.getModel(url.searchParams.get('path') ?? '');
+      if (!m) return json(res, 404, { error: 'No such 3D model' });
+      res.writeHead(200, { 'content-type': 'model/step; charset=utf-8', 'cache-control': 'private, max-age=86400' });
+      return void res.end(m);
+    }
     if (what === 'kicad') {
       const lib = library.sources.find((s): s is KicadSystemLibrary => s instanceof KicadSystemLibrary) ?? null;
       if (req.method === 'GET' && !url.pathname.split('/')[4]) {

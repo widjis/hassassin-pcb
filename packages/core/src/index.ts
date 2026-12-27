@@ -12,6 +12,7 @@ export * from './connectivity.ts';
 export * from './copper.ts';
 export * from './boardArt.ts';
 export * from './openings.ts';
+export * from './models3d.ts';
 export * from './cutouts.ts';
 export * from './drc.ts';
 export * from './pour.ts';

@@ -5,6 +5,8 @@ import { openNewProjectDialog } from './ui/newProject.ts';
 import {
   sheetOf, describeBackChange, kicadNetlist, kicadPcb, kicadSchematic, planBackAnnotation, SHEET_PIN_SHAPES, type SheetPinShape, annotateOps, compactBlocksOps, localDate, schematicPdf, schematicSvgs, allSheets, sheetPath, setSheetFrameOps, sheetFrame, type AlignMode, schematicGrid, setSchematicGridOp, tidyWiresOps, withJunctionsOps, PART_KINDS, setClipper, type PartKind } from '@hassassin/core';
 import { FabRefused, zip } from '@hassassin/fab';
+import { boardStepFile } from '@hassassin/tools';
+import { library } from './library.ts';
 import { App, type Mode, type Space } from './app.ts';
 import type { DrawKind } from './tools/draw.ts';
 import { closeShortcuts, toggleShortcuts } from './ui/shortcuts.ts';
@@ -831,6 +833,22 @@ $('fabBtn').addEventListener('click', () => {
   a.click();
   setTimeout(() => URL.revokeObjectURL(a.href), 1000);
   app.say(`Exported ${r.name}${r.notes.length ? ' — ' + r.notes[0] : ''}`);
+});
+$('stepBtn').addEventListener('click', async () => {
+  if (!app.doc || !app.engine) return app.say('Open or create a project first.');
+  const base = (app.fileName || 'board').replace(/\.[^.]+$/, '').replace(/[^\w.-]+/g, '_') || 'board';
+  app.say('Collecting the 3D models…');
+  try {
+    const r = await boardStepFile(app.doc, app.engine, app.copper, library, { name: base });
+    const a = document.createElement('a');
+    a.href = URL.createObjectURL(new Blob([r.text], { type: 'model/step' }));
+    a.download = `${base}.step`;
+    a.click();
+    setTimeout(() => URL.revokeObjectURL(a.href), 1000);
+    app.say(`Exported ${base}.step — ${r.withModel.length} parts with their 3D model${r.asBox.length ? `, ${r.asBox.length} as plain boxes (${r.asBox.slice(0, 6).join(', ')}${r.asBox.length > 6 ? ', …' : ''})` : ''}${r.warnings.length ? ` · ${r.warnings[0]}` : ''}`);
+  } catch (e) {
+    app.say((e as Error).message);
+  }
 });
 $('pcbKicadBtn').addEventListener('click', () => {
   if (!app.doc || !app.engine) return app.say('Open or create a project first.');

@@ -4,6 +4,7 @@
  * nominal values (round numbers close to common industry practice), not copied tables.
  * Coordinates are footprint-local millimetres, Y down.
  */
+import type { ModelRef } from './models3d.ts';
 import type { DocNode, RuleDecl, Vec2 } from './model.ts';
 import { generateFootprint } from './footprintGen.ts';
 import { newUid } from './model.ts';
@@ -59,6 +60,8 @@ export interface FootprintSpec {
   graphics: FpGraphic[];
   /** Keep-out areas that come with the part (under the antenna of a radio module). */
   keepouts?: FpKeepout[];
+  /** 3D models that show the part (K13). */
+  models?: ModelRef[];
   /** Where it came from: "generic", "kicad:<lib>", "project". */
   source?: string;
   /** Parameters it was generated from (footprint generator), for editing. */
@@ -479,6 +482,7 @@ export function footprintNodes(fp: FootprintSpec, o: PlaceOptions): DocNode[] {
     ],
     parent: null,
     children: kids.map((k) => k.uid),
+    ...(fp.models ? { data: { models: fp.models } } : {}),
   };
   return [el, ...kids];
 }

@@ -20,7 +20,7 @@ import {
   toLocal,
   type Vec2,
 } from '@hassassin/core';
-import { forbiddenIn, openingRules, padsForbidden } from './importLib.ts';
+import { forbiddenIn, modelRefs, openingRules, padsForbidden } from './importLib.ts';
 import { LeftOut } from './leftOut.ts';
 import { child, children, flag, head, isList, num, parseSExpr, str, type SList } from './sexpr.ts';
 
@@ -331,12 +331,14 @@ export function importKicadPcb(text: string, fileName = 'board.kicad_pcb'): Impo
     if (attrs.includes('exclude_from_bom') || attrs.includes('virtual')) props.exclude_from_bom = true;
     if (attrs.includes('exclude_from_pos_files') || attrs.includes('virtual')) props.exclude_from_pos_files = true;
 
+    const models = modelRefs(fp);
     const el = addNode(doc, comps.uid, {
       ...(uidOf(fp) ? { uid: uidOf(fp)! } : {}),
       type: 'element',
       name: reference || `?${stats.footprints}`,
       props,
       rules: [rule('position', origin), rule('rotation', rot), rule('side', fpLayer.startsWith('B.') ? 'bottom' : 'top'), ...openings(fp)],
+      ...(models.length ? { data: { models } } : {}),
     });
     // Footprint children keep the file's footprint-local coordinates; rotations are
     // stored relative to the component so that moving/rotating it carries them along.

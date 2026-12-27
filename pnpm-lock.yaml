@@ -115,6 +115,9 @@ importers:
       '@hassassin/core':
         specifier: workspace:*
         version: link:../core
+      earcut:
+        specifier: ^3.0.2
+        version: 3.2.4
 
   packages/kicad-import:
     dependencies:

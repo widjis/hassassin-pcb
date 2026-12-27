@@ -12,6 +12,7 @@ import type { App } from '../app.ts';
 import { footprintFromElement, fpKey, genericFootprint, PART_MARKS, partDefOf, partMarks, placeUnitOps, renameRefOps, setPartMarkOps, setPartPropsOps, switchUnitOps, unitLetter, unitsOf, type FootprintSpec, type Op } from '@hassassin/core';
 import { library } from '../library.ts';
 import { clear, h } from './dom.ts';
+import { partModelForm } from './partModel.ts';
 import { openSymbolEditor } from './symbolEditor.ts';
 import { openFootprintEditor } from './footprintEditor.ts';
 import { openFootprintGenerator } from './footprintGen.ts';
@@ -211,7 +212,7 @@ export function mountInspector(app: App, root: HTMLElement, helpRoot: HTMLElemen
     const EDITED = new Set(['ref', 'Value', 'MPN', 'Manufacturer', 'Footprint', 'Datasheet', 'MechanicalPads']);
     // The marks of K1 have their own boxes, on the symbol and on the board component.
     if (n.type === 'element') box.append(h('div', { class: 'part-form' }, h('span', { class: 'k' }, 'Footprint'), h('div', { class: 'unit-buttons' }, h('button', { title: 'Draw on the footprint: pads, slots, lines, texts', onclick: () => void editFootprint(String(n.props.Footprint ?? ''), n.name, n.uid) }, 'Edit footprint…'))));
-    if (n.type === 'element') box.append(h('div', { class: 'part-form' }, h('span', { class: 'k' }, 'Production'), marksEl(n.name)));
+    if (n.type === 'element') box.append(h('div', { class: 'part-form' }, h('span', { class: 'k' }, 'Production'), marksEl(n.name)), partModelForm(app, n));
     const MARKS = new Set<string>(isPart || n.type === 'element' ? PART_MARKS.map((m) => m.prop) : []);
     const props = Object.entries(n.props).filter(([k, v]) => v !== '' && !MARKS.has(k) && !(isPart && EDITED.has(k)));
     const kv = h('div', { class: 'kv' });
