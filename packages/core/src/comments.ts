@@ -344,7 +344,7 @@ export function agentOpsAllowed(doc: Doc, ops: Op[]): string | null {
   const own = new Set<string>();
   const holds = (uid: string): boolean => {
     const n = doc.nodes.get(uid);
-    return !!n && ((n.type === 'comment' && !n.props.agent) || (n.type === 'container' && n.name === COMMENTS_CONTAINER) || n.children.some(holds));
+    return !!n && ((n.type === 'comment' && (!n.props.agent || !!n.props.resolved)) || (n.type === 'container' && n.name === COMMENTS_CONTAINER) || n.children.some(holds));
   };
   for (const op of ops) {
     if (op.op === 'add') {
@@ -357,7 +357,7 @@ export function agentOpsAllowed(doc: Doc, ops: Op[]): string | null {
       continue;
     }
     if (op.op === 'remove') {
-      if (holds(op.uid)) return 'Only a person removes the comments of people.';
+      if (holds(op.uid)) return 'Only a person removes the comments of people, and comments a person resolved.';
       continue;
     }
     if (!('uid' in op)) continue;
@@ -371,6 +371,8 @@ export function agentOpsAllowed(doc: Doc, ops: Op[]): string | null {
     if (op.op === 'setProp' && op.key === 'resolved') return 'Only a person resolves a comment. Mark it answered with reply_comment.';
     if (op.op === 'setProp' && (op.key === 'agent' || op.key === 'role' || op.key === 'author')) return 'Who wrote a comment cannot be changed.';
     if (op.op === 'setProp' && AGENT_PROPS.has(op.key)) continue;
+    // What a person decided about a finding of the review is kept there (docs/10, E7).
+    if (op.op === 'setData' && op.key === 'finding' && !own.has(op.uid)) return 'The mark of a finding cannot be changed.';
     if (!own.has(op.uid) && !n?.props.agent) return 'An agent changes only its own comments.';
   }
   return null;

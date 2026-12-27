@@ -257,7 +257,7 @@ import {
   sheetBlocks,
 } from '@hassassin/core';
 import { buildFab, FabRefused, fabZip, LEAD_KINDS, MODEL_COLOURS, partModelStep, zip, type PartModelResult, type PartModelSpec } from '@hassassin/fab';
-import { agentOpsAllowed, newReasonId, PLACEMENT_RULES, isBroken, reasonsOf, reasonStates, setReasonsOp, type PlaceReason, MEASURES, type ComponentKind, type MeasureId, schematicBlocks, canComment, commentsContainerOps, commentThreads, CommentView, newThreadOps, replyOps, type CommentPlace } from '@hassassin/core';
+import { findingStates, REVIEW_AREAS, agentOpsAllowed, newReasonId, PLACEMENT_RULES, isBroken, reasonsOf, reasonStates, setReasonsOp, type PlaceReason, MEASURES, type ComponentKind, type MeasureId, schematicBlocks, canComment, commentsContainerOps, commentThreads, CommentView, newThreadOps, replyOps, type CommentPlace } from '@hassassin/core';
 import { KICAD_MODELS, modelsOf, projectModels, type Vec3 } from '@hassassin/core';
 import { boardStepFile, readModel, storeModelOps } from './models.ts';
 import { computeGates, SPEC_FIELDS, type Spec } from './gates.ts';
@@ -265,6 +265,7 @@ import { aiFlowOf, limitsOf, nextStage, STAGE_TITLES, type AiFlow } from './aiFl
 import { choiceKey, chooseOps, limitBreaks, type ChoiceCandidate, type ChoiceOffer, type PartChoice } from './partChoice.ts';
 import { checkPartData } from './partChecks.ts';
 import { automaticFor } from './partBench.ts';
+import { ownFinding, placeForComments, postFindingOps, reviewAnswer, reviewNow } from './reviewTools.ts';
 import { viewBoard, viewSheet } from './viewBoard.ts';
 import { showReason, datasheetLimitOp, KIND_IDS, placementList, rulesList, watchPlacement } from './placementTools.ts';
 import { commentCounts, describeThread, isWaiting } from './comments.ts';
@@ -2104,6 +2105,52 @@ export const TOOLS: ToolDef[] = [
       } catch (e) {
         throw new ToolError((e as Error).message);
       }
+    },
+  },
+  {
+    name: 'review_design',
+    description: 'The review before export: what the program finds by itself in power, protection, decoupling, signals, connectors, placement, routing, texts and fabrication, each finding with its objects and its evidence, whether a comment stands for it already (state new, open, settled by a person, or changed since), and what was not looked at. Changes nothing; post_findings writes the comments.',
+    mutates: false,
+    input: { type: 'object', properties: {} },
+    run: (p) => reviewAnswer(p),
+  },
+  {
+    name: 'post_findings',
+    description: 'Put findings of the review on the design as comments, on their objects. keys: findings of review_design ("all" for every one). own: findings of yours, each with area, text, objects and evidence (a value from a tool, a rule, or a datasheet with its page); without an object or evidence it is refused. What has a comment already, or was settled by a person and did not change, is not posted again.',
+    mutates: true,
+    input: {
+      type: 'object',
+      properties: {
+        keys: { type: 'array', items: { type: 'string' }, description: 'Keys from review_design, or ["all"]' },
+        own: {
+          type: 'array',
+          items: {
+            type: 'object',
+            properties: { area: { type: 'string', enum: Object.keys(REVIEW_AREAS) }, text: { type: 'string' }, objects: { type: 'array', items: { type: 'string' } }, evidence_kind: { type: 'string', enum: ['value', 'rule', 'datasheet'] }, evidence: { type: 'string' } },
+            required: ['area', 'text', 'objects', 'evidence_kind', 'evidence'],
+          },
+        },
+      },
+    },
+    run: (p, a) => {
+      const keys = (Array.isArray(a.keys) ? a.keys : a.keys === undefined ? [] : [a.keys]).map(String);
+      const own = Array.isArray(a.own) ? (a.own as Record<string, unknown>[]) : [];
+      if (!keys.length && !own.length) throw new ToolError('Give keys (from review_design, or ["all"]) or findings of your own.');
+      let mine;
+      try {
+        mine = own.map((o) => ownFinding(o, (r) => one(p, r)));
+      } catch (e) {
+        throw new ToolError((e as Error).message);
+      }
+      const { states } = reviewNow(p);
+      const wrong = keys.filter((k) => k !== 'all' && !states.some((s) => s.finding.key === k));
+      if (wrong.length) throw new ToolError(`Not a finding of review_design now: ${wrong.join('; ')}`);
+      const make = placeForComments(p);
+      if (make.length) apply(p, 'Comments', make);
+      const chosen = [...states.filter((s) => keys.includes('all') || keys.includes(s.finding.key)), ...findingStates(p.doc, mine)];
+      const { ops, threads } = postFindingOps(p, chosen, { text: '', author: p.author ?? 'AI agent', color: '#b48cff' });
+      if (ops.length) apply(p, 'Findings of the review', ops);
+      return { posted: threads.length, alreadyOpen: chosen.filter((s) => s.state === 'open').length, settledByAPerson: chosen.filter((s) => s.state === 'settled').length };
     },
   },
   {

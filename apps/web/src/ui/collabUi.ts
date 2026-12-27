@@ -2,6 +2,7 @@
  * Collaboration UI: the top-bar presence strip with the Invite button, the invite dialog,
  * the Comments tab and the History tab.
  */
+import { isFinding } from '@hassassin/core';
 import { USER_COLORS } from '../theme/palette.ts';
 import type { DocNode } from '@hassassin/core';
 import { isRequest, isWaiting } from '@hassassin/tools';
@@ -217,9 +218,17 @@ export function mountComments(app: App, collab: Collab, root: HTMLElement, focus
           { class: 'thread-actions' },
           input,
           app.collab?.role === 'edit' && !t.props.resolved
-            ? h('button', { type: 'button', ...(isRequest(app.doc!, t) ? {} : { disabled: true }), title: isRequest(app.doc!, t) ? 'The agent works on this comment and answers here' : 'Written by someone who may only comment: reply first to take it up', onclick: () => app.agentComments?.([t.uid]) }, '✦ Ask')
+            ? h('button', { type: 'button', ...(isRequest(app.doc!, t) ? {} : { disabled: true }), title: isRequest(app.doc!, t) ? 'The agent works on this comment and answers here' : t.props.agent ? 'Written by the review or an agent: reply first to take it up' : 'Written by someone who may only comment: reply first to take it up', onclick: () => app.agentComments?.([t.uid]) }, '✦ Ask')
             : null,
           h('button', { onclick: () => app.setCommentProp(t.uid, 'resolved', !t.props.resolved) }, t.props.resolved ? 'Reopen' : 'Resolve'),
+          isFinding(t) && !t.props.resolved
+            ? h('button', { title: 'Not a problem here: say why. It does not come back unless its objects change', onclick: () => {
+                const why = prompt('Why is this fine as it is?')?.trim();
+                if (!why) return;
+                app.reply(t.uid, `Dismissed: ${why}`, collab.user.name, collab.user.color);
+                app.setCommentProp(t.uid, 'resolved', true);
+              } }, 'Dismiss…')
+            : null,
           t.props.author === collab.user.name ? h('button', { onclick: () => app.apply('Delete comment', [{ op: 'remove', uid: t.uid }]) }, 'Delete') : null,
         ),
       );

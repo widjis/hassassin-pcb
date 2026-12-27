@@ -201,6 +201,8 @@ export function layerHex(theme: ThemeName, layer: string): string {
 
 /** Colours given to people; kept with them on the server, so the same in every theme. */
 export const USER_COLORS = ['#f2a93b', '#4fd6a6', '#8ab4ff', '#f59fd0', '#ff8f8f', '#b48cff', '#7fd1ff', '#d6e36b'];
+/** Comments the program itself writes (the design review). */
+export const REVIEW_COLOR = '#8b949e';
 
 export const cssVar = (name: string) => `--${name.replace(/([A-Z]|\d+)/g, (m) => `-${m.toLowerCase()}`)}`;
 

@@ -15,6 +15,28 @@ const ALL_KINDS: ViolationKind[] = [...ORDER, ...(Object.keys(VIOLATION_LABEL) a
 export function mountReview(app: App, root: HTMLElement, badge: HTMLElement, focusErc: (v: ErcViolation) => void, toggleNoConnect: (pinUid: string) => void): void {
   const open = new Set<string>(['short', 'clearance', 'erc:unconnectedPin', 'erc:driverConflict', 'erc:powerNotDriven']);
   let showWarnings = true;
+  let last: { doc: unknown; r: NonNullable<ReturnType<App['reviewDesign']>> } | null = null;
+
+  /** The review before export (docs/10, E7): findings become comments; what was not looked at is said here. */
+  const beforeExport = () => {
+    const box = h('div', { class: 'before-export' }, h('div', { class: 'section-title' }, h('span', {}, 'Before export')));
+    if (!app.collab || app.collab.role === 'edit')
+      box.append(h('div', { style: 'display:flex;gap:6px;flex-wrap:wrap' },
+        h('button', { title: 'Look for what the checks do not cover: supplies, protection, decoupling, connectors, texts, parts list. Each finding becomes a comment on its objects, once', onclick: () => {
+          const r = app.reviewDesign();
+          if (r) ((last = { doc: app.doc, r }), render());
+        } }, 'Review the design'),
+        h('button', { title: 'The agent does the same review, then looks at the pictures and the datasheets', onclick: () => app.agentReview?.() }, '✦ With the agent')));
+    if (last && last.doc === app.doc) {
+      const { r } = last;
+      box.append(
+        h('div', { style: 'font-size:12px' }, r.found ? `${r.found} finding(s): ${[r.posted ? `${r.posted} new in Comments` : '', r.open ? `${r.open} already there` : '', r.settled ? `${r.settled} settled before` : ''].filter(Boolean).join(', ')}.` : 'Nothing found.'),
+        h('div', { class: 'dim', style: 'font-size:12px' }, 'Advice only; the checks above count. Not looked at:'),
+        h('ul', { class: 'dim', style: 'font-size:12px;margin:0;padding-left:18px' }, ...r.notLookedAt.map((t) => h('li', {}, t))),
+      );
+    } else box.append(h('div', { class: 'dim', style: 'font-size:12px' }, 'Findings are advice and appear as comments.'));
+    return box;
+  };
 
   const render = () => {
     clear(root);
@@ -54,6 +76,7 @@ export function mountReview(app: App, root: HTMLElement, badge: HTMLElement, foc
         ),
       ),
     );
+    root.append(beforeExport());
     if (!r) return;
     const groups = new Map<ViolationKind, Violation[]>();
     for (const v of r.violations) {

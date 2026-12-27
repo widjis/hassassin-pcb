@@ -229,6 +229,7 @@ table.stack input { font-size: 11px; padding: 1px 3px; }
 .pl-row .err-text { font-size: inherit; }
 .pl-fold { margin-top: 6px; font-size: 12px; }
 .pl-fold > summary { cursor: pointer; padding: 2px 0; }
+.before-export { display: flex; flex-direction: column; gap: 6px; padding: 8px; border-bottom: 1px solid var(--line); }
 .why { font-size: 12px; margin: 6px 0 10px; }
 .why-head { display: flex; justify-content: space-between; align-items: center; margin-bottom: 4px; }
 .why-item { display: grid; grid-template-columns: 12px minmax(0, 1fr) auto; gap: 6px; padding: 5px 0; border-top: 1px solid var(--line); overflow-wrap: anywhere; }

@@ -3,8 +3,9 @@
  * Every edit goes through `apply()` (→ History → ops), never by mutating the doc.
  */
 import { col } from './theme/theme.ts';
-import { parse, readable, USER_COLORS } from './theme/palette.ts';
-import { hasReasons, isBroken, reasonStates, type ReasonState, type WaivedViolation,
+import { parse, readable, REVIEW_COLOR, USER_COLORS } from './theme/palette.ts';
+import { postFindingOps, reviewNow } from '@hassassin/tools';
+import { settleFindingOps, hasReasons, isBroken, reasonStates, type ReasonState, type WaivedViolation,
   computeRatsnest,
   copperLayersOps,
   copperNames,
@@ -177,6 +178,8 @@ export class App {
   /** Send a message to the agent as the user (set by the Agent tab; used by the AI Full wizard, A14). */
   agentStart: ((prompt: string) => void) | null = null;
   /** Asks the agent to work on comment threads (set by the Agent panel). */
+  /** Ask the agent for the review before export (docs/10, E7). */
+  agentReview: (() => void) | null = null;
   agentComments: ((uids: string[]) => void) | null = null;
   dirty = false;
   readonly route: RouteTool;
@@ -659,6 +662,19 @@ export class App {
     if (at && this.apply('Attach comment', attachOps(c, at, nodes.map((n) => view.anchor(n))))) this.say(`The comment is on ${nodes.map((n) => view.describe(n)).join(', ')} now.`);
   }
 
+  /** Look through the design and put what is found on it as comments, once each. */
+  reviewDesign(): { found: number; posted: number; open: number; settled: number; notLookedAt: string[] } | null {
+    if (!this.doc || !this.engine) return null;
+    if (!commentsContainer(this.doc)) return (this.say('Comments need the local server (pnpm run server).'), null);
+    const p = { doc: this.doc, engine: this.engine, copper: this.copper };
+    const { states, notLookedAt } = reviewNow(p);
+    const { ops, threads } = postFindingOps(p, states, { text: '', author: 'Design review', color: REVIEW_COLOR });
+    if (ops.length) this.apply('Findings of the review', ops);
+    this.emit('comments');
+    const count = (s: string) => states.filter((x) => x.state === s).length;
+    return { found: states.length, posted: threads.length, open: count('open'), settled: count('settled'), notLookedAt };
+  }
+
   reply(threadUid: string, text: string, author: string, color: string): void {
     const t = this.node(threadUid);
     if (!t) return;
@@ -668,7 +684,10 @@ export class App {
   }
 
   setCommentProp(uid: string, key: string, value: string | boolean | null): void {
-    this.apply(key === 'resolved' ? (value ? 'Resolve comment' : 'Reopen comment') : 'Edit comment', [{ op: 'setProp', uid, key, value }]);
+    const t = this.node(uid);
+    // A settled finding stays away until its objects change from what they are now (docs/10, E7).
+    const settle = key === 'resolved' && value && t && this.collab?.role !== 'comment' ? settleFindingOps(this.doc!, t) : [];
+    this.apply(key === 'resolved' ? (value ? 'Resolve comment' : 'Reopen comment') : 'Edit comment', [{ op: 'setProp', uid, key, value }, ...settle]);
   }
 
   // ---------- checks, pours, fabrication ----------

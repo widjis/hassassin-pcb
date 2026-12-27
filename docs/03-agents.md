@@ -107,6 +107,8 @@ between blocks.
 | placement_rules | read | The placement rulebook for parts or a kind: what, why, how checked, source |
 | set_placement_limit | write | A limit from the datasheet of one part, with its page |
 | view_board | read | A picture (PNG) of the board or a schematic sheet with a ruler, part names and numbered marks, as an image for the agent; `-o board.png` in the CLI ([doc 10](10-agent-eyes.md), E6) |
+| review_design | read | The review before export: findings with their objects and evidence, which have a comment or were settled, and what was not looked at ([doc 10](10-agent-eyes.md), E7) |
+| post_findings | write | Puts findings of the review, or the agent's own with objects and evidence, on the design as comments, once each ([doc 10](10-agent-eyes.md), E7) |
 | list_reasons | read | Why parts stand where they do: each reason with its limit, the value measured now and its source ([doc 10](10-agent-eyes.md), E4) |
 | set_reason / remove_reason | write | Write down why a part was put there, with a named source; an agent changes only its own |
 | search_parts / get_part | read | Find parts (project, generic, team library, KiCad libraries); `get_part` also takes a placed component's reference (U1) |

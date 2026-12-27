@@ -1225,6 +1225,13 @@ export function mountAgent(app: App, collab: Collab, root: HTMLElement, onShare:
     drawHeader();
     void send(prompt);
   };
+  app.agentReview = () => {
+    showLeft();
+    if (working()) return app.say('The agent is still working. Ask again when it is done, or stop it first.');
+    mode = 'agent';
+    drawHeader();
+    void send('Review the design before export. Start with review_design, look at the pictures of the board and of every sheet, and check values, polarity and pin functions against the kept datasheet data. Post what holds with post_findings. Change nothing else. Then say what you found and what you did not look at.');
+  };
   app.agentComments = (uids: string[]) => {
     const threads = app.comments();
     const view = uids.map((u) => app.node(u)).filter((t) => !!t);

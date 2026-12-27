@@ -261,6 +261,37 @@ all of them pass.
   - The review says what it did not look at.
   - Acceptance: on a board with ten planted faults, the ones found and missed and the false findings are
     reported here; no finding without an object and evidence; running it twice makes no duplicates.
+  - *Built (the run with a real model is open, see the last point):* `packages/core/src/designReview.ts` goes through
+    nine areas (the eight above and signals) by itself. *Before export* in the Review tab puts the findings on the design as comments,
+    *With the agent* asks the agent for the same review, then the pictures and the datasheets. For agents:
+    `review_design` (reads) and `post_findings` (writes). A finding of the agent's own is refused without an object
+    or evidence; a value needs a number, a datasheet its page. The program checks the form, not the truth, of that evidence.
+  - A finding is known by its check and its objects, so it is posted once. When a person resolves or dismisses it,
+    the state of its objects is kept with it, and it comes back only when that changes, with a note that it was
+    settled before. A list (parts without a part number) comes back when the list changes. An agent cannot resolve
+    a finding, change its mark, or remove one that a person resolved.
+  - *Ten planted faults, 2026-12-27*, chosen before the checks were written, on the solar board, program only:
+
+    | Fault | Result |
+    | --- | --- |
+    | Capacitor of U2 moved 8 mm away | found (distance) |
+    | Supply capacitor of U3 removed | found (the next one is 15.7 mm away) |
+    | SDA pull-up removed | found |
+    | D1 turned round | **missed** |
+    | Connector J3 in the middle of the board | found |
+    | Stretch of SYS narrowed to 0.15 mm | found |
+    | Two references on each other | found |
+    | R9 with another value on the board than in the schematic | found |
+    | Battery divider R12 ten times its value, in both | **missed** |
+    | Gate pull-down of Q1 removed | found |
+
+    Eight found, two missed. The two need knowledge of what the circuit is for; the review says that it does not look at values
+    and polarity. The untouched board gives five findings, checked by hand, all true: three ceramic capacitors
+    closer than 5 mm to a screw, references hidden, no part numbers. No false finding there in the end; first versions did give
+    some (tracks held to a default width, corners under a pad, pull-ups on a board without its schematic),
+    and those checks were corrected on this same board. So this is not a measure of other boards.
+  - Open: the review by a real model on the same board, which should look for the two missed ones. Its number
+    of runs is agreed with the owner together with E5.
 
 ## 4. Out of scope
 

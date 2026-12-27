@@ -84,3 +84,4 @@ export * from './partKind.ts';
 export * from './placement.ts';
 export * from './placementRules.ts';
 export * from './reasons.ts';
+export * from './designReview.ts';
