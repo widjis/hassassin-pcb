@@ -22,6 +22,7 @@ import { uuidFor } from './kicadNetlist.ts';
 import { kicadFootprintFor } from './footprints.ts';
 import { boardOutline, clearanceFor, collectCopper, netNameOf, type PolyWithHoles } from './copper.ts';
 import { elementOf, frameOf, toWorld } from './frames.ts';
+import { mergeWidth } from './openings.ts';
 import { isTeardrop } from './teardrops.ts';
 import { pointInPolygon } from './geom.ts';
 
@@ -205,7 +206,15 @@ export function kicadPcb(doc: Doc, engine: StyleEngine, opts: KicadPcbOptions = 
   out.push('  (paper "A4")');
   if (layout?.name) out.push(`  (title_block (title ${q(layout.name)}))`);
   out.push(`  (layers ${layerLines.join(' ')})`);
-  out.push('  (setup (pad_to_mask_clearance 0) (allow_soldermask_bridges_in_footprints no))');
+  // Solder mask and paste (K12): the board's values here, a part's or a pad's own where they differ.
+  const OPENINGS = [['maskMargin', 'solder_mask_margin'], ['pasteMargin', 'solder_paste_margin'], ['pasteRatio', 'solder_paste_margin_ratio']] as const;
+  const boardAt = layout?.uid ?? doc.rootId;
+  const ownMargins = (uid: string, above: string) => OPENINGS.flatMap(([rule, key]) => (Math.abs(numOf(uid, rule, 0) - numOf(above, rule, 0)) > 1e-9 ? [`(${key} ${n(numOf(uid, rule, 0))})`] : []));
+  const viaMask = (uid: string) => String(get(uid, 'viaMask') ?? 'covered');
+  const tenting = (v: string) => `(tenting (front ${v === 'open' || v === 'open-top' ? 'no' : 'yes'}) (back ${v === 'open' || v === 'open-bottom' ? 'no' : 'yes'}))`;
+  const web = mergeWidth(doc, engine);
+  const boardValue = (rule: string, key: string) => (numOf(boardAt, rule, 0) ? ` (${key} ${n(numOf(boardAt, rule, 0))})` : '');
+  out.push(`  (setup (pad_to_mask_clearance ${n(numOf(boardAt, 'maskMargin', 0))})${web ? ` (solder_mask_min_width ${n(web)})` : ''} (allow_soldermask_bridges_in_footprints no)${boardValue('pasteMargin', 'pad_to_paste_clearance')}${boardValue('pasteRatio', 'pad_to_paste_clearance_ratio')}${viaMask(boardAt) !== 'covered' ? ` ${tenting(viaMask(boardAt))}` : ''})`);
   out.push(`  (net 0 "")`);
   for (const [name, id] of netIds) out.push(`  (net ${id} ${q(name)})`);
 
@@ -330,6 +339,7 @@ export function kicadPcb(doc: Doc, engine: StyleEngine, opts: KicadPcbOptions = 
       lines.push(`    (property ${q(k)} ${q(String(v))} (at 0 0 ${n(angle(rot))}) (layer ${q(fab)}) (hide yes) (uuid ${q(uuidFor(`${el.uid}#${i++}`))}) (effects (font (size 1 1) (thickness 0.15))${bottom ? ' (justify mirror)' : ''}))`);
     }
     const attrs = [anyPad ? (through ? 'through_hole' : 'smd') : '', ...PART_MARKS.map((m) => (isMarked(el.props[m.prop]) ? m.prop : ''))].filter(Boolean);
+    lines.push(...ownMargins(el.uid, boardAt).map((x) => `    ${x}`));
     if (attrs.length) lines.push(`    (attr ${attrs.join(' ')})`);
     out.push(...lines, ...body, '  )');
   }
@@ -371,6 +381,7 @@ export function kicadPcb(doc: Doc, engine: StyleEngine, opts: KicadPcbOptions = 
       parts.push('(options (clearance outline) (anchor rect))');
       if (ps.length >= 3) parts.push(`(primitives (gr_poly ${pts(ps)} (width 0) (fill yes)))`);
     }
+    parts.push(...ownMargins(k.uid, elementOf(doc, k)?.uid ?? boardAt));
     const net = typeof k.props.net === 'string' && type !== 'npth' ? k.props.net : null;
     if (net && netIds.has(net)) parts.push(`(net ${netIds.get(net)} ${q(net)})`);
     parts.push(`(uuid ${q(uuidFor(k.uid))})`);
@@ -417,7 +428,7 @@ export function kicadPcb(doc: Doc, engine: StyleEngine, opts: KicadPcbOptions = 
       // KiCad 9 knows blind and micro only, and calls buried vias blind; KiCad 10 reads both.
       const k = kind === 'micro' ? ' micro' : kind === 'blind' || kind === 'buried' ? ' blind' : '';
       const lock = t.props.locked ? ' (locked yes)' : '';
-      out.push(`  (via${k} (at ${xy(p)}) (size ${n(numOf(t.uid, 'viaDiameter', 0.6))}) (drill ${n(numOf(t.uid, 'viaHole', 0.3))}) (layers ${span.map(q).join(' ')})${lock}${netRef(netNameOf(doc, t))} (uuid ${q(uuidFor(t.uid))}))`);
+      out.push(`  (via${k} (at ${xy(p)}) (size ${n(numOf(t.uid, 'viaDiameter', 0.6))}) (drill ${n(numOf(t.uid, 'viaHole', 0.3))}) (layers ${span.map(q).join(' ')})${lock}${viaMask(t.uid) !== viaMask(boardAt) ? ` ${tenting(viaMask(t.uid))}` : ''}${netRef(netNameOf(doc, t))} (uuid ${q(uuidFor(t.uid))}))`);
     }
   }
 

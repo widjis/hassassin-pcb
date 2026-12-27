@@ -3,7 +3,7 @@
  * told after opening, and kept in the project.
  */
 import { describe, expect, it } from 'vitest';
-import { importReport, importReportText, type ImportReport } from '@hassassin/core';
+import { importReport, importReportText, type ImportReport, type DocNode } from '@hassassin/core';
 import { openProject, runTool, saveProject } from '@hassassin/tools';
 
 const HEAD = `(version 20241229) (generator "test") (general (thickness 1.6)) (paper "A4")
@@ -67,16 +67,24 @@ describe('K3: the import says what it left out', () => {
   it('names the values that change the made board, with the place they are set', () => {
     const r = importReport(pcb(board(FULL, SETUP)).doc)!;
     expect(r.values.filter((v) => !v.minor).map((v) => `${v.name} ${v.value} ${v.on} ${v.count}`).sort()).toEqual([
-      'pour corners fillet pour 1', 'pour fill hatch pour 1', 'solder mask margin 0.05 mm board 1', 'solder mask margin 0.1 mm part 1', 'solder mask minimum width 0.1 mm board 1',
-      'solder paste margin -0.05 mm pad 1', 'solder paste margin ratio -0.1 board 1', 'via filling yes board 1', 'via tenting front only board 1', 'via tenting none via 1',
+      'pour corners fillet pour 1', 'pour fill hatch pour 1', 'via filling yes board 1',
     ].sort());
+  });
+
+  it('mask and paste margins and via covers are read since K12, not listed', () => {
+    const doc = pcb(board(FULL, SETUP)).doc;
+    const own = (f: (n: DocNode) => boolean) => [...doc.nodes.values()].filter(f).flatMap((n) => n.rules.filter((r) => /^mask|^paste|^viaMask/.test(r.name)).map((r) => `${r.name} ${r.value}`));
+    expect(own((n) => n.type === 'layout').sort()).toEqual(['maskBridgeMin 0.1', 'maskMargin 0.05', 'pasteRatio -0.1', 'viaMask open-bottom']);
+    expect(own((n) => n.type === 'element')).toEqual(['maskMargin 0.1']);
+    expect(own((n) => n.type === 'pad')).toEqual(['pasteMargin -0.05']);
+    expect(own((n) => n.type === 'via')).toEqual(['viaMask open']);
   });
 
   it('tells it on opening, keeps it in the saved project, and project_status gives it', async () => {
     const p = pcb(board(FULL, SETUP));
     const said = p.importWarnings!.join('\n');
     expect(said).toMatch(/Not taken over from KiCad: .*2 dimensions/);
-    expect(said).toContain('solder mask margin 0.05 mm');
+    expect(said).toContain('pour fill hatch');
     expect(said).not.toContain('3D model');
     expect(said).toContain('2 text boxes');
     expect(importReportText(importReport(p.doc)!, { max: 2 })).toMatch(/^[^,]+, [^,]+ and \d+ more$/);

@@ -20,7 +20,7 @@ import {
   toLocal,
   type Vec2,
 } from '@hassassin/core';
-import { forbiddenIn, padsForbidden } from './importLib.ts';
+import { forbiddenIn, openingRules, padsForbidden } from './importLib.ts';
 import { LeftOut } from './leftOut.ts';
 import { child, children, flag, head, isList, num, parseSExpr, str, type SList } from './sexpr.ts';
 
@@ -155,6 +155,24 @@ export function importKicadPcb(text: string, fileName = 'board.kicad_pcb'): Impo
     name: title || fileName.replace(/\.kicad_pcb$/i, ''),
     props: { Thickness: num(child(child(root, 'general') ?? [], 'thickness')?.[1]) ?? 1.6 },
   });
+  const openings = (e: SList, onBoard = false): RuleDecl[] => Object.entries(openingRules(e, onBoard)).map(([k, v]) => rule(k, v));
+  /** Vias in the solder mask (K12): KiCad 9 lists the covered sides, KiCad 10 says yes or no per side ("none" = as the board). */
+  const viaMask = (e: SList, above: string): string => {
+    const t = child(e, 'tenting');
+    if (!t) return above;
+    const covered = (side: 'front' | 'back', open: string) => {
+      const v = str(child(t, side)?.[1]);
+      return v === 'none' ? !(above === 'open' || above === open) : v !== undefined ? v === 'yes' : t.slice(1).some((x) => !isList(x) && str(x) === side);
+    };
+    const [f, b] = [covered('front', 'open-top'), covered('back', 'open-bottom')];
+    return f && b ? 'covered' : f ? 'open-bottom' : b ? 'open-top' : 'open';
+  };
+  const setup = child(root, 'setup') ?? [];
+  layout.rules.push(...openings(setup, true));
+  const web = num(child(setup, 'solder_mask_min_width')?.[1]);
+  if (web) layout.rules.push(rule('maskBridgeMin', web));
+  const boardVias = viaMask(setup, 'covered');
+  if (boardVias !== 'covered') layout.rules.push(rule('viaMask', boardVias));
   const board = addNode(doc, layout.uid, { type: 'container', name: 'Board' });
   const comps = addNode(doc, layout.uid, { type: 'container', name: 'Components' });
   const netsC = addNode(doc, layout.uid, { type: 'container', name: 'Nets' });
@@ -318,7 +336,7 @@ export function importKicadPcb(text: string, fileName = 'board.kicad_pcb'): Impo
       type: 'element',
       name: reference || `?${stats.footprints}`,
       props,
-      rules: [rule('position', origin), rule('rotation', rot), rule('side', fpLayer.startsWith('B.') ? 'bottom' : 'top')],
+      rules: [rule('position', origin), rule('rotation', rot), rule('side', fpLayer.startsWith('B.') ? 'bottom' : 'top'), ...openings(fp)],
     });
     // Footprint children keep the file's footprint-local coordinates; rotations are
     // stored relative to the component so that moving/rotating it carries them along.
@@ -339,11 +357,13 @@ export function importKicadPcb(text: string, fileName = 'board.kicad_pcb'): Impo
         const shapeMap: Record<string, string> = { circle: 'circle', rect: 'rect', roundrect: 'roundrect', oval: 'oval', trapezoid: 'trapezoid', custom: 'custom' };
         const rules: RuleDecl[] = [
           rule('position', local),
-          rule('rotation', (num(padAt?.[3]) ?? rot) - rot),
+          // The angle in the file is the pad's on the board; KiCad leaves out zero, also in a turned part.
+          rule('rotation', (num(padAt?.[3]) ?? 0) - rot),
           rule('size', size),
           rule('padShape', shapeMap[shape] ?? 'rect'),
           rule('padType', padType),
           rule('layers', layersOf(e)),
+          ...openings(e),
         ];
         const rr = num(child(e, 'roundrect_rratio')?.[1]);
         if (rr !== undefined) rules.push(rule('cornerRatio', rr));
@@ -414,6 +434,8 @@ export function importKicadPcb(text: string, fileName = 'board.kicad_pcb'): Impo
       if (drill !== undefined) rules.push(rule('viaHole', drill));
       const kind = str(e[1]);
       if (kind === 'blind' || kind === 'buried' || kind === 'micro') rules.push(rule('viaKind', kind));
+      const vm = viaMask(e, boardVias);
+      if (vm !== boardVias) rules.push(rule('viaMask', vm));
       addNode(doc, parent.uid, { ...(id ? { uid: id } : {}), type: 'via', rules });
     } else {
       h === 'arc' ? stats.arcs!++ : stats.traces!++;

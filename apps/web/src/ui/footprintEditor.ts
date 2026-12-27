@@ -614,6 +614,18 @@ export function openFootprintEditor(app: App, opts: FootprintEditorOptions = {})
       const layersOpt: [string, string][] = PAD_LAYER_SETS.map((x, i) => [String(i), x.label]);
       if (set < 0) layersOpt.unshift(['as-is', one(P.map((p) => p.layers))?.join(', ') ?? 'mixed']);
       const drill = (k: 'x' | 'y') => (v: number) => setPads({ drill: { x: k === 'x' ? v : (holes[0]?.y ?? v), y: k === 'y' ? v : (holes[0] && holes[0].x !== holes[0].y ? holes[0].y : v) } });
+      // Empty: as the board has it (K12).
+      const marginField = (label: string, key: 'maskMargin' | 'pasteMargin' | 'pasteRatio') => {
+        const values = P.map((p) => p[key]);
+        const same = values.every((v) => v === values[0]);
+        const i = h('input', { type: 'text', inputmode: 'decimal', autocomplete: 'off', 'data-field': key, value: same && values[0] !== undefined ? f3(values[0]) : '', placeholder: same ? 'as the board' : 'mixed', title: 'How far the opening reaches past the pad; empty takes the board\'s value' }) as HTMLInputElement;
+        i.addEventListener('change', () => {
+          const v = i.value.trim() ? parse(i.value) : null;
+          if (v === null && i.value.trim()) return void app.say(`${label}: give a number, or leave it empty.`);
+          setPads({ [key]: v });
+        });
+        return h('label', {}, h('span', {}, label), i);
+      };
       props.append(
         group(
           pads.length === 1 ? `Pad ${P[0]!.number || '(no number)'}` : `${pads.length} pads`,
@@ -629,6 +641,9 @@ export function openFootprintEditor(app: App, opts: FootprintEditorOptions = {})
           type !== 'smd' ? numField('Hole width', holes.map((x) => x?.x), drill('x'), { min: 0.05, field: 'drillX' }) : null,
           type !== 'smd' ? numField('Hole height', holes.map((x) => x?.y), (v) => setPads({ drill: { x: holes[0]?.x ?? v, y: v } }), { min: 0.05, field: 'drillY' }) : null,
           choice('Layers', layersOpt, set < 0 ? 'as-is' : String(set), (v) => v !== 'as-is' && setPads({ layers: PAD_LAYER_SETS[Number(v)]!.layers })),
+          marginField('Mask margin', 'maskMargin'),
+          marginField('Paste margin', 'pasteMargin'),
+          marginField('Paste share (e.g. -0.1)', 'pasteRatio'),
           choice('Signal', [['-', 'as its net'], ...SIGNAL_CLASSES.map((s) => [s, s] as [string, string])], one(P.map((p) => p.signal ?? '-')), (v) => setPads({ signal: isSignalClass(v) ? v : null })),
         ),
       );

@@ -1,7 +1,7 @@
 /**
  * Fabrication package: Gerbers, drill files, BOM and pick-and-place, bundled as a ZIP.
  */
-import { buildBom, nonThroughVias, partEntries, partialViaText, unverifiedParts } from '@hassassin/core';
+import { viaOpenOn, buildBom, nonThroughVias, partEntries, partialViaText, unverifiedParts } from '@hassassin/core';
 import { collectCopper, collectHoles, drawingsOnCopper, type Doc, type StyleEngine, type Vec2 } from '@hassassin/core';
 import { excellon } from './excellon.ts';
 import { copperGerber, graphicsGerber, padLayerGerber, type GerberLayerSpec } from './gerber.ts';
@@ -110,7 +110,9 @@ export function buildFab(doc: Doc, engine: StyleEngine, layerNames: string[], ti
 
   const onCopper = drawingsOnCopper(doc, engine, copper);
   if (onCopper.length) notes.unshift(`Not in the Gerbers: drawings and texts on copper layers (${onCopper.map((x) => `${x.layer}: ${x.count}`).join(', ')}). Only pads, tracks, vias and pours are written as copper.`);
-  notes.push('Vias are tented (covered by solder mask).');
+  const vias = [...doc.nodes.values()].filter((n) => n.type === 'via');
+  const [top, bottom] = ['F.Mask', 'B.Mask'].map((l) => vias.filter((v) => viaOpenOn(engine, v.uid, l)).length);
+  notes.push(top || bottom ? `Vias open in the solder mask: ${top} on top, ${bottom} on the bottom, of ${vias.length}. The others are tented (covered).` : 'Vias are tented (covered by solder mask).');
   files.push({
     name: 'README.txt',
     kind: 'readme',

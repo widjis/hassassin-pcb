@@ -10,6 +10,7 @@ import { frameOf, toWorld } from './frames.ts';
 import { arcPoints, distToSegment, emptyBox, growBox, pointInPolygon, segSegDist, segSegMid, type BBox } from './geom.ts';
 import { fromIPath, hasClipper, intersect, toIAreas } from './clip.ts';
 import type { Doc, Vec2 } from './model.ts';
+import { boardNode, openingsOn } from './openings.ts';
 import type { StyleEngine } from './style.ts';
 import { formatLength } from './units.ts';
 import { boardTextStrokes } from './strokeFont.ts';
@@ -17,7 +18,7 @@ import { boardTextStrokes } from './strokeFont.ts';
 /** A violation found here, in the shape `runDrc` reports (it adds the id when none is given). */
 export interface FoundViolation {
   id?: string;
-  kind: 'courtyardOverlap' | 'silkOverPad' | 'annularRing' | 'holeToHole' | 'danglingTrace' | 'unusedVia';
+  kind: 'courtyardOverlap' | 'silkOverPad' | 'maskBridge' | 'annularRing' | 'holeToHole' | 'danglingTrace' | 'unusedVia';
   severity: 'error' | 'warning';
   message: string;
   at: Vec2;
@@ -279,6 +280,53 @@ function silkChecks(doc: Doc, engine: StyleEngine, shapes: CopperShape[], copper
   return v;
 }
 
+// ---------------------------------------------------------------- solder mask (K12)
+
+/** Webs of mask between openings of different nets: too narrow, they break off and solder flows across. */
+function maskChecks(doc: Doc, engine: StyleEngine, copper: string[]): FoundViolation[] {
+  const v: FoundViolation[] = [];
+  const board = boardNode(doc);
+  const need = board ? num(engine, board.uid, 'maskBridgeMin', 0) : 0;
+  if (!(need > 0)) return v;
+  for (const layer of ['F.Mask', 'B.Mask']) {
+    const open = openingsOn(doc, engine, layer, copper)
+      .filter((o) => engine.get(o.uid, 'padType')?.value !== 'npth')
+      .map((o) => ({ ...o, box: boxOf(o.rings.flat()) }))
+      .sort((a, b) => a.box.minX - b.box.minX);
+    for (let i = 0; i < open.length; i++)
+      for (let j = i + 1; j < open.length && open[j]!.box.minX < open[i]!.box.maxX + need; j++) {
+        const [a, b] = [open[i]!, open[j]!];
+        if ((a.net !== null && a.net === b.net) || !boxesMeet(a.box, b.box, need)) continue;
+        const [na, nb] = [doc.nodes.get(a.uid)!, doc.nodes.get(b.uid)!];
+        // Two pads of one pin are one connection, also before they have a net.
+        if (na.type === 'pad' && nb.type === 'pad' && na.parent === nb.parent && na.name === nb.name) continue;
+        let gap = Infinity;
+        let at = a.rings[0]![0]!;
+        for (const ra of a.rings)
+          for (const rb of b.rings) {
+            if (pointInPolygon(ra[0]!, rb) || pointInPolygon(rb[0]!, ra)) gap = 0;
+            for (let k = 0; k < ra.length && gap > 0; k++)
+              for (let m = 0; m < rb.length; m++) {
+                const [p, q, r, s] = [ra[k]!, ra[(k + 1) % ra.length]!, rb[m]!, rb[(m + 1) % rb.length]!];
+                const g = segSegDist(p, q, r, s);
+                if (g < gap) (gap = g), (at = segSegMid(p, q, r, s));
+              }
+          }
+        if (gap + EPS >= need) continue;
+        const name = (n: typeof na) => {
+          const el = n.parent ? doc.nodes.get(n.parent) : undefined;
+          return n.type === 'via' ? 'a via' : `${el?.type === 'element' ? `${el.name}.` : ''}${n.name}`;
+        };
+        v.push({
+          id: `maskBridge:${layer}:${a.uid}|${b.uid}`,
+          kind: 'maskBridge', severity: 'warning', layer, at, uids: [a.uid, b.uid], actual: gap, required: need,
+          message: gap <= EPS ? `${name(na)} and ${name(nb)} share one opening on ${layer}` : `The solder mask between ${name(na)} and ${name(nb)} on ${layer} is ${L(gap)} wide; need ${L(need)}`,
+        });
+      }
+  }
+  return v;
+}
+
 // ---------------------------------------------------------------- holes
 
 interface Hole {
@@ -424,5 +472,5 @@ function danglingChecks(doc: Doc, engine: StyleEngine, shapes: CopperShape[]): F
 
 /** The P12 checks. `shapes` are the board's copper as `runDrc` collected it (pours included). */
 export function moreDrcChecks(doc: Doc, engine: StyleEngine, copper: string[], shapes = collectCopper(doc, engine, copper)): FoundViolation[] {
-  return [...courtyardChecks(doc, engine), ...silkChecks(doc, engine, shapes, copper), ...annularChecks(doc, engine, shapes), ...holeChecks(doc, engine, shapes), ...danglingChecks(doc, engine, shapes)];
+  return [...courtyardChecks(doc, engine), ...silkChecks(doc, engine, shapes, copper), ...maskChecks(doc, engine, copper), ...annularChecks(doc, engine, shapes), ...holeChecks(doc, engine, shapes), ...danglingChecks(doc, engine, shapes)];
 }

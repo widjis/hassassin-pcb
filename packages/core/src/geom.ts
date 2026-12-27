@@ -77,7 +77,7 @@ const ARC_CHORD_TOL = 0.004;
 /** Chords needed for an arc of radius r and the given angle (radians), at least `min`, at most `max`. */
 const arcSegments = (r: number, angle: number, min: number, max: number) =>
   r <= ARC_CHORD_TOL ? min : Math.max(min, Math.min(max, Math.ceil(angle / (2 * Math.acos(1 - ARC_CHORD_TOL / r)))));
-const circleSegments = (r: number) => arcSegments(r, Math.PI * 2, 10, 128);
+export const circleSegments = (r: number) => arcSegments(r, Math.PI * 2, 10, 128);
 
 export function roundedRectPoints(w: number, h: number, radius: number): Vec2[] {
   const r = Math.max(0, Math.min(radius, w / 2, h / 2));

@@ -5,7 +5,7 @@
 import {
   copperArt,
   graphicArt,
-  padArt,
+  openingArt,
   type ArtItem,
   type CopperShape,
   type Doc,
@@ -121,10 +121,10 @@ export function copperGerber(input: GerberInput, spec: GerberLayerSpec): string 
   return w.finish();
 }
 
-/** Solder mask / paste openings: pads that list the layer (vias stay tented). */
+/** Solder mask / paste openings, with the margins of the board, parts and pads (K12). */
 export function padLayerGerber(input: GerberInput, spec: GerberLayerSpec, copper: string[]): string {
   const w = new Writer(spec, input.title);
-  plot(w, padArt(input.doc, input.engine, input.shapes, spec.layer, copper));
+  plot(w, openingArt(input.doc, input.engine, spec.layer, copper));
   return w.finish();
 }
 

@@ -86,15 +86,9 @@ export class LeftOut {
     if (t?.some((e) => isList(e) && !read.includes(head(e) ?? '') && e.slice(1).some((x) => typeof x === 'object' && !isList(x) && !!str(x)?.trim()))) this.item('title block');
   }
 
-  /** Margins and pour settings that parts and pads can carry. Zero is what is made here. */
+  /** Clearances and pour settings that parts and pads can carry. Zero is what is made here. */
   private margins(e: SList, on: string): void {
     const n = (k: string) => num(child(e, k)?.[1]);
-    const mask = n('solder_mask_margin');
-    if (mask) this.value('solder mask margin', mm(mask), on);
-    const paste = n('solder_paste_margin');
-    if (paste) this.value('solder paste margin', mm(paste), on);
-    const ratio = n('solder_paste_margin_ratio') ?? n('solder_paste_ratio');
-    if (ratio) this.value('solder paste margin ratio', String(ratio), on);
     for (const [k, name] of [['clearance', 'clearance'], ['thermal_width', 'thermal spoke width'], ['thermal_bridge_width', 'thermal spoke width'], ['thermal_gap', 'thermal gap']] as const) {
       const v = n(k);
       if (v) this.value(name, mm(v), on, true);
@@ -106,20 +100,12 @@ export class LeftOut {
   setup(root: SList): void {
     const s = child(root, 'setup');
     if (!s) return;
-    const n = (k: string) => num(child(s, k)?.[1]);
     if (child(s, 'stackup')) this.item('stackup');
-    const len = (k: string, name: string) => n(k) && this.value(name, mm(n(k)!), 'board');
-    len('pad_to_mask_clearance', 'solder mask margin');
-    len('solder_mask_min_width', 'solder mask minimum width');
-    len('pad_to_paste_clearance', 'solder paste margin');
-    if (n('pad_to_paste_clearance_ratio')) this.value('solder paste margin ratio', String(n('pad_to_paste_clearance_ratio')), 'board');
     this.viaFinish(s, 'board');
   }
 
-  /** Vias are always tented here, and never filled, plugged or capped. */
+  /** Vias are never filled, plugged or capped here. */
   private viaFinish(e: SList, on: string): void {
-    const tent = child(e, 'tenting');
-    if (tent && sides(tent) !== 'both') this.value('via tenting', sides(tent), on);
     for (const k of ['covering', 'plugging'] as const) {
       const c = child(e, k);
       if (c && sides(c) !== 'none') this.value(`via ${k}`, sides(c), on);

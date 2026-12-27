@@ -338,9 +338,20 @@ all of them pass.
 
 ### Milestone KM4 — the rest
 
-- [ ] **K12. Mask and paste openings.** Margins for the board, a part or a pad; vias covered or open; read
+- [x] **K12. Mask and paste openings.** Margins for the board, a part or a pad; vias covered or open; read
   from and written to KiCad. Acceptance: openings match `kicad-cli`'s Gerbers on a board with margins; DRC
   reports a mask bridge narrower than the minimum.
+  - Built (2026-12-27):
+    - Rules `maskMargin`, `pasteMargin`, `pasteRatio` (a pad's own, else its part's, else the board's),
+      `viaMask` and `maskBridgeMin`; board values in the Board panel, a pad's own also in the footprint
+      editor. The mask and paste layers on the canvas show the openings as they will be.
+    - Now in the mask and paste files too: apertures drawn without copper, bare holes, and shapes drawn on
+      those layers; they were left out before. A web of mask narrower than the board's own minimum is opened,
+      as KiCad does. DRC warns from 0.1 mm unless the board says otherwise.
+    - The openings match `kicad-cli`'s Gerbers to 6 µm for every kind of pad and margin, both from KiCad's
+      file and from the one written here. Used in the browser in both themes.
+    - Found on the way: a pad lying straight in a turned part was read turned with it (KiCad leaves out an
+      angle of zero). Tracks left open in the mask are still named in the import report only.
 - [ ] **K13. 3D models and STEP.** Component models read from the user's KiCad installation or a file, shown
   in the 3D view, and a STEP export of the board with its parts. Acceptance: the exported file opens in a
   CAD program with the right size and positions. The library for reading STEP is chosen, with its license

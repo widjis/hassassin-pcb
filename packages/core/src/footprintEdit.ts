@@ -333,6 +333,10 @@ export interface PadChange {
   /** Hole; `null` removes it. A different height makes a slot. */
   drill?: number | Vec2 | null;
   cornerRatio?: number;
+  /** Null takes the pad's own margin away: it follows the board again. */
+  maskMargin?: number | null;
+  pasteMargin?: number | null;
+  pasteRatio?: number | null;
   layers?: string[];
   signal?: string | null;
 }
@@ -349,6 +353,10 @@ export function changePads(fp: FootprintSpec, ids: Iterable<FpItem>, c: PadChang
       if (c.signal !== undefined) {
         if (c.signal) n.signal = c.signal;
         else delete n.signal;
+      }
+      for (const k of ['maskMargin', 'pasteMargin', 'pasteRatio'] as const) {
+        if (c[k] === null) delete n[k];
+        else if (c[k] !== undefined) n[k] = c[k]!;
       }
       if (c.drill === null) delete n.drill;
       else if (c.drill !== undefined) n.drill = typeof c.drill === 'number' ? um(c.drill) : c.drill.x === c.drill.y ? um(c.drill.x) : um2(c.drill);
@@ -418,7 +426,7 @@ export const emptyFootprint = (name: string): FootprintSpec => ({
 
 /** Whether two footprints draw the same thing (where they came from does not count). */
 export function sameFootprint(a: FootprintSpec, b: FootprintSpec): boolean {
-  const key = (f: FootprintSpec) => JSON.stringify([f.pads.map((p) => [p.number, p.at.x, p.at.y, p.rot ?? 0, p.size.x, p.size.y, p.shape, p.type, p.layers, padHole(p) ? [padHole(p)!.x, padHole(p)!.y] : null, p.shape === 'roundrect' ? (p.cornerRatio ?? 0.25) : null, p.points ?? null, p.signal ?? null]), f.graphics, f.keepouts ?? []]);
+  const key = (f: FootprintSpec) => JSON.stringify([f.pads.map((p) => [p.number, p.at.x, p.at.y, p.rot ?? 0, p.size.x, p.size.y, p.shape, p.type, p.layers, padHole(p) ? [padHole(p)!.x, padHole(p)!.y] : null, p.shape === 'roundrect' ? (p.cornerRatio ?? 0.25) : null, p.points ?? null, p.signal ?? null, p.maskMargin ?? null, p.pasteMargin ?? null, p.pasteRatio ?? null]), f.graphics, f.keepouts ?? []]);
   return key(a) === key(b);
 }
 
@@ -566,6 +574,8 @@ export function footprintFromElement(doc: Doc, engine: StyleEngine, uid: string,
           ...(hole !== undefined && hole !== 0 ? { drill: typeof hole === 'number' ? um(hole) : um2(hole as Vec2) } : {}),
           ...(shape === 'roundrect' ? { cornerRatio: num('cornerRatio', 0.25) } : {}),
           ...(shape === 'custom' ? { points: pts() } : {}),
+          // Only the pad's own: what it has from its part or the board is not the footprint's.
+          ...Object.fromEntries((['maskMargin', 'pasteMargin', 'pasteRatio'] as const).flatMap((k) => (n.rules.some((r) => r.name === k) ? [[k, num(k, 0)]] : []))),
           ...(typeof n.props.signal === 'string' ? { signal: n.props.signal } : {}),
         });
       } else if (n.type === 'line') fp.graphics.push({ kind: 'line', layer, w, a: at('start'), b: at('end') });
@@ -594,7 +604,7 @@ export function footprintFromElement(doc: Doc, engine: StyleEngine, uid: string,
 }
 
 /** Rules a footprint writes itself; any other rule on a pad or a text was set on the board and is kept. */
-const FOOTPRINT_RULES = new Set(['position', 'rotation', 'size', 'padShape', 'padType', 'layers', 'layer', 'cornerRatio', 'holeSize', 'points', 'text', 'fontSize', 'visible']);
+const FOOTPRINT_RULES = new Set(['position', 'rotation', 'size', 'padShape', 'padType', 'layers', 'layer', 'cornerRatio', 'holeSize', 'points', 'text', 'fontSize', 'visible', 'maskMargin', 'pasteMargin', 'pasteRatio']);
 
 /**
  * Rebuild one placed copy from the footprint: its uid, position, rotation, side, properties and lock stay,

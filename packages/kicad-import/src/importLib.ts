@@ -27,6 +27,17 @@ export const padsForbidden = (zone: SList): boolean => str(child(child(zone, 'ke
 
 const hidden = (l: SList) => flag(l, 'hide') || str(child(l, 'hide')?.[1]) === 'yes' || flag(child(l, 'effects') ?? [], 'hide') || str(child(child(l, 'effects') ?? [], 'hide')?.[1]) === 'yes';
 
+/** Solder mask and paste margins of a pad, a part or a file's board settings (K12), as our rules. */
+export function openingRules(e: SList, board = false): { maskMargin?: number; pasteMargin?: number; pasteRatio?: number } {
+  const n = (...keys: string[]) => keys.map((k) => num(child(e, k)?.[1])).find((v) => v !== undefined);
+  const mask = n(board ? 'pad_to_mask_clearance' : 'solder_mask_margin');
+  const paste = n(board ? 'pad_to_paste_clearance' : 'solder_paste_margin');
+  const ratio = board ? n('pad_to_paste_clearance_ratio') : n('solder_paste_margin_ratio', 'solder_paste_ratio');
+  // Zero on the board is the usual; on a part or a pad it overrides the board.
+  const keep = (v: number | undefined) => v !== undefined && (!board || v !== 0);
+  return { ...(keep(mask) ? { maskMargin: mask! } : {}), ...(keep(paste) ? { pasteMargin: paste! } : {}), ...(keep(ratio) ? { pasteRatio: ratio! } : {}) };
+}
+
 /** Parse one footprint (.kicad_mod text, or a footprint S-list). */
 export function parseKicadFootprint(input: string | SList, lib = ''): FootprintSpec {
   const fp = typeof input === 'string' ? parseSExpr(input) : input;
@@ -36,6 +47,8 @@ export function parseKicadFootprint(input: string | SList, lib = ''): FootprintS
   const pads: FpPad[] = [];
   const graphics: FpGraphic[] = [];
   const keepouts: FpKeepout[] = [];
+  // Margins of the whole footprint go to its pads.
+  const margins = openingRules(fp);
   const width = (g: SList) => num(child(child(g, 'stroke') ?? [], 'width')?.[1]) ?? num(child(g, 'width')?.[1]) ?? 0.12;
   const filled = (g: SList) => {
     const f = child(g, 'fill');
@@ -59,6 +72,7 @@ export function parseKicadFootprint(input: string | SList, lib = ''): FootprintS
         type,
         layers: (child(e, 'layers') ?? []).slice(1).map((x) => str(x) ?? '').filter(Boolean),
       };
+      Object.assign(pad, margins, openingRules(e));
       const rot = num(at?.[3]);
       if (rot) pad.rot = rot;
       const rr = num(child(e, 'roundrect_rratio')?.[1]);

@@ -34,6 +34,7 @@ export type ViolationKind =
   | 'keepout'
   | 'courtyardOverlap'
   | 'silkOverPad'
+  | 'maskBridge'
   | 'annularRing'
   | 'holeToHole'
   | 'danglingTrace'
@@ -55,6 +56,7 @@ export const VIOLATION_LABEL: Record<ViolationKind, string> = {
   keepout: 'Keep-out area',
   courtyardOverlap: 'Courtyards overlap',
   silkOverPad: 'Silkscreen over pad',
+  maskBridge: 'Solder mask web too narrow',
   annularRing: 'Annular ring too small',
   holeToHole: 'Holes too close',
   danglingTrace: 'Trace with an unconnected end',

@@ -5,7 +5,9 @@
 import {
   COPPER_COUNTS,
   defaultStackup,
+  formatRuleValue,
   isTeardrop,
+  RULE_DEFS,
   newUid,
   parseRuleValue,
   projectRuleOp,
@@ -275,6 +277,36 @@ export function mountBoard(app: App, root: HTMLElement, onRouting?: (running: bo
       h('div', { style: 'display:flex;gap:8px;align-items:center;font-size:12px' }, 'Preset', thick, h('label', { style: 'display:flex;gap:4px;align-items:center' }, flexBox, 'flex (polyimide)')),
       table,
     );
+
+    // ---- openings in the solder mask and the stencil (K12)
+    const board = [...doc.nodes.values()].find((x) => x.type === 'layout');
+    if (board) {
+      const row = (rule: string, label: string, fallback: string) => {
+        const own = board.rules.find((r) => r.name === rule);
+        const cur = engine.get(board.uid, rule);
+        const def = RULE_DEFS.get(rule)!;
+        const text = cur ? formatRuleValue(rule, cur.value) : fallback;
+        const set = (raw: string) => {
+          try {
+            const decl = raw.trim() ? { name: rule, value: parseRuleValue(rule, raw) } : null;
+            app.apply(`Set ${def.label.toLowerCase()}`, [{ op: 'setRule', uid: board.uid, name: rule, decl }]);
+          } catch (err) {
+            app.say((err as Error).message);
+          }
+        };
+        const field = def.options ? h('select', {}, ...def.options.map((o) => h('option', { value: o }, { covered: 'Covered', open: 'Open', 'open-top': 'Open on top', 'open-bottom': 'Open on the bottom' }[o] ?? o))) : h('input', { value: text, style: 'width:80px', spellcheck: 'false' });
+        field.value = text;
+        field.title = def.help;
+        field.dataset.rule = rule;
+        field.addEventListener('change', () => set(field.value));
+        return h('tr', {}, h('td', { title: def.help }, label), h('td', {}, field), h('td', { class: 'dim' }, own ? '' : 'default'));
+      };
+      root.append(
+        h('div', { class: 'section-title', style: 'margin-top:12px' }, h('span', {}, 'Solder mask and paste')),
+        h('table', { class: 'stack' }, row('maskMargin', 'Mask margin', '0mm'), row('maskBridgeMin', 'Narrowest mask web', '0mm'), row('viaMask', 'Vias', 'covered'), row('pasteMargin', 'Paste margin', '0mm'), row('pasteRatio', 'Paste margin, share of the pad', '0')),
+        h('div', { class: 'dim', style: 'font-size:11.5px;margin-top:4px' }, 'A part or a pad can have its own: select it and add the rule in the inspector.'),
+      );
+    }
 
     // ---- impedance calculator
     if (!calc.layer || !app.copper.includes(calc.layer)) calc.layer = app.copper[0] ?? 'F.Cu';

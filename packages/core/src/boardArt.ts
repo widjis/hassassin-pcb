@@ -6,6 +6,7 @@ import type { CopperShape, PolyWithHoles } from './copper.ts';
 import { arcPoints } from './geom.ts';
 import { frameOf, toWorld } from './frames.ts';
 import type { Doc, Vec2 } from './model.ts';
+import { isOpeningLayer, mergeWidth, narrowWebs, openingsOn } from './openings.ts';
 import { boardTextStrokes } from './strokeFont.ts';
 import type { StyleEngine } from './style.ts';
 
@@ -37,19 +38,13 @@ export function copperArt(shapes: CopperShape[], layer: string): ArtItem[] {
   return out;
 }
 
-/** Openings of a solder mask or paste layer: the pads that list it (vias stay covered). */
-export function padArt(doc: Doc, engine: StyleEngine, shapes: CopperShape[], layer: string, copper: string[]): ArtItem[] {
-  const out: ArtItem[] = [];
-  const outline = new Map<string, CopperShape>();
-  for (const s of shapes) if (s.kind === 'pad' && copper.includes(s.layer) && !outline.has(s.uid)) outline.set(s.uid, s);
-  for (const n of doc.nodes.values()) {
-    if (n.type !== 'pad') continue;
-    const ls = engine.get(n.uid, 'layers')?.value;
-    if (!Array.isArray(ls) || !(ls as string[]).includes(layer)) continue;
-    const s = outline.get(n.uid);
-    if (s) out.push({ k: 'region', rings: [s.areas[0]![0]!] });
-  }
-  return out;
+/** A solder mask or paste layer: openings of pads and uncovered vias (K12), and what is drawn on the layer. */
+export function openingArt(doc: Doc, engine: StyleEngine, layer: string, copper: string[]): ArtItem[] {
+  const open = openingsOn(doc, engine, layer, copper);
+  const out: ArtItem[] = open.flatMap((o): ArtItem[] => (o.round ? [{ k: 'flash', c: o.round.c, d: o.round.d }] : o.rings.map((ring) => ({ k: 'region', rings: [ring] }))));
+  const drawn = graphicArt(doc, engine, layer);
+  if (layer.endsWith('.Mask')) for (const rings of narrowWebs(open.flatMap((o) => o.rings), mergeWidth(doc, engine))) out.push({ k: 'region', rings });
+  return [...drawn, ...out];
 }
 
 /** Lines, arcs, shapes and texts drawn on a layer (silkscreen, fabrication, outline …). */
@@ -116,7 +111,7 @@ export function drawingsOnCopper(doc: Doc, engine: StyleEngine, copper: string[]
 /** Everything on one layer of any kind. */
 export function layerArt(doc: Doc, engine: StyleEngine, shapes: CopperShape[], layer: string, copper: string[]): ArtItem[] {
   if (copper.includes(layer)) return copperArt(shapes, layer);
-  if (/\.(Mask|Paste)$/.test(layer)) return padArt(doc, engine, shapes, layer, copper);
+  if (isOpeningLayer(layer)) return openingArt(doc, engine, layer, copper);
   return graphicArt(doc, engine, layer, layer === 'Edge.Cuts' ? 0.1 : 0.15);
 }
 

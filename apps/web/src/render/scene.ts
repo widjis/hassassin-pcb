@@ -4,16 +4,20 @@
  */
 import {
   arcPoints,
+  boardNode,
   boardTextStrokes,
   distToSegment,
   emptyBox,
   frameOf,
   growBox,
+  isOpeningLayer,
   padGeom,
+  padOpening,
   padOutline,
   place,
   pointInPolygon,
   toWorld,
+  viaOpenOn,
   type BBox,
   type Doc,
   type DocNode,
@@ -123,6 +127,11 @@ export function emitNode(doc: Doc, e: StyleEngine, node: DocNode, copper: string
         const out = sink(l);
         if (out) ring(out, c, d / 2, h / 2);
       }
+      for (const l of ['F.Mask', 'B.Mask']) {
+        const out = viaOpenOn(e, uid, l) ? sink(l) : null;
+        const layout = out && boardNode(doc);
+        if (out && layout) circle(out, c, d / 2 + (Number(e.get(layout.uid, 'maskMargin')?.value ?? 0) || 0));
+      }
       const hole = sink(HOLES);
       if (hole) circle(hole, c, h / 2);
       const box = emptyBox();
@@ -138,6 +147,11 @@ export function emitNode(doc: Doc, e: StyleEngine, node: DocNode, copper: string
       for (const l of g.layers) {
         const out = sink(l);
         if (!out) continue;
+        // Mask and paste layers show the opening, with its margin (K12).
+        if (isOpeningLayer(l)) {
+          for (const ring of padOpening(doc, e, node, l, copper, g)) fillPolygon(out, ring);
+          continue;
+        }
         fillPolygon(out, g.outline);
         if (customWorld) fillPolygon(out, customWorld);
       }

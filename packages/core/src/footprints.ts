@@ -24,6 +24,10 @@ export interface FpPad {
   drill?: number | Vec2;
   cornerRatio?: number;
   points?: Vec2[];
+  /** Openings in the solder mask and the stencil, where they are not the board's (K12). */
+  maskMargin?: number;
+  pasteMargin?: number;
+  pasteRatio?: number;
   /** Signal class of the pad (PCB agreement P16), e.g. rf or ground. */
   signal?: string;
 }
@@ -414,6 +418,7 @@ export function footprintChildren(fp: FootprintSpec, elUid: string, o: Pick<Plac
       { name: 'layers', value: expandLayers(p.layers, copper) },
     ];
     if (p.cornerRatio !== undefined) rules.push({ name: 'cornerRatio', value: p.cornerRatio });
+    for (const k of ['maskMargin', 'pasteMargin', 'pasteRatio'] as const) if (p[k] !== undefined) rules.push({ name: k, value: p[k]! });
     if (p.drill !== undefined) rules.push({ name: 'holeSize', value: p.drill });
     if (p.points?.length) rules.push({ name: 'points', value: p.points });
     const net = p.number ? o.netOf?.(p.number) ?? null : null;
