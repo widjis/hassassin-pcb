@@ -559,6 +559,46 @@ Known limitations:
 - Projects saved before this release keep their pours as filled then (round and custom pads with the old
   shapes) until they are refilled (B).
 
+## What a KiCad user expects (v0.5.0)
+
+Done under the work agreement [docs/09-kicad-basics.md](09-kicad-basics.md) (K1–K16), where each item says
+what was built and how it was checked against KiCad. In short:
+
+- **Files that are never wrong in silence (K1–K3, K12):** parts that are not populated stay out of the BOM and
+  the placement file; no fabrication files while a via does not go through the whole board; the KiCad import
+  lists what it left out; keep-outs inside footprints; solder mask and paste openings with their margins.
+- **Editors (K4–K11):** no-connect marks, choice of copper layers, cut-outs, light and dark theme, footprints
+  drawn by hand, PDF and SVG prints at 1:1, a table of all parts, find and replace.
+- **Mechanics (K13, K14):** the parts' 3D models in the 3D view and in a STEP file of the board, a 3D view with
+  and without parts, dimensions, pictures and DXF. A part no library has a model of gets one from the sizes
+  in its datasheet.
+- **Larger boards (K15, K16):** groups, arrays, and parts compared with and updated from their library.
+- **Fixed:** parts flipped to the bottom here had a rotation that was 180° off in the placement file; projects
+  of older versions are mended when they are opened.
+
+Also in this release: agent plugins, choice of parts and checked datasheet reading
+([docs/06-agent-plugins.md](06-agent-plugins.md)), new projects with the agent at the wheel or beside you, and
+projects on disk with their agent chats next to them ([docs/07-desktop-app.md](07-desktop-app.md), D1 and D2).
+
+Benchmarks: the solar MPPT board 0 errors in our DRC and in KiCad's; the RGB lamp 6 in both, at the same
+places: the four known ones of v0.4.0, and two test pads 1.4 µm too close to a pour that was filled before
+v0.4.0 (press B to fill it again).
+
+| The solar board with its parts | The same board bare |
+|---|---|
+| ![3D view of the solar MPPT board with terminal blocks, chips and headers standing on it](media/v05-3d-parts.jpg) | ![The same view without parts: gold pads, green mask, traces under it and white legend](media/v05-3d-bare.jpg) |
+
+| Light theme, comparing the parts with their library |
+|---|
+| ![The layout in the light theme with the dialog Update from the library: four mounting holes differ, 50 parts are as in the library](media/v05-library-light.jpg) |
+
+Known limitations:
+- Symbols are not compared with the library, footprints and 3D models are.
+- 3D models made from datasheet sizes are plain solids without rounding or marking.
+- Drawings and texts on copper layers are shown and exported to KiCad, but not written to Gerbers.
+- Lock marks of single traces and drawings in KiCad boards are not taken over (they are listed).
+- Texts and dimensions inside a DXF are counted, not read.
+
 ## Out of scope (for now)
 
 SPICE simulation, mechanical / enclosure design, firmware, wire harnesses, ordering from fabricators.

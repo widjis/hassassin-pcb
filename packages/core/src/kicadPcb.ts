@@ -204,7 +204,7 @@ export function kicadPcb(doc: Doc, engine: StyleEngine, opts: KicadPcbOptions = 
   const out: string[] = [];
   const layout = [...doc.nodes.values()].find((x) => x.type === 'layout');
   const thickness = Number(layout?.props.Thickness ?? 1.6) || 1.6;
-  out.push(`(kicad_pcb (version ${KICAD_PCB_VERSION}) (generator "hassassin_pcb") (generator_version "0.3")`);
+  out.push(`(kicad_pcb (version ${KICAD_PCB_VERSION}) (generator "hassassin_pcb") (generator_version "0.5")`);
   out.push(`  (general (thickness ${n(thickness)}) (legacy_teardrops no))`);
   out.push('  (paper "A4")');
   if (layout?.name) out.push(`  (title_block (title ${q(layout.name)}))`);
