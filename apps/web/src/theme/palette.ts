@@ -159,6 +159,8 @@ const NAMES = {
   flexTrace3d: ['#dba04a', '#dba04a'],
   flex3d: ['#c98a2c', '#c98a2c'],
   gold3d: ['#d8b14a', '#d8b14a'],
+  /** Solder. */
+  solder3d: ['#c9ccd1', '#c9ccd1'],
   trace3d: ['#0d6430', '#0d6430'],
   body3d: ['#23252b', '#23252b'],
   terminal3d: ['#c9b38a', '#c9b38a'],

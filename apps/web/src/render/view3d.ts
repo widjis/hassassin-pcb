@@ -6,13 +6,14 @@
  * sized from their courtyard until the model is there, or when there is none; they can be left out of view.
  */
 import { copperSpan } from './scene.ts';
+import { padSolder, pinIn, pinSolder, type Surface } from './solder.ts';
 import { col } from '../theme/theme.ts';
 import * as THREE from 'three';
 import { RoomEnvironment } from 'three/examples/jsm/environments/RoomEnvironment.js';
 import { RoundedBoxGeometry } from 'three/examples/jsm/geometries/RoundedBoxGeometry.js';
 import { OrbitControls } from 'three/examples/jsm/controls/OrbitControls.js';
 import { mergeVertices, toCreasedNormals } from 'three/examples/jsm/utils/BufferGeometryUtils.js';
-import { boardOutline, modelPlacement, modelsOf, MODEL_PREFIX, padGeom, padOutline, partPlacement, place, simpleBody, stackupOf, viaOpenOn, type DocNode, type Vec2 } from '@hassassin/core';
+import { boardOutline, modelPlacement, modelsOf, MODEL_PREFIX, padGeom, padOpening, padOutline, partPlacement, place, simpleBody, stackupOf, viaOpenOn, type DocNode, type Vec2 } from '@hassassin/core';
 import { readModel } from '@hassassin/tools';
 import type { App } from '../app.ts';
 import { library } from '../library.ts';
@@ -87,6 +88,8 @@ export class Board3D {
   private sun: THREE.DirectionalLight;
   private ground: THREE.Mesh;
   private size = 100;
+  /** Joints of each part, kept until the part, its pads or the board's thickness change. */
+  private soldered = new Map<string, { key: string; F: Surface[]; B: Surface[] }>();
 
   constructor(host: HTMLElement) {
     this.host = host;
@@ -263,6 +266,7 @@ export class Board3D {
     const engine = app.engine;
     this.renderer.shadowMap.needsUpdate = true;
     if (!doc || !engine) return this.request();
+    for (const uid of this.soldered.keys()) if (!doc.nodes.has(uid)) this.soldered.delete(uid);
     const outline = boardOutline(doc, engine).loops;
     if (!outline.length) return this.request();
     const st = stackupOf(doc, app.copper);
@@ -399,6 +403,63 @@ export class Board3D {
     };
     const solid = (m: THREE.Mesh) => ((m.castShadow = m.receiveShadow = true), m);
 
+    // Solder joints, worked out from the leads of the parts; they come and go with the parts.
+    const joints: Record<'F' | 'B', Surface[]> = { F: [], B: [] };
+    const padsOf = new Map<string, DocNode[]>();
+    for (const n of doc.nodes.values()) {
+      if (n.type !== 'pad') continue;
+      let el = n.parent ? doc.nodes.get(n.parent) : undefined;
+      while (el && el.type !== 'element') el = el.parent ? doc.nodes.get(el.parent) : undefined;
+      if (el) padsOf.set(el.uid, [...(padsOf.get(el.uid) ?? []), n]);
+    }
+    const solder = (el: DocNode, solids: { id: string; geo: THREE.BufferGeometry; matrix: THREE.Matrix4; metal: boolean }[]) => {
+      const partSide = engine.get(el.uid, 'side')?.value === 'bottom' ? 'B' : 'F';
+      const wet = (padsOf.get(el.uid) ?? []).flatMap((pad) => {
+        const g = padGeom(doc, engine, pad, app.copper);
+        if (!g || (g.hole && engine.get(pad.uid, 'padType')?.value === 'npth')) return [];
+        const on = (['F', 'B'] as const).filter((s) => g.layers.includes(s === 'F' ? copperTop : copperBottom) && padOpening(doc, engine, pad, `${s}.${g.hole ? 'Mask' : 'Paste'}`, app.copper).length);
+        return on.length ? [{ g, on }] : [];
+      });
+      const key = JSON.stringify([T, partSide, solids.map((x) => [x.id, x.matrix.elements]), wet.map((w) => [w.on, w.g.outline, w.g.hole])]);
+      const had = this.soldered.get(el.uid);
+      if (had?.key === key) return void (joints.F.push(...had.F), joints.B.push(...had.B));
+      const made: { key: string; F: Surface[]; B: Surface[] } = { key, F: [], B: [] };
+      this.soldered.set(el.uid, made);
+      // The triangles near the board, in board coordinates; heights are counted from each side's copper.
+      const metal: number[] = [];
+      const other: number[] = [];
+      const v = new THREE.Vector3();
+      for (const x of solids) {
+        const pos = x.geo.getAttribute('position');
+        const idx = x.geo.getIndex();
+        const to = x.metal ? metal : other;
+        const count = idx ? idx.count : pos.count;
+        const p = new Float32Array(pos.count * 3);
+        for (let i = 0; i < pos.count; i++) {
+          v.fromBufferAttribute(pos, i).applyMatrix4(x.matrix);
+          (p[i * 3] = v.x), (p[i * 3 + 1] = -v.y), (p[i * 3 + 2] = v.z);
+        }
+        for (let i = 0; i + 2 < count; i += 3) {
+          const [a, b, c] = [0, 1, 2].map((k) => (idx ? idx.getX(i + k) : i + k) * 3) as [number, number, number];
+          if (Math.min(p[a + 2]!, p[b + 2]!, p[c + 2]!) > 2 || Math.max(p[a + 2]!, p[b + 2]!, p[c + 2]!) < -T - 2) continue;
+          for (const k of [a, b, c]) to.push(p[k]!, p[k + 1]!, p[k + 2]!);
+        }
+      }
+      const below = (q: number[]) => q.map((z, i) => (i % 3 === 2 ? -T - z : z));
+      const seen: Record<'F' | 'B', { metal: number[]; other: number[] } | null> = { F: { metal, other }, B: null };
+      const leads = (s: 'F' | 'B') => (seen[s] ??= { metal: below(metal), other: below(other) });
+      for (const { g, on } of wet)
+        for (const s of on) {
+          const { metal: m, other: o } = leads(s);
+          const r = g.hole ? Math.min(g.hole.x, g.hole.y) / 2 : 0;
+          const pin = g.hole && (pinIn(g.center, r, m) ?? pinIn(g.center, r, o));
+          const joint = g.hole ? pin && pinSolder(g.outline, g.center, pin, s === partSide) : padSolder(g.outline, m, o);
+          if (joint) made[s].push(joint);
+        }
+      joints.F.push(...made.F);
+      joints.B.push(...made.B);
+    };
+
     // Component bodies.
     const body = new THREE.MeshStandardMaterial({ color: col.body3d, roughness: 0.6 });
     const light = new THREE.MeshStandardMaterial({ color: col.terminal3d, roughness: 0.5 });
@@ -407,6 +468,7 @@ export class Board3D {
       const at = partPlacement(engine, el, T);
       if (!at) continue;
       let shown = false;
+      const solids: Parameters<typeof solder>[1] = [];
       for (const ref of modelsOf(el).models) {
         const shape = this.shape(app, ref.file);
         if (!shape) continue;
@@ -416,12 +478,18 @@ export class Board3D {
         holder.matrixAutoUpdate = false;
         holder.matrix.set(m[0]!, m[1]!, m[2]!, m[3]!, m[4]!, m[5]!, m[6]!, m[7]!, m[8]!, m[9]!, m[10]!, m[11]!, 0, 0, 0, 1);
         if (ref.scale) holder.matrix.scale(new THREE.Vector3(...ref.scale));
-        for (const x of shape.parts) holder.add(solid(new THREE.Mesh(x.geo, x.mat)));
+        for (const x of shape.parts) {
+          holder.add(solid(new THREE.Mesh(x.geo, x.mat)));
+          solids.push({ id: x.geo.uuid, geo: x.geo, matrix: holder.matrix, metal: (x.mat as THREE.MeshStandardMaterial).metalness > 0.5 });
+        }
         const label = shape.top && mark(markingOf(el), shape.top);
         if (label) holder.add(label);
         this.parts.add(holder);
       }
-      if (shown) continue;
+      if (shown) {
+        solder(el, solids);
+        continue;
+      }
       const b = simpleBody(doc, engine, el, app.copper, T);
       if (!b) continue;
       const mat = /0201|0402|0603|0805|1206|chip|c_|r_/i.test(String(el.props.Footprint ?? '')) ? light : body;
@@ -429,10 +497,30 @@ export class Board3D {
       const m = solid(new THREE.Mesh(new RoundedBoxGeometry(w, d, h, 2, Math.min(w, d, h) * 0.08), mat));
       m.position.set((b.min[0] + b.max[0]) / 2, (b.min[1] + b.max[1]) / 2, (b.min[2] + b.max[2]) / 2);
       this.parts.add(m);
+      m.updateMatrix();
+      solder(el, [{ id: `box ${w} ${d} ${h}`, geo: m.geometry, matrix: m.matrix, metal: false }]);
       if (at && b.min[2] > -T / 2 && mat === body) {
         const label = mark(markingOf(el), { x0: b.min[0], y0: b.min[1], x1: b.max[0], y1: b.max[1], z: b.max[2] });
         if (label) this.parts.add(label);
       }
+    }
+
+    for (const s of ['F', 'B'] as const) {
+      const all = joints[s];
+      if (!all.length) continue;
+      const pos = new Float32Array(all.reduce((n, j) => n + j.points.length, 0));
+      const idx: number[] = [];
+      let o = 0;
+      for (const j of all) {
+        const base = o / 3;
+        for (let i = 0; i < j.points.length; i += 3) (pos[o++] = j.points[i]!), (pos[o++] = -j.points[i + 1]!), (pos[o++] = s === 'F' ? 0.012 + j.points[i + 2]! : -T - 0.012 - j.points[i + 2]!);
+        for (const i of j.index) idx.push(base + i);
+      }
+      const geo = new THREE.BufferGeometry();
+      geo.setAttribute('position', new THREE.BufferAttribute(pos, 3));
+      geo.setIndex(idx);
+      geo.computeVertexNormals();
+      this.parts.add(solid(new THREE.Mesh(geo, new THREE.MeshStandardMaterial({ color: col.solder3d, roughness: 0.36, metalness: 0.95, side: THREE.DoubleSide }))));
     }
 
     let x0 = Infinity, y0 = Infinity, x1 = -Infinity, y1 = -Infinity;
