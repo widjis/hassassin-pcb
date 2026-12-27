@@ -365,6 +365,9 @@ all of them pass.
     at most). The 3D view reads them in a Web Worker and shows a box until then, or when there is none. The
     component panel chooses the model, its offset and turn. *File → 3D model (STEP)…*, the tools
     `export_step` and `set_part_model`, and the CLI.
+  - The 3D view shows the board as it is made: copper and pours under the solder mask, bare gold where the
+    mask is open, plated holes, the silkscreen, metal and plastic apart, shadows, and the value on chips.
+    *Without parts* leaves the bare board; *Save picture* gives a PNG of either.
   - The board is written with its full stackup thickness, true round holes, slots and cut-outs, zero at its
     top; every model goes in once, unchanged, and is placed as often as it is used.
   - *Checked*: 726 of KiCad's 7,252 models (every tenth) read, 14 of 265,532 faces left out; a board with parts turned,

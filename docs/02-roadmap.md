@@ -261,8 +261,9 @@ Known limitations:
 - **Lengths & differential pairs** (`core/lengths.ts`): routed length per net, differential pairs by name
   (`_P/_N`, `+/-`, `DP/DM`) with skew, length-match groups (net property `lengthGroup`), automatic
   serpentines to match lengths (undone automatically if they cause DRC errors).
-- **3D view** (three.js, loaded when opened): the board extruded to the stackup thickness with drill
-  holes, top/bottom pads and traces, component bodies from their 3D models (docs/09, K13) or as boxes from their courtyards. **3D** button / key `3`.
+- **3D view** (three.js, loaded when opened): the board extruded to the stackup thickness with its
+  holes; copper and pours under the solder mask, bare pads, plated holes and the silkscreen on both sides; soft shadows
+  and reflections; *With parts / Without parts* and *Save picture* (PNG); component bodies from their 3D models (docs/09, K13) or as boxes from their courtyards. **3D** button / key `3`.
 - **New tools**: `auto_place`, `autoroute`, `get_board_outline`, `set_board_outline`, `delete`, `add_power`,
   `get_stackup`, `set_stackup`, `impedance`, `net_lengths`, `tune_length` (CLI, MCP and agent).
   **Web**: *Board* tab.

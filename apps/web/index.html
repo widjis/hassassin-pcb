@@ -49,7 +49,15 @@
         <section class="tab-body" id="agentPanel"></section>
       </aside>
       <div class="canvas-wrap" id="canvasWrap">
-        <div id="view3d" class="view3d hidden"></div>
+        <div id="view3d" class="view3d hidden">
+          <div class="bar3d">
+            <div class="seg" id="parts3d" role="group" aria-label="Parts in the 3D view">
+              <button data-parts="on" title="The board with its parts">With parts</button>
+              <button data-parts="off" title="The bare board: copper, solder mask and silkscreen">Without parts</button>
+            </div>
+            <button id="picture3d" title="Save what is in view as a picture (PNG)">Save picture</button>
+          </div>
+        </div>
         <div class="viewbar">
           <div class="seg" id="spaces">
             <button data-space="schematic" title="Schematic">Schematic</button>

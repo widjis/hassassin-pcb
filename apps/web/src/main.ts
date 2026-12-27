@@ -771,6 +771,34 @@ autorouteBtn.addEventListener('click', () => (autorouteBtn.blur(), board.routing
 let board3d: import('./render/view3d.ts').Board3D | null = null;
 let rebuild3d = 0;
 const host3d = $('view3d');
+/** Parts shown or left out in the 3D view; the choice is this browser's. */
+const syncParts3d = () => {
+  for (const b of $('parts3d').querySelectorAll<HTMLButtonElement>('button')) {
+    const on = (b.dataset.parts === 'on') === (board3d?.showParts ?? true);
+    b.classList.toggle('on', on);
+    b.setAttribute('aria-pressed', String(on));
+  }
+};
+const setParts3d = (on: boolean) => {
+  if (!board3d) return;
+  board3d.showParts = on;
+  localStorage.setItem('hassassin:3d-parts', on ? 'on' : 'off');
+  syncParts3d();
+};
+$('parts3d').addEventListener('click', (e) => {
+  const b = (e.target as HTMLElement).closest('button');
+  if (b) setParts3d(b.dataset.parts === 'on');
+});
+$('picture3d').addEventListener('click', async () => {
+  const blob = await board3d?.picture();
+  if (!blob) return app.say('The picture could not be made.');
+  const a = document.createElement('a');
+  a.href = URL.createObjectURL(blob);
+  a.download = `${(app.fileName || 'board').replace(/[^\w.-]+/g, '_')}${board3d!.showParts ? '' : '-bare'}.png`;
+  a.click();
+  setTimeout(() => URL.revokeObjectURL(a.href), 1000);
+  app.say(`Saved ${a.download}`);
+});
 const toggle3d = async () => {
   const on = host3d.classList.toggle('hidden') === false;
   syncSpace();
@@ -778,6 +806,8 @@ const toggle3d = async () => {
   if (!board3d) {
     const { Board3D } = await import('./render/view3d.ts');
     board3d = new Board3D(host3d);
+    board3d.showParts = localStorage.getItem('hassassin:3d-parts') !== 'off';
+    syncParts3d();
   }
   board3d.build(app);
 };

@@ -1,14 +1,17 @@
 /**
- * 3D board view (three.js): the board outline extruded to its stackup thickness with
- * drilled holes, copper pads and traces on both sides, and each component with its 3D model
- * (K13: from KiCad's installation or the project), or as a box sized from its courtyard
- * until the model is there, or when there is none.
+ * 3D board view (three.js). The board is its outline extruded to the stackup thickness, with its holes; on
+ * each side lie the layers as they are made: copper (traces, pads, pours) under the solder mask, bare and
+ * gold where the mask is open, and the silkscreen. They are the shapes of the layout view, so they stay
+ * sharp at any distance. Parts have their 3D model (K13: from KiCad's installation or the project), or a box
+ * sized from their courtyard until the model is there, or when there is none; they can be left out of view.
  */
 import { col } from '../theme/theme.ts';
 import * as THREE from 'three';
+import { RoomEnvironment } from 'three/examples/jsm/environments/RoomEnvironment.js';
+import { RoundedBoxGeometry } from 'three/examples/jsm/geometries/RoundedBoxGeometry.js';
 import { OrbitControls } from 'three/examples/jsm/controls/OrbitControls.js';
 import { mergeVertices, toCreasedNormals } from 'three/examples/jsm/utils/BufferGeometryUtils.js';
-import { boardOutline, modelPlacement, modelsOf, MODEL_PREFIX, padGeom, partPlacement, simpleBody, stackupOf, type Vec2 } from '@hassassin/core';
+import { boardOutline, modelPlacement, modelsOf, MODEL_PREFIX, padGeom, padOutline, partPlacement, place, simpleBody, stackupOf, viaOpenOn, type DocNode, type Vec2 } from '@hassassin/core';
 import { readModel } from '@hassassin/tools';
 import type { App } from '../app.ts';
 import { library } from '../library.ts';
@@ -16,8 +19,53 @@ import type { ModelReply } from '../modelWorker.ts';
 
 const vec = (v: unknown): Vec2 | undefined => (v && typeof v === 'object' && 'x' in v ? (v as Vec2) : undefined);
 
+/** The flat top of a dark body, where a chip carries its marking (model coordinates, mm). */
+interface Top {
+  x0: number;
+  y0: number;
+  x1: number;
+  y1: number;
+  z: number;
+}
 /** Geometries of a model by the file it came from; null when it cannot be read. */
-type Shape = { geo: THREE.BufferGeometry; mat: THREE.Material }[] | null;
+type Shape = { parts: { geo: THREE.BufferGeometry; mat: THREE.Material }[]; top: Top | null } | null;
+
+/** What a colour of a model stands for: models name colours only, and bare metal is light grey or gold. */
+function materialFor(c: [number, number, number]): THREE.MeshStandardMaterial {
+  const hi = Math.max(...c);
+  const lo = Math.min(...c);
+  const grey = hi - lo < 0.12;
+  const metal = (grey && hi > 0.6 && hi < 0.87) || (hi > 0.75 && c[0] > c[1] && c[1] > c[2] && c[0] - c[2] > 0.25 && c[1] / c[0] > 0.75);
+  return new THREE.MeshStandardMaterial({ color: new THREE.Color().setRGB(...c, THREE.SRGBColorSpace), roughness: metal ? 0.28 : hi < 0.35 ? 0.62 : 0.5, metalness: metal ? 0.9 : 0, side: THREE.DoubleSide });
+}
+
+/** The top face of a model's dark parts, when it is flat and large enough to be printed on. */
+function topOf(parts: { positions: Float32Array; color: [number, number, number] }[]): Top | null {
+  const dark = parts.filter((p) => Math.max(...p.color) < 0.35);
+  let z = -Infinity;
+  for (const p of dark) for (let i = 2; i < p.positions.length; i += 3) z = Math.max(z, p.positions[i]!);
+  if (!Number.isFinite(z)) return null;
+  const t: Top = { x0: Infinity, y0: Infinity, x1: -Infinity, y1: -Infinity, z };
+  let area = 0;
+  for (const { positions: q } of dark)
+    for (let i = 0; i + 8 < q.length; i += 9) {
+      if (Math.min(q[i + 2]!, q[i + 5]!, q[i + 8]!) < z - 0.02) continue;
+      area += Math.abs((q[i + 3]! - q[i]!) * (q[i + 7]! - q[i + 1]!) - (q[i + 6]! - q[i]!) * (q[i + 4]! - q[i + 1]!)) / 2;
+      for (const k of [0, 3, 6]) (t.x0 = Math.min(t.x0, q[i + k]!)), (t.x1 = Math.max(t.x1, q[i + k]!)), (t.y0 = Math.min(t.y0, q[i + k + 1]!)), (t.y1 = Math.max(t.y1, q[i + k + 1]!));
+    }
+  return area > 0.5 * (t.x1 - t.x0) * (t.y1 - t.y0) ? t : null;
+}
+
+/** What is printed on a part: the value of chips and transistors. */
+function markingOf(el: DocNode): string {
+  if (!/^(U|IC|Q|VR|REG)\d/i.test(el.name)) return '';
+  const v = String(el.props.Value || el.props.MPN || '').trim();
+  return v === '~' ? '' : v.slice(0, 18);
+}
+
+/** Marks in the stencil: where the solder mask is open, and where there is a hole. */
+const OPEN = 1;
+const HOLE = 2;
 
 export class Board3D {
   private renderer: THREE.WebGLRenderer;
@@ -34,24 +82,44 @@ export class Board3D {
   private waiting = new Map<number, (r: ModelReply) => void>();
   private asked = 0;
   private later = 0;
+  private parts = new THREE.Group();
+  private sun: THREE.DirectionalLight;
+  private ground: THREE.Mesh;
+  private size = 100;
 
   constructor(host: HTMLElement) {
     this.host = host;
-    this.renderer = new THREE.WebGLRenderer({ antialias: true, alpha: false });
+    this.renderer = new THREE.WebGLRenderer({ antialias: true, alpha: false, stencil: true });
     this.renderer.setPixelRatio(window.devicePixelRatio || 1);
-    this.renderer.setClearColor(col.sky3d);
+    this.renderer.toneMapping = THREE.NeutralToneMapping;
+    this.renderer.shadowMap.enabled = true;
+    this.renderer.shadowMap.type = THREE.PCFShadowMap;
+    // Nothing moves but the eye: shadows are worked out again only when the board changes.
+    this.renderer.shadowMap.autoUpdate = false;
     host.append(this.renderer.domElement);
     this.camera.up.set(0, 0, 1);
     this.controls = new OrbitControls(this.camera, this.renderer.domElement);
     this.controls.addEventListener('change', () => this.request());
-    this.scene.add(new THREE.AmbientLight(col.light3d, 0.55));
-    const sun = new THREE.DirectionalLight(col.light3d, 1.6);
-    sun.position.set(80, -120, 200);
-    this.scene.add(sun);
-    const back = new THREE.DirectionalLight(col.light3d, 0.5);
+    // A lit room all round, which metal and the glossy mask reflect; the sun gives the shadows.
+    const pmrem = new THREE.PMREMGenerator(this.renderer);
+    this.scene.environment = pmrem.fromScene(new RoomEnvironment(), 0.03).texture;
+    this.scene.environmentRotation.set(Math.PI / 2, 0, 0);
+    this.scene.environmentIntensity = 0.5;
+    pmrem.dispose();
+    this.sun = new THREE.DirectionalLight(col.light3d, 2.2);
+    this.sun.castShadow = true;
+    this.sun.shadow.mapSize.set(4096, 4096);
+    this.sun.shadow.radius = 5;
+    this.sun.shadow.normalBias = 0.04;
+    this.scene.add(this.sun, this.sun.target);
+    const back = new THREE.DirectionalLight(col.light3d, 2);
     back.position.set(-80, 120, -200);
     this.scene.add(back);
-    this.scene.add(this.group);
+    this.ground = new THREE.Mesh(new THREE.PlaneGeometry(1, 1), new THREE.ShadowMaterial({ opacity: 0.28 }));
+    this.ground.receiveShadow = true;
+    this.scene.add(this.ground);
+    this.retheme();
+    this.scene.add(this.group, this.parts);
     this.resize = new ResizeObserver(() => this.fitSize());
     this.resize.observe(host);
     this.fitSize();
@@ -70,7 +138,20 @@ export class Board3D {
 
   /** The background follows the theme; the board's materials do not change. */
   retheme() {
-    this.renderer.setClearColor(col.sky3d);
+    // Lighter towards the top, as a photographer's backdrop.
+    const c = document.createElement('canvas');
+    c.width = 2;
+    c.height = 256;
+    const g = c.getContext('2d')!;
+    const fade = g.createLinearGradient(0, 0, 0, 256);
+    fade.addColorStop(0, col.sky3dHigh);
+    fade.addColorStop(1, col.sky3d);
+    g.fillStyle = fade;
+    g.fillRect(0, 0, 2, 256);
+    (this.scene.background as THREE.Texture | null)?.dispose();
+    const t = new THREE.CanvasTexture(c);
+    t.colorSpace = THREE.SRGBColorSpace;
+    this.scene.background = t;
     this.request();
   }
 
@@ -78,8 +159,39 @@ export class Board3D {
     if (this.frame) return;
     this.frame = requestAnimationFrame(() => {
       this.frame = 0;
-      this.renderer.render(this.scene, this.camera);
+      this.draw();
     });
+  }
+
+  private draw() {
+    // The layers lie some hundredths of a millimetre apart: the nearest distance follows the eye, so that depth is fine enough.
+    const d = this.camera.position.distanceTo(this.controls.target);
+    this.camera.near = Math.max(0.2, d - this.size * 1.5, d / 60);
+    this.camera.far = d + this.size * 6;
+    this.camera.updateProjectionMatrix();
+    this.renderer.render(this.scene, this.camera);
+  }
+
+  /** The board with its parts, or bare. */
+  get showParts() {
+    return this.parts.visible;
+  }
+  set showParts(on: boolean) {
+    this.parts.visible = on;
+    this.renderer.shadowMap.needsUpdate = true;
+    this.request();
+  }
+
+  /** What is in view as a PNG, twice as fine as the screen. */
+  async picture(): Promise<Blob | null> {
+    const ratio = this.renderer.getPixelRatio();
+    this.renderer.setPixelRatio(Math.min(4, ratio * 2));
+    this.fitSize();
+    this.draw();
+    const blob = new Promise<Blob | null>((ok) => this.renderer.domElement.toBlob(ok, 'image/png'));
+    this.renderer.setPixelRatio(ratio);
+    this.fitSize();
+    return blob;
   }
 
   /** Shapes of a model file: at once when they are there, else null and the view is built again when they come. */
@@ -105,16 +217,16 @@ export class Board3D {
         this.waiting.set(id, ok);
         this.worker!.postMessage({ id, text });
       });
-      return (
-        r.mesh?.parts.map((p) => {
-          const flat = new THREE.BufferGeometry();
-          flat.setAttribute('position', new THREE.BufferAttribute(p.positions, 3));
-          // Round where the surface is round, sharp at its edges.
-          const geo = p.positions.length < 900_000 ? mergeVertices(toCreasedNormals(flat, 0.6)) : flat;
-          if (geo === flat) geo.computeVertexNormals();
-          return { geo, mat: new THREE.MeshStandardMaterial({ color: new THREE.Color().setRGB(...p.color, THREE.SRGBColorSpace), roughness: 0.55, metalness: 0.15, side: THREE.DoubleSide }) };
-        }) ?? null
-      );
+      if (!r.mesh) return null;
+      const parts = r.mesh.parts.map((p) => {
+        const flat = new THREE.BufferGeometry();
+        flat.setAttribute('position', new THREE.BufferAttribute(p.positions, 3));
+        // Round where the surface is round, sharp at its edges.
+        const geo = p.positions.length < 900_000 ? mergeVertices(toCreasedNormals(flat, 0.6)) : flat;
+        if (geo === flat) geo.computeVertexNormals();
+        return { geo, mat: materialFor(p.color) };
+      });
+      return { parts, top: topOf(r.mesh.parts) };
     };
     const coming = load().catch((): Shape => null);
     this.shapes.set(key, coming);
@@ -138,19 +250,20 @@ export class Board3D {
 
   /** Rebuild the model from the document. */
   build(app: App) {
-    for (const c of [...this.group.children]) {
-      this.group.remove(c);
+    for (const c of [...this.group.children, ...this.parts.children]) {
+      c.removeFromParent();
       c.traverse((o) => {
         const m = o as THREE.Mesh;
         m.geometry?.dispose?.();
-        (m.material as THREE.Material | undefined)?.dispose?.();
+        for (const x of [m.material ?? []].flat()) ((x as THREE.MeshStandardMaterial).map?.dispose(), x.dispose());
       });
     }
     const doc = app.doc;
     const engine = app.engine;
-    if (!doc || !engine) return;
+    this.renderer.shadowMap.needsUpdate = true;
+    if (!doc || !engine) return this.request();
     const outline = boardOutline(doc, engine).loops;
-    if (!outline.length) return;
+    if (!outline.length) return this.request();
     const st = stackupOf(doc, app.copper);
     const T = st.thickness;
     const P = (p: Vec2) => new THREE.Vector2(p.x, -p.y);
@@ -158,62 +271,121 @@ export class Board3D {
     // Board with holes (outline cutouts + drills).
     const shape = new THREE.Shape(outline[0]!.map(P));
     for (const cut of outline.slice(1)) shape.holes.push(new THREE.Path(cut.map(P)));
-    const drills: { c: Vec2; r: number }[] = [];
-    const pads: { pts: Vec2[]; top: boolean; bottom: boolean }[] = [];
+    const copperTop = app.copper[0]!;
+    const copperBottom = app.copper[app.copper.length - 1]!;
+    // Holes that are open on the finished board; a via under the mask is closed.
+    const holes: Vec2[][] = [];
+    const barrels: { c: Vec2; r: number }[] = [];
     for (const n of doc.nodes.values()) {
       if (n.type === 'pad') {
         const g = padGeom(doc, engine, n, app.copper);
-        if (!g) continue;
-        if (g.hole) drills.push({ c: g.center, r: Math.min(g.hole.x, g.hole.y) / 2 });
-        const top = g.layers.includes(app.copper[0]!);
-        const bottom = g.layers.includes(app.copper[app.copper.length - 1]!);
-        if (top || bottom) pads.push({ pts: g.outline, top, bottom });
-      } else if (n.type === 'via') {
+        if (!g?.hole) continue;
+        const round = g.hole.x === g.hole.y;
+        holes.push(padOutline(round ? 'circle' : 'oval', g.hole, 0.5).map((p) => place(p, g.center, g.rot)));
+        if (round && engine.get(n.uid, 'padType')?.value !== 'npth') barrels.push({ c: g.center, r: g.hole.x / 2 });
+      } else if (n.type === 'via' && (viaOpenOn(engine, n.uid, 'F.Mask') || viaOpenOn(engine, n.uid, 'B.Mask'))) {
         const c = vec(engine.get(n.uid, 'position')?.value);
-        const h = Number(engine.get(n.uid, 'viaHole')?.value ?? 0.3);
-        if (c) drills.push({ c, r: h / 2 });
+        const d = Number(engine.get(n.uid, 'viaHole')?.value ?? 0.3);
+        if (!c) continue;
+        holes.push(padOutline('circle', { x: d, y: d }, 0.5).map((p) => ({ x: p.x + c.x, y: p.y + c.y })));
+        barrels.push({ c, r: d / 2 });
       }
     }
-    for (const d of drills.slice(0, 4000)) {
-      const path = new THREE.Path();
-      path.absarc(d.c.x, -d.c.y, Math.max(0.05, d.r), 0, Math.PI * 2, true);
-      shape.holes.push(path);
-    }
+    for (const h of holes.slice(0, 4000)) shape.holes.push(new THREE.Path(h.map(P)));
     const flex = st.layers.some((l) => l.flex);
     const boardGeo = new THREE.ExtrudeGeometry(shape, { depth: T, bevelEnabled: false, curveSegments: 12 });
     boardGeo.translate(0, 0, -T);
-    const boardMesh = new THREE.Mesh(boardGeo, new THREE.MeshStandardMaterial({ color: flex ? col.flex3d : col.mask3d, roughness: 0.7, metalness: 0.05 }));
-    this.group.add(boardMesh);
+    const coat = { roughness: 0.55, metalness: 0, envMapIntensity: 0.55, clearcoat: 0.22, clearcoatRoughness: 0.3 };
+    const board = new THREE.Mesh(boardGeo, [new THREE.MeshPhysicalMaterial({ color: flex ? col.flex3d : col.mask3d, ...coat }), new THREE.MeshStandardMaterial({ color: flex ? col.flex3d : col.core3d, roughness: 0.8 })]);
+    board.castShadow = board.receiveShadow = true;
+    this.group.add(board);
 
-    // Copper: pads (gold, as after ENIG) and traces on outer layers.
-    const gold = new THREE.MeshStandardMaterial({ color: col.gold3d, roughness: 0.35, metalness: 0.8 });
-    const cuTop = new THREE.MeshStandardMaterial({ color: col.trace3d, roughness: 0.5, metalness: 0.3 });
-    const flat = (pts: Vec2[], z: number, mat: THREE.Material) => {
-      const g = new THREE.ShapeGeometry(new THREE.Shape(pts.map(P)));
-      g.translate(0, 0, z);
-      this.group.add(new THREE.Mesh(g, mat));
+    // The layers of both sides, one just above the other. The mask's openings and the holes are marked in the
+    // stencil first: copper is bare in an opening, nothing is drawn over a hole, and no legend on bare copper.
+    const drawn = app.scene?.layers().layers;
+    const side = (up: boolean) => {
+      let step = 0;
+      const sheet = (tris: ArrayLike<number> | undefined, mat: THREE.Material, where: number | null, mark = 0) => {
+        if (!tris?.length) return;
+        step++;
+        const z = up ? step * 0.004 : -T - step * 0.004;
+        const pos = new Float32Array((tris.length / 2) * 3);
+        for (let i = 0, o = 0; i + 5 < tris.length; i += 6) {
+          // All triangles face away from the board.
+          const ccw = (tris[i + 2]! - tris[i]!) * (tris[i + 5]! - tris[i + 1]!) - (tris[i + 4]! - tris[i]!) * (tris[i + 3]! - tris[i + 1]!) < 0;
+          for (const k of ccw === up ? [0, 2, 4] : [0, 4, 2]) (pos[o++] = tris[i + k]!), (pos[o++] = -tris[i + k + 1]!), (pos[o++] = z);
+        }
+        const geo = new THREE.BufferGeometry();
+        geo.setAttribute('position', new THREE.BufferAttribute(pos, 3));
+        const nrm = new Float32Array(pos.length);
+        for (let i = 2; i < nrm.length; i += 3) nrm[i] = up ? 1 : -1;
+        geo.setAttribute('normal', new THREE.BufferAttribute(nrm, 3));
+        mat.stencilWrite = true;
+        mat.stencilRef = mark || (where ?? 0);
+        mat.stencilFunc = where === null ? THREE.AlwaysStencilFunc : THREE.EqualStencilFunc;
+        if (mark) {
+          mat.stencilZPass = THREE.ReplaceStencilOp;
+          mat.colorWrite = false;
+          mat.depthWrite = false;
+        }
+        const m = new THREE.Mesh(geo, mat);
+        m.receiveShadow = !mark;
+        m.renderOrder = step;
+        this.group.add(m);
+      };
+      const s = up ? 'F' : 'B';
+      const copper = drawn?.get(up ? copperTop : copperBottom);
+      const open = drawn?.get(`${s}.Mask`);
+      const cut: number[] = [];
+      for (const h of holes) for (let i = 1; i + 1 < h.length; i++) cut.push(h[0]!.x, h[0]!.y, h[i]!.x, h[i]!.y, h[i + 1]!.x, h[i + 1]!.y);
+      sheet(open, new THREE.MeshBasicMaterial(), null, OPEN);
+      sheet(cut, new THREE.MeshBasicMaterial(), null, HOLE);
+      sheet(copper, new THREE.MeshPhysicalMaterial({ color: flex ? col.flexTrace3d : col.trace3d, ...coat }), 0);
+      sheet(open, new THREE.MeshStandardMaterial({ color: flex ? col.flex3d : col.core3d, roughness: 0.8 }), OPEN);
+      sheet(copper, new THREE.MeshStandardMaterial({ color: col.gold3d, roughness: 0.3, metalness: 0.9 }), OPEN);
+      sheet(drawn?.get(`${s}.SilkS`), new THREE.MeshStandardMaterial({ color: col.silk3d, roughness: 0.7 }), 0);
     };
-    for (const p of pads) {
-      if (p.top) flat(p.pts, 0.02, gold);
-      if (p.bottom) flat(p.pts, -T - 0.02, gold);
+    side(true);
+    side(false);
+
+    // The plated walls of round holes.
+    if (barrels.length) {
+      const tube = new THREE.CylinderGeometry(1, 1, 1, 24, 1, true).rotateX(Math.PI / 2);
+      const walls = new THREE.InstancedMesh(tube, new THREE.MeshStandardMaterial({ color: col.gold3d, roughness: 0.35, metalness: 0.9, side: THREE.DoubleSide }), barrels.length);
+      const m = new THREE.Matrix4();
+      barrels.forEach((b, i) => walls.setMatrixAt(i, m.makeScale(b.r * 0.995, b.r * 0.995, T).setPosition(b.c.x, -b.c.y, -T / 2)));
+      this.group.add(walls);
     }
-    for (const n of doc.nodes.values()) {
-      if (n.type !== 'trace') continue;
-      const layer = String(engine.get(n.uid, 'layer')?.value ?? '');
-      const top = layer === app.copper[0];
-      if (!top && layer !== app.copper[app.copper.length - 1]) continue;
-      const a = vec(engine.get(n.uid, 'start')?.value);
-      const b = vec(engine.get(n.uid, 'end')?.value);
-      const w = Number(engine.get(n.uid, 'traceWidth')?.value ?? 0.25);
-      if (!a || !b) continue;
-      const len = Math.hypot(b.x - a.x, b.y - a.y);
-      const geo = new THREE.PlaneGeometry(len + w, w);
-      const m = new THREE.Mesh(geo, cuTop);
-      m.position.set((a.x + b.x) / 2, -(a.y + b.y) / 2, top ? 0.012 : -T - 0.012);
-      m.rotation.z = -Math.atan2(b.y - a.y, b.x - a.x);
-      if (!top) m.rotation.x = Math.PI;
-      this.group.add(m);
-    }
+
+    /** The marking on the top of a body, along its longer side. */
+    const mark = (text: string, t: Top): THREE.Mesh | null => {
+      const w = t.x1 - t.x0;
+      const h = t.y1 - t.y0;
+      const long = Math.max(w, h);
+      const short = Math.min(w, h);
+      if (!text || long < 2 || short < 1) return null;
+      const c = document.createElement('canvas');
+      c.width = 512;
+      c.height = Math.max(32, Math.round((512 * short) / long));
+      const g = c.getContext('2d')!;
+      const font = (px: number) => (g.font = `500 ${px}px ui-monospace, Menlo, monospace`);
+      font(100);
+      const px = Math.min(c.height * 0.34, (100 * c.width * 0.74) / g.measureText(text).width);
+      font(px);
+      g.fillStyle = col.marking3d;
+      g.textAlign = 'center';
+      g.textBaseline = 'middle';
+      g.fillText(text, c.width / 2, c.height / 2);
+      const map = new THREE.CanvasTexture(c);
+      map.colorSpace = THREE.SRGBColorSpace;
+      map.anisotropy = 8;
+      const m = new THREE.Mesh(new THREE.PlaneGeometry(long, short), new THREE.MeshStandardMaterial({ map, transparent: true, roughness: 0.7, polygonOffset: true, polygonOffsetFactor: -2, polygonOffsetUnits: -2 }));
+      m.position.set((t.x0 + t.x1) / 2, (t.y0 + t.y1) / 2, t.z + 0.01);
+      if (h > w) m.rotation.z = Math.PI / 2;
+      m.receiveShadow = true;
+      return m;
+    };
+    const solid = (m: THREE.Mesh) => ((m.castShadow = m.receiveShadow = true), m);
 
     // Component bodies.
     const body = new THREE.MeshStandardMaterial({ color: col.body3d, roughness: 0.6 });
@@ -232,29 +404,44 @@ export class Board3D {
         holder.matrixAutoUpdate = false;
         holder.matrix.set(m[0]!, m[1]!, m[2]!, m[3]!, m[4]!, m[5]!, m[6]!, m[7]!, m[8]!, m[9]!, m[10]!, m[11]!, 0, 0, 0, 1);
         if (ref.scale) holder.matrix.scale(new THREE.Vector3(...ref.scale));
-        for (const x of shape) holder.add(new THREE.Mesh(x.geo, x.mat));
-        this.group.add(holder);
+        for (const x of shape.parts) holder.add(solid(new THREE.Mesh(x.geo, x.mat)));
+        const label = shape.top && mark(markingOf(el), shape.top);
+        if (label) holder.add(label);
+        this.parts.add(holder);
       }
       if (shown) continue;
       const b = simpleBody(doc, engine, el, app.copper, T);
       if (!b) continue;
       const mat = /0201|0402|0603|0805|1206|chip|c_|r_/i.test(String(el.props.Footprint ?? '')) ? light : body;
-      const geo = new THREE.BoxGeometry(b.max[0] - b.min[0], b.max[1] - b.min[1], b.max[2] - b.min[2]);
-      const m = new THREE.Mesh(geo, mat);
+      const [w, d, h] = [0, 1, 2].map((i) => b.max[i]! - b.min[i]!) as [number, number, number];
+      const m = solid(new THREE.Mesh(new RoundedBoxGeometry(w, d, h, 2, Math.min(w, d, h) * 0.08), mat));
       m.position.set((b.min[0] + b.max[0]) / 2, (b.min[1] + b.max[1]) / 2, (b.min[2] + b.max[2]) / 2);
-      this.group.add(m);
+      this.parts.add(m);
+      if (at && b.min[2] > -T / 2 && mat === body) {
+        const label = mark(markingOf(el), { x0: b.min[0], y0: b.min[1], x1: b.max[0], y1: b.max[1], z: b.max[2] });
+        if (label) this.parts.add(label);
+      }
     }
 
+    let x0 = Infinity, y0 = Infinity, x1 = -Infinity, y1 = -Infinity;
+    for (const p of outline[0]!) (x0 = Math.min(x0, p.x)), (y0 = Math.min(y0, p.y)), (x1 = Math.max(x1, p.x)), (y1 = Math.max(y1, p.y));
+    const cx = (x0 + x1) / 2;
+    const cy = -(y0 + y1) / 2;
+    const size = Math.max(x1 - x0, y1 - y0);
+    this.size = size;
+    this.sun.position.set(cx - size * 0.7, cy + size * 0.9, size * 2);
+    this.sun.target.position.set(cx, cy, 0);
+    const cam = this.sun.shadow.camera;
+    cam.left = cam.bottom = -size * 0.95;
+    cam.right = cam.top = size * 0.95;
+    cam.near = size * 0.5;
+    cam.far = size * 4;
+    cam.updateProjectionMatrix();
+    this.ground.scale.set(size * 5, size * 5, 1);
+    this.ground.position.set(cx, cy, -T - Math.max(3, size * 0.05));
     if (!this.framed) {
-      let x0 = Infinity, y0 = Infinity, x1 = -Infinity, y1 = -Infinity;
-      for (const p of outline[0]!) (x0 = Math.min(x0, p.x)), (y0 = Math.min(y0, p.y)), (x1 = Math.max(x1, p.x)), (y1 = Math.max(y1, p.y));
-      const cx = (x0 + x1) / 2;
-      const cy = -(y0 + y1) / 2;
-      const size = Math.max(x1 - x0, y1 - y0);
       this.controls.target.set(cx, cy, 0);
       this.camera.position.set(cx + size * 0.3, cy - size * 1.6, size * 1.3);
-      this.camera.far = size * 20;
-      this.camera.updateProjectionMatrix();
       this.controls.update();
       this.framed = true;
     }

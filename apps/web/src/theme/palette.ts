@@ -146,12 +146,17 @@ const NAMES = {
   padInk: ['#111111', '#111111'],
 
   // ---- 3D view: the board's materials are the same in both; only what is around it changes
-  sky3d: ['#15171c', '#e6e9ef'],
+  sky3d: ['#15171c', '#dfe3ea'],
+  sky3dHigh: ['#2b2f38', '#fafbfd'],
   light3d: ['#ffffff', '#ffffff'],
-  mask3d: ['#1f6b3a', '#1f6b3a'],
+  mask3d: ['#07481f', '#07481f'],
+  core3d: ['#b5a36a', '#b5a36a'],
+  silk3d: ['#f3f3ee', '#f3f3ee'],
+  marking3d: ['#b9bdc6', '#b9bdc6'],
+  flexTrace3d: ['#dba04a', '#dba04a'],
   flex3d: ['#c98a2c', '#c98a2c'],
   gold3d: ['#d8b14a', '#d8b14a'],
-  trace3d: ['#2e8b57', '#2e8b57'],
+  trace3d: ['#0d6430', '#0d6430'],
   body3d: ['#23252b', '#23252b'],
   terminal3d: ['#c9b38a', '#c9b38a'],
 } satisfies Record<string, [string, string]>;
