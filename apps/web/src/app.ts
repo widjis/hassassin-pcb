@@ -112,6 +112,9 @@ export type Mode = 'select' | 'route' | 'draw' | 'measure';
 type Event = 'opened' | 'parts' | 'doc' | 'change' | 'selection' | 'layers' | 'rules' | 'query' | 'view' | 'inspect' | 'mode' | 'status' | 'drc' | 'space' | 'sheet' | 'collab' | 'presence' | 'comments';
 export type Space = 'layout' | 'schematic';
 
+/** Up to this many open connections, each is drawn large enough to be found on a routed board. */
+const FEW_OPEN = 25;
+
 const DEFAULT_HIDDEN = new Set(['paste', 'mask', 'adhesive', 'courtyard', 'fab', 'user']);
 const DELETABLE = new Set(['element', 'via', 'trace', 'line', 'arc', 'circle', 'polygon', 'rectangle', 'text', 'dimension', 'image', 'fill', 'zone']);
 
@@ -1618,7 +1621,9 @@ export class App {
     ctx.strokeStyle = col.ratsnest;
     ctx.beginPath();
     const coloured: typeof this.ratsnest.lines = [];
-    for (const l of this.ratsnest.lines) {
+    // Few left on a board that has copper: thin lines get lost on the pours, so each is drawn to be found.
+    const last = this.ratsnest.lines.length <= FEW_OPEN && this.ratsnest.lines.length > 0 && this.mode !== 'route' && [...this.doc!.nodes.values()].some((n) => n.type === 'trace');
+    for (const l of last ? [] : this.ratsnest.lines) {
       // While routing, the lines from the route's own copper give way to the live one (drawn by the router).
       if (this.mode === 'route' && this.route.replacesRat(l)) continue;
       if (this.netColors.has(l.net)) {
@@ -1641,6 +1646,20 @@ export class App {
       ctx.lineTo(b.x, b.y);
       ctx.stroke();
     }
+
+    if (last)
+      for (const [colour, extra] of [[col.ratsnestHalo, 3], [undefined, 0]] as const)
+        for (const l of this.ratsnest.lines) {
+          const a = S(l.a);
+          const b = S(l.b);
+          ctx.strokeStyle = colour ?? col.ratsnestOpen;
+          ctx.lineWidth = 2 + extra;
+          ctx.beginPath();
+          ctx.moveTo(a.x, a.y);
+          ctx.lineTo(b.x, b.y);
+          for (const q of [a, b]) ctx.moveTo(q.x + 6, q.y), ctx.arc(q.x, q.y, 6, 0, Math.PI * 2);
+          ctx.stroke();
+        }
 
     // DRC markers (unrouted connections are already shown by the ratsnest)
     if (this.drc) {

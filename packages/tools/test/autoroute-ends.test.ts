@@ -1,7 +1,7 @@
 /** Connections the router called made, or gave up on, because of what lies at their ends (docs/10, E5). */
 import { loadNativeClipperLibInstanceAsync, NativeClipperLibRequestedFormat } from 'js-angusj-clipper/universal/index.js';
 import { beforeAll, describe, expect, it } from 'vitest';
-import { computeRatsnest, padGeom, planAutoroute, pointInPolygon, runDrc } from '@hassassin/core';
+import { computeRatsnest, emptyPourOps, padGeom, planAutoroute, planCheckedRoute, pointInPolygon, runDrc } from '@hassassin/core';
 import { ensureGeometry, newProject, runTool, type Project } from '../src/index.ts';
 
 beforeAll(() => ensureGeometry(() => loadNativeClipperLibInstanceAsync(NativeClipperLibRequestedFormat.WasmOnly)));
@@ -94,5 +94,57 @@ describe('what lies at the ends of a connection', () => {
     expect(open(p, 'GND')).toBe(0);
     expect(r.vias).toBeGreaterThan(0);
     expect(runDrc(p.doc, p.engine, p.copper).violations.filter((v) => v.severity === 'error' && v.kind !== 'unrouted' && /trace|via/i.test(v.message))).toEqual([]);
+  });
+
+  it('pour last: with the pours emptied, ground is routed as traces, and the pours are put back', async () => {
+    const p = newProject('last');
+    for (let i = 0; i < 2; i++) await runTool(p, 'add_part', { kind: 'resistor', value: '1k', x: i * 20, y: 0 });
+    await net(p, 'GND', 'R1.1', 'R2.1');
+    await board(p, [{ ref: 'R1', x: 106, y: 110 }, { ref: 'R2', x: 124, y: 110 }]);
+    await runTool(p, 'set_rule', { target: 'net#GND', rule: 'pourLayers', value: 'F.Cu B.Cu' });
+    await runTool(p, 'refill_pours', {});
+    const fills = () => JSON.stringify([...p.doc.nodes.values()].filter((n) => n.type === 'fill').map((n) => n.data?.fills));
+    const before = fills();
+    // The pour joins both pads already: routed over it, there is nothing to do.
+    expect(planCheckedRoute(p.doc, p.engine, p.copper, {}, { pourLast: false }).report.routed).toHaveLength(0);
+    const plan = planCheckedRoute(p.doc, p.engine, p.copper, {}, { pourLast: true });
+    expect(plan.report.routed.map((r) => r.net)).toEqual(['GND']);
+    expect(fills()).toBe(before);
+  });
+
+  it('an inner-layer pour is a plane and stays while routing', () => {
+    const p = newProject('plane');
+    const fills = { 'F.Cu': [1], 'In1.Cu': [2], 'B.Cu': [3] };
+    const root = [...p.doc.nodes.values()].find((n) => !n.parent)!;
+    p.history.apply('Pour', [{ op: 'add', parent: root.uid, index: 0, tree: { nodes: [{ uid: 'f1', type: 'fill', name: '', parent: root.uid, children: [], props: {}, rules: [], data: { fills } }] } }]);
+    expect(emptyPourOps(p.doc, ['F.Cu', 'In1.Cu', 'In2.Cu', 'B.Cu'])).toEqual([{ op: 'setData', uid: 'f1', key: 'fills', value: { 'In1.Cu': [2] } }]);
+  });
+});
+
+describe('the DRC finds what is not visible on the board', () => {
+  it('an open connection names its two pads; a net that goes a long way round is a warning', async () => {
+    const p = newProject('found');
+    for (let i = 0; i < 2; i++) await runTool(p, 'add_part', { kind: 'resistor', value: '1k', x: i * 20, y: 0 });
+    await net(p, 'A', 'R1.1', 'R2.1');
+    await board(p, [{ ref: 'R1', x: 106, y: 103 }, { ref: 'R2', x: 110, y: 103 }]);
+    const of = (kind: string) => runDrc(p.doc, p.engine, p.copper).violations.filter((v) => v.kind === kind);
+    const v = of('unrouted')[0]!;
+    expect(v.message).toMatch(/R1\.1/);
+    expect(v.message).toMatch(/R2\.1/);
+    expect([...v.uids].sort()).toEqual([pad(p, 'R1.1').uid, pad(p, 'R2.1').uid].sort());
+    const [a, b] = ['R1.1', 'R2.1'].map((x) => padGeom(p.doc, p.engine, pad(p, x), p.copper)!.center) as [{ x: number; y: number }, { x: number; y: number }];
+    const draw = (pts: { x: number; y: number }[]) => {
+      const parent = [...p.doc.nodes.values()].find((n) => n.type === 'net' && n.name === 'A')!.uid;
+      p.history.apply('Draw', pts.slice(1).map((q, i) => ({ op: 'add' as const, parent, index: 0, tree: { nodes: [{ uid: `t${pts.length}${i}`, type: 'trace' as const, name: '', parent, children: [], props: {}, rules: [{ name: 'start', value: pts[i]! }, { name: 'end', value: q }, { name: 'layer', value: 'F.Cu' }] }] } })));
+      p.engine.recompute();
+    };
+    draw([a, { x: a.x, y: 116 }, { x: b.x, y: 116 }, b]);
+    expect(of('unrouted')).toEqual([]);
+    expect(of('detour').map((x) => x.severity)).toEqual(['warning']);
+    await runTool(p, 'autoroute', {});
+    for (const n of [...p.doc.nodes.values()].filter((x) => x.type === 'trace')) p.history.apply('Off', [{ op: 'remove', uid: n.uid }]);
+    p.engine.recompute();
+    draw([a, b]);
+    expect(of('detour')).toEqual([]);
   });
 });

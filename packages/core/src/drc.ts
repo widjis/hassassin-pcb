@@ -6,7 +6,7 @@ import { unverifiedParts } from './partStatus.ts';
 import { nonThroughVias } from './viaSpan.ts';
 import type { Doc, Vec2 } from './model.ts';
 import type { StyleEngine } from './style.ts';
-import { boxValid, dist, pointInPolygon, segSegDist, segSegMid, type BBox } from './geom.ts';
+import { boxValid, dist, distToSegment, pointInPolygon, segSegDist, segSegMid, type BBox } from './geom.ts';
 import { boardOutline, clearanceFor, collectCopper, inArea, onBoard, type CopperShape } from './copper.ts';
 import { cutoutProblems } from './cutouts.ts';
 import { keepoutHits } from './keepout.ts';
@@ -39,6 +39,7 @@ export type ViolationKind =
   | 'holeToHole'
   | 'danglingTrace'
   | 'unusedVia'
+  | 'detour'
   | 'partNotVerified';
 
 export const VIOLATION_LABEL: Record<ViolationKind, string> = {
@@ -61,6 +62,7 @@ export const VIOLATION_LABEL: Record<ViolationKind, string> = {
   holeToHole: 'Holes too close',
   danglingTrace: 'Trace with an unconnected end',
   unusedVia: 'Via not connected on two layers',
+  detour: 'Trace takes a long way round',
   partNotVerified: 'Part not verified',
 };
 
@@ -321,9 +323,18 @@ export function runDrc(doc: Doc, engine: StyleEngine, copper: string[], opts: Dr
 
   // ---- unrouted ----
   const rn = opts.ratsnest ?? computeRatsnest(doc, engine, copper);
+  /** The pad an open connection starts at, by name (U1.10); other copper by its kind and layer. */
+  const endOf = (net: string, q: Vec2, on?: string[]): { uid?: string; name: string } => {
+    const here = all.filter((s) => s.net === net && (!on || on.includes(s.layer)) && s.kind !== 'fill' && (s.kind === 'pad' ? s.areas.some((a) => inArea(q, a)) : s.edges.some(([a, b, w]) => distToSegment(q, a, b) <= w + EPS)));
+    const pad = here.find((s) => s.kind === 'pad');
+    const n = pad && doc.nodes.get(pad.uid);
+    if (n) return { uid: n.uid, name: `${(n.parent && doc.nodes.get(n.parent)?.name) || '?'}.${n.name}` };
+    return { ...(here[0] ? { uid: here[0].uid } : {}), name: `${here[0]?.kind ?? 'pour'}${on?.length === 1 ? ` on ${on[0]}` : ''}` };
+  };
   for (const l of rn.lines) {
+    const [a, b] = [endOf(l.net, l.a, l.aLayers), endOf(l.net, l.b, l.bLayers)];
     push(
-      { kind: 'unrouted', severity: 'error', at: { x: (l.a.x + l.b.x) / 2, y: (l.a.y + l.b.y) / 2 }, uids: [], message: `${l.net}: ${L(dist(l.a, l.b))} still to route` },
+      { kind: 'unrouted', severity: 'error', at: { x: (l.a.x + l.b.x) / 2, y: (l.a.y + l.b.y) / 2 }, uids: [a.uid, b.uid].filter((u) => u !== undefined), message: `${l.net}: ${a.name} to ${b.name}, ${L(dist(l.a, l.b))} still to route` },
       `unrouted:${l.net}:${l.a.x.toFixed(3)},${l.a.y.toFixed(3)}:${l.b.x.toFixed(3)},${l.b.y.toFixed(3)}`,
     );
   }

@@ -24,7 +24,7 @@ const STAGE_WORK: Record<AiStage, string> = {
   requirements: 'Complete the requirements with set_spec: ask the user about essentials that are missing (one short list of questions), propose values for the fields they left to you, and say which values are your proposals. Choose the main blocks and the key parts to use (research them with the web tools if they are on), but do not draw the schematic yet.',
   schematic: 'Draw the schematic block by block with real or generic parts, wire it, finish it (compact_blocks, tidy_wires, group boxes, sheet frame) and make run_erc clean. Do not place parts on the board yet.',
   components: 'Give every part a real footprint and a manufacturer part number within the project\'s limits (distributors, package sizes, budget), with price and stock where known; never invent part numbers. Then update_pcb so the board has every part.',
-  layout: 'Set the board outline, place the parts, route the board and fill the pours, until run_drc has no errors and nothing is unrouted.',
+  layout: 'Set the board outline, place the parts, route every net (ground included), finish what run_drc still lists as unrouted, and only then fill the pours and check again, until run_drc has no errors and nothing is unrouted.',
   review: 'Review the whole design (decoupling, current capacity, thermal, ESD, manufacturability, the limits) and list the findings by severity, fixing what is clearly wrong after saying so.',
 };
 

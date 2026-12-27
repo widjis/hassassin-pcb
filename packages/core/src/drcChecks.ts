@@ -1,6 +1,6 @@
 /**
  * More DRC checks (docs/05-pcb-improvements.md, P12): courtyard overlap, silkscreen over pads, annular ring,
- * hole-to-hole distance, traces with an unconnected end and vias connected on fewer than two layers. Each
+ * hole-to-hole distance, traces with an unconnected end, vias connected on fewer than two layers, and nets that run far longer than their pads are apart. Each
  * limit is a layout rule (annularRingMin, holeToHoleMin, silkClearance), as for the other checks. The checks
  * follow the descriptions of KiCad 8's design rule checks in its manual (Board Setup > Violation Severity);
  * the method is our own.
@@ -19,7 +19,7 @@ import { boardTextStrokes } from './strokeFont.ts';
 /** A violation found here, in the shape `runDrc` reports (it adds the id when none is given). */
 export interface FoundViolation {
   id?: string;
-  kind: 'courtyardOverlap' | 'silkOverPad' | 'maskBridge' | 'annularRing' | 'holeToHole' | 'danglingTrace' | 'unusedVia';
+  kind: 'courtyardOverlap' | 'silkOverPad' | 'maskBridge' | 'annularRing' | 'holeToHole' | 'danglingTrace' | 'unusedVia' | 'detour';
   severity: 'error' | 'warning';
   message: string;
   at: Vec2;
@@ -475,9 +475,58 @@ function danglingChecks(doc: Doc, engine: StyleEngine, shapes: CopperShape[]): F
   return v;
 }
 
+// ---------------------------------------------------------------- long way round
+
+/** A net's traces may be this many times as long as its pads are apart, and this much longer (mm), before it is told. */
+const DETOUR_FACTOR = 3;
+const DETOUR_MORE = 20;
+
+/** Nets without a pour whose traces run far longer than their pads are apart: connected, but round the board. */
+function detourChecks(shapes: CopperShape[]): FoundViolation[] {
+  const nets = new Map<string, { pads: Map<string, Vec2>; traces: { uid: string; len: number; at: Vec2; layer: string }[]; poured: boolean }>();
+  for (const s of shapes) {
+    if (s.net === null) continue;
+    let n = nets.get(s.net);
+    if (!n) nets.set(s.net, (n = { pads: new Map(), traces: [], poured: false }));
+    if (s.kind === 'fill') n.poured = true;
+    else if (s.kind === 'pad') n.pads.set(s.uid, { x: (s.box.minX + s.box.maxX) / 2, y: (s.box.minY + s.box.maxY) / 2 });
+    else if (s.kind === 'trace') {
+      const len = s.edges.reduce((t, [a, b]) => t + Math.hypot(b.x - a.x, b.y - a.y), 0);
+      const [a, b] = s.edges[Math.floor(s.edges.length / 2)] ?? [s.probe, s.probe];
+      n.traces.push({ uid: s.uid, len, at: { x: (a.x + b.x) / 2, y: (a.y + b.y) / 2 }, layer: s.layer });
+    }
+  }
+  const v: FoundViolation[] = [];
+  for (const [net, n] of nets) {
+    if (n.poured || n.pads.size < 2) continue;
+    const length = n.traces.reduce((t, x) => t + x.len, 0);
+    if (length <= DETOUR_MORE) continue;
+    // The shortest tree over the pads (Prim), straight lines.
+    const rest = [...n.pads.values()];
+    const near = rest.map((q) => Math.hypot(q.x - rest[0]!.x, q.y - rest[0]!.y));
+    const done = rest.map((_, i) => i === 0);
+    let direct = 0;
+    for (let k = 1; k < rest.length; k++) {
+      let pick = -1;
+      for (let i = 0; i < rest.length; i++) if (!done[i] && (pick < 0 || near[i]! < near[pick]!)) pick = i;
+      done[pick] = true;
+      direct += near[pick]!;
+      for (let i = 0; i < rest.length; i++) near[i] = Math.min(near[i]!, Math.hypot(rest[i]!.x - rest[pick]!.x, rest[i]!.y - rest[pick]!.y));
+    }
+    if (length <= DETOUR_FACTOR * direct || length - direct <= DETOUR_MORE) continue;
+    const longest = n.traces.reduce((a, b) => (b.len > a.len ? b : a));
+    v.push({
+      id: `detour:${net}`,
+      kind: 'detour', severity: 'warning', layer: longest.layer, at: longest.at, uids: n.traces.map((t) => t.uid), actual: length, required: direct,
+      message: `${net} takes a long way round: ${L(length)} of trace for pads ${L(direct)} apart`,
+    });
+  }
+  return v;
+}
+
 // ---------------------------------------------------------------- all
 
 /** The P12 checks. `shapes` are the board's copper as `runDrc` collected it (pours included). */
 export function moreDrcChecks(doc: Doc, engine: StyleEngine, copper: string[], shapes = collectCopper(doc, engine, copper)): FoundViolation[] {
-  return [...courtyardChecks(doc, engine), ...silkChecks(doc, engine, shapes, copper), ...maskChecks(doc, engine, copper), ...annularChecks(doc, engine, shapes), ...holeChecks(doc, engine, shapes), ...danglingChecks(doc, engine, shapes)];
+  return [...courtyardChecks(doc, engine), ...silkChecks(doc, engine, shapes, copper), ...maskChecks(doc, engine, copper), ...annularChecks(doc, engine, shapes), ...holeChecks(doc, engine, shapes), ...danglingChecks(doc, engine, shapes), ...detourChecks(shapes)];
 }

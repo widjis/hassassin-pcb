@@ -60,8 +60,13 @@ used to edit. The CLI accepts the same links: `pnpm hassassin run-drc "http://�
 ### Suggested flow for agents
 
 `project_status` → `set_spec` → `place_part` / `add_part` → `connect_pins` / `add_power` / `add_label` →
-`run_erc` → `update_pcb` → `set_board_outline` → `auto_place` / `move_part` → `autoroute` / `route` →
-`set_rule` / `refill_pours` → `run_drc` → `export_fab`.
+`run_erc` → `update_pcb` → `set_board_outline` → `set_rule` → `auto_place` / `move_part` → `autoroute` / `route` →
+`run_drc` until nothing is unrouted → `refill_pours` → `run_drc` → `export_fab`.
+
+Pours come last. A pour made at the start hides connections that are still open, and later traces cut it.
+Route every net, ground included; `run_drc` lists each open connection with its two pads (`unrouted`) and nets
+that run far longer than their pads are apart (`detour`). A pour on an inner layer is a plane and is there from
+the start. The assistant in the app and the MCP server tell their agents the same.
 
 Schematic style the built-in agent follows (and other agents should too): connect parts with wires,
 use a power symbol for every ground and supply connection, and keep net labels for signals that run

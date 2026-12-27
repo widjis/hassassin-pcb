@@ -71,6 +71,9 @@ const NAMES = {
   padText: ['#ffffff', '#ffffff'],
   padTextHalo: ['#000000b3', '#000000b3'],
   ratsnest: ['#ebf0ffb3', '#303a50b3'],
+  /** The last open connections of a board that is nearly routed, and the edge that keeps them apart from copper. */
+  ratsnestOpen: ['#ffe14d', '#ffe14d'],
+  ratsnestHalo: ['#10131a', '#10131a'],
   ratsnestLive: ['#fffffff2', '#10131af2'],
   drcError: ['#ff5a5af2', '#c0201ef2'],
   drcWarning: ['#ffc83cf2', '#9a6200f2'],

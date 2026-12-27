@@ -301,6 +301,20 @@ all of them pass.
     37 and 481. So on solar the board routes about as well either way, and on the lamp the eyes cost 4 vias and 10 % copper. What
     is still open is mostly ground, and pins of the charger U1; the router reports no free path for them. That the parts there
     are packed too close is likely but not checked.
+  - *Open connections made visible, pours last, 2026-12-27* (asked for by the owner while looking at `with` 2).
+    - A thin line for an open connection got lost on the pours. The last 25 or fewer are now drawn in yellow with a dark edge
+      and a ring at each end. The DRC names the two pads of each (`unrouted`) and selects them.
+    - New DRC warning `detour`: a net without a pour whose traces are more than three times as long as its pads are apart, and
+      more than 20 mm longer. It found the switching node SW2 of `with` 2: 60 mm of trace for pads 7.5 mm apart.
+    - If something stays open, the router routes the board a second time with the outer pours emptied, so ground is routed as
+      traces and the pours come last, and keeps the result with fewer open. Pours last on every board was tried and
+      dropped: on the `mcu` fixture two connections and the order of a bus were lost. Same machine, open before → now:
+      `with` 1 3 → 2, `with` 2 5 → 5, `with` 3 6 → 4, DRC errors 0. The second routing takes longer (77 to 150 s with three
+      boards at once). The lamp routes completely, as before.
+    - Agents (in the app, over MCP, docs/03) are told: route every net first, ground included, read what is open from the
+      DRC, pour last, check again, and never call a board routed from a picture.
+    - `with` 2 can be routed completely: one of several tries reached 0 open with 0 DRC errors and SW2 at 9.6 mm. The router does
+      not find that by itself yet.
 
 ### Milestone EM3 — eyes that look
 
