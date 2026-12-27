@@ -7,7 +7,8 @@ import type { Vec2 } from '@hassassin/core';
 
 export type Tris = number[];
 
-const circleSegments = (r: number) => Math.max(10, Math.min(48, Math.ceil(r * 24)));
+/** Enough sides that no chord is more than 2 µm inside the circle: round at any zoom a board is worked on. */
+const circleSegments = (r: number) => Math.max(16, Math.min(96, Math.ceil(Math.PI / Math.acos(1 - Math.min(0.5, 0.002 / Math.max(r, 0.004))))));
 
 export function circle(out: Tris, c: Vec2, r: number): void {
   if (!(r > 0)) return;
