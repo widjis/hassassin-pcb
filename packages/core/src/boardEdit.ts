@@ -65,7 +65,7 @@ export function flipPartOps(doc: Doc, engine: StyleEngine, uid: string): Op[] {
 }
 
 /**
- * Parts flipped by versions before 0.4 were mirrored left to right, with a rotation that was 180° off the one
+ * Parts flipped by versions before 0.5 were mirrored left to right, with a rotation that was 180° off the one
  * KiCad, placement machines and 3D models use. Seen by comparing the pads with the footprint; such a part gets
  * the usual form and stays exactly where it is. Returns how many there were.
  */

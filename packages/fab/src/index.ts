@@ -12,6 +12,7 @@ export { copperGerber, graphicsGerber, padLayerGerber } from './gerber.ts';
 export { collectHoles } from '@hassassin/core';
 export { excellon } from './excellon.ts';
 export { meshStep, type StepMesh } from './stepMesh.ts';
+export { LEAD_KINDS, MODEL_COLOURS, partModelStep, type LeadKind, type ModelSolid, type PartModelResult, type PartModelSpec } from './partModel.ts';
 export { boardStep, type StepBoardOptions, type StepBoardResult } from './stepBoard.ts';
 
 export interface FabFile {

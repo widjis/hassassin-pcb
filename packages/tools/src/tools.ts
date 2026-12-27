@@ -9,6 +9,8 @@ import {
   updateFromLibraryOps,
   extractNetlist as netlistOf,
   mapFills,
+  kicadModelPath,
+  footprintFromElement,
   movablePoints,
   rotationAbout,
   selectionCentre,
@@ -254,9 +256,9 @@ import {
   groupBoxAround,
   sheetBlocks,
 } from '@hassassin/core';
-import { buildFab, FabRefused, fabZip, zip } from '@hassassin/fab';
+import { buildFab, FabRefused, fabZip, LEAD_KINDS, MODEL_COLOURS, partModelStep, zip, type PartModelResult, type PartModelSpec } from '@hassassin/fab';
 import { KICAD_MODELS, modelsOf, projectModels, type Vec3 } from '@hassassin/core';
-import { boardStepFile, readModel } from './models.ts';
+import { boardStepFile, readModel, storeModelOps } from './models.ts';
 import { computeGates, SPEC_FIELDS, type Spec } from './gates.ts';
 import { aiFlowOf, limitsOf, nextStage, STAGE_TITLES, type AiFlow } from './aiFlow.ts';
 import { choiceKey, chooseOps, limitBreaks, type ChoiceCandidate, type ChoiceOffer, type PartChoice } from './partChoice.ts';
@@ -3388,6 +3390,71 @@ export const TOOLS: ToolDef[] = [
       const value = given === 'auto' ? null : given === 'none' ? [] : [{ file, ...(offset ? { offset } : {}), ...(rotate ? { rotate } : {}) }];
       apply(p, `3D model of ${ref}`, [{ op: 'setData', uid: el.uid, key: 'models', value }]);
       return { ref, models: modelsOf(p.doc.nodes.get(el.uid)!).models };
+    },
+  },
+  {
+    name: 'create_part_model',
+    description: `LAST RESORT: make a 3D model of a placed part from the sizes in its datasheet, when there is none elsewhere. First look for a ready one: the part's own (compare in the 3D view), search_footprints for the same package in KiCad's library and set_part_model with that name (models have the footprint's name), or the maker's STEP file. Refused while the part has a model that can be read, unless replace: true. Read every size from the package drawing (get_datasheet, or the PDF the user gives) and name the page or figure in source; never guess a size: ask, or leave the part as a box. Sizes in mm.
+body: {w (along x), d (along y), h (highest point above the board, the maximum height), standoff (A1), diameter (round body instead of w, d), x, y (middle, when it is not the footprint's), colour}. leads: {kind, span (tip to tip along x), spanY (along y), length (L), width (b), thickness (c), below (pins, below the board top)}; they stand where the footprint has its pads. Kinds: gullwing (SOIC, QFP, SOT), nolead (QFN, DFN, LGA), chip (two end caps), ball (BGA; width = ball diameter), pin (through-hole), none. ep: {w, d} exposed pad. solids: extra shapes for connectors, modules, coils: [{shape: box | cylinder | prism, x, y (middle; y down as in the footprint), z (lowest point above the board), w, d, h, diameter, axis (x, y, z), points (prism outline), colour}]. Colours: ${Object.keys(MODEL_COLOURS).join(', ')}.
+The answer lists problems (leads that miss their pads: a size or the footprint is wrong, check both against the drawing) and what was assumed; tell the user both. The model is kept in the project as a STEP file.`,
+    mutates: true,
+    input: {
+      type: 'object',
+      properties: {
+        ref: { type: 'string' },
+        source: { type: 'string', description: 'Datasheet and page or figure, e.g. "TI SLUSC51 p. 34, package RQM"' },
+        body: { type: 'object' },
+        leads: { type: 'object', description: `{kind: ${LEAD_KINDS.join(' | ')}, span, spanY, length, width, thickness, below}` },
+        ep: { type: 'object' },
+        solids: { type: 'array', items: { type: 'object' } },
+        pin1: { type: 'boolean', description: 'Dot at pin 1 (default: with more than two leads)' },
+        name: { type: 'string', description: 'Name of the file (default: part number or value)' },
+        refs: { type: 'array', items: { type: 'string' }, description: 'More parts that take the same model' },
+        replace: { type: 'boolean' },
+      },
+      required: ['ref', 'source'],
+    },
+    run: async (p, a, ctx) => {
+      const ref = str(a.ref, 'ref');
+      const parts = [ref, ...(Array.isArray(a.refs) ? a.refs.map(String) : [])].filter((r, i, all) => all.indexOf(r) === i).map((r) => {
+        const el = [...p.doc.nodes.values()].find((n) => n.type === 'element' && n.name === r);
+        if (!el) throw new ToolError(`No part ${r} on the board`);
+        return el;
+      });
+      const el = parts[0]!;
+      const lib = libOf(ctx);
+      if (a.replace !== true) for (const e of parts) for (const m of modelsOf(e).models) if (await readModel(p.doc, lib, m.file)) throw new ToolError(`${e.name} has a 3D model already (${m.file.replace(/^.*[\\/]/, '')}). Give replace: true only when it is wrong.`);
+      const same = parts.find((e) => String(e.props.Footprint ?? '') !== String(el.props.Footprint ?? ''));
+      if (same) throw new ToolError(`${same.name} has another footprint than ${ref}: make its model on its own.`);
+      const fp = footprintFromElement(p.doc, p.engine, el.uid, p.copper)!;
+      const name = (typeof a.name === 'string' && a.name.trim() ? a.name.trim() : String(el.props.MPN || el.props.Value || String(el.props.Footprint ?? '').split(':').pop() || ref)).replace(/\.(step|stp)$/i, '').replace(/[^\w.+-]+/g, '_');
+      const obj = (v: unknown, k: string) => {
+        if (v === undefined) return undefined;
+        if (!v || typeof v !== 'object') throw new ToolError(`${k} must be an object`);
+        return v;
+      };
+      const spec = { name, source: typeof a.source === 'string' ? a.source : '', body: obj(a.body, 'body'), leads: obj(a.leads, 'leads'), ep: obj(a.ep, 'ep'), solids: obj(a.solids, 'solids'), ...(typeof a.pin1 === 'boolean' ? { pin1: a.pin1 } : {}) } as PartModelSpec;
+      let made: PartModelResult;
+      try {
+        made = partModelStep(spec, fp);
+      } catch (e) {
+        throw new ToolError((e as Error).message);
+      }
+      const { file, ops } = await storeModelOps(`${name}.step`, made.text);
+      apply(p, `3D model of ${parts.map((e) => e.name).join(', ')}`, [
+        ...ops,
+        // The sizes stay with it, so that it can be checked and made again.
+        { op: 'setMeta', key: `modelSpec:${name}.step`, value: JSON.parse(JSON.stringify(spec)) as Record<string, unknown> },
+        ...parts.map((e): Op => ({ op: 'setData', uid: e.uid, key: 'models', value: [{ file }] })),
+      ]);
+      const path = modelsOf({ ...el, data: {} }).models.map((m) => kicadModelPath(m.file)).find(Boolean);
+      const installed = await lib.getModel('Resistor_SMD.3dshapes/R_0603_1608Metric.step');
+      return {
+        file, parts: parts.map((e) => e.name), size: made.size, leads: made.leads,
+        ...(made.assumed.length ? { assumed: made.assumed } : {}),
+        ...(made.problems.length ? { problems: made.problems.slice(0, 12) } : {}),
+        ...(!installed && path ? { note: `KiCad's 3D library is not on this computer, so it was not looked at. It may have ${path}.` } : {}),
+      };
     },
   },
   {

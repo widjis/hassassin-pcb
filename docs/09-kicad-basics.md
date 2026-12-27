@@ -376,6 +376,14 @@ all of them pass.
   - *Not done*: VRML models (the STEP file of the same name is taken); a scale set for a model shows in the 3D
     view but not in the STEP file, which says so; vias, copper and legend are not in the STEP file; a model
     kept in the project has no path for a KiCad board file, which is reported.
+  - *Parts without a model (asked by the owner, built 2026-12-27)*: `create_part_model`, and "Make from
+    datasheet sizes…" where a part's model is chosen. It is the last resort, after the library, KiCad's own
+    models and the maker's STEP file, and it is refused while the part has a model that can be read. Body
+    and leads by kind (bent leads, flat terminals, end caps, balls, pins) with the leads where the footprint
+    has its pads, and free boxes, cylinders and prisms for connectors and modules. The datasheet page has to
+    be named; missing sizes are asked for, assumed ones are listed, and leads that miss their pads are
+    reported. The STEP file and its sizes are kept in the project. Plain solids without rounding or marking.
+    A SOIC-8 made this way is as large as KiCad's within 0.35 mm, and KiCad reads the file.
 - [x] **K14. Dimensions, pictures and DXF.** Dimension lines that follow what they measure, a picture turned
   into silkscreen, and a board outline from a DXF file; K3's list gets shorter. Acceptance: a dimension and
   a picture survive KiCad → Hassassin → KiCad; a DXF outline has the size of its drawing.

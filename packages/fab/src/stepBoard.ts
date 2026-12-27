@@ -58,17 +58,23 @@ const q = (s: string) => `'${s.replace(/\\/g, '\\\\').replace(/'/g, "''").replac
 const show = (v: StepValue): string =>
   v === null ? '$' : v instanceof Ref ? `#${v.id}` : Array.isArray(v) ? `(${v.map(show).join(',')})` : typeof v === 'number' ? (Number.isInteger(v) ? `${v}.` : String(v).toUpperCase()) : typeof v === 'string' ? (/^\.[A-Z_0-9]+\.$/.test(v) ? v : `'${v.replace(/'/g, "''")}'`) : `${v.type}(${v.args.map(show).join(',')})`;
 
-class Out {
+export class Out {
   lines: string[] = [];
+  /** Where what is written now stands; null for the file's own axes. */
+  frame: Placement | null = null;
   last = 0;
   add(text: string): string {
     this.lines.push(`#${++this.last}=${text};`);
     return `#${this.last}`;
   }
-  pt(p: Vec3) {
+  pt(q: Vec3) {
+    const m = this.frame;
+    const p = m ? [0, 4, 8].map((i) => m[i]! * q[0] + m[i + 1]! * q[1] + m[i + 2]! * q[2] + m[i + 3]!) : q;
     return this.add(`CARTESIAN_POINT('',(${p.map(r).join(',')}))`);
   }
-  dir(p: Vec3) {
+  dir(q: Vec3) {
+    const m = this.frame;
+    const p = m ? [0, 4, 8].map((i) => m[i]! * q[0] + m[i + 1]! * q[1] + m[i + 2]! * q[2]) : q;
     return this.add(`DIRECTION('',(${p.map(r).join(',')}))`);
   }
   axis(o: Vec3, z: Vec3, x: Vec3) {
@@ -94,7 +100,7 @@ class Out {
 const twice = (p: Vec2[]) => p.reduce((s, a, i) => s + a.x * p[(i + 1) % p.length]!.y - p[(i + 1) % p.length]!.x * a.y, 0);
 
 /** A slab between two heights: rings with y up (the first is the outside), and round holes. */
-function slab(o: Out, rings: Vec2[][], holes: { c: Vec2; r: number }[], z0: number, z1: number): string {
+export function slab(o: Out, rings: Vec2[][], holes: { c: Vec2; r: number }[], z0: number, z1: number): string {
   const faces: string[] = [];
   const top: string[] = [];
   const bottom: string[] = [];
@@ -133,13 +139,23 @@ function slab(o: Out, rings: Vec2[][], holes: { c: Vec2; r: number }[], z0: numb
   return o.add(`MANIFOLD_SOLID_BREP('',${o.add(`CLOSED_SHELL('',(${faces.join(',')}))`)})`);
 }
 
-export function boardStep(doc: Doc, engine: StyleEngine, opts: StepBoardOptions): StepBoardResult {
-  const outline = boardOutline(doc, engine).loops;
-  if (!outline[0]) throw new Error('The board has no closed outline on Edge.Cuts, so it has no shape to write.');
-  if (!hasClipper()) throw new Error('The geometry engine is not loaded yet.');
-  const thickness = stackupOf(doc, opts.copper).thickness;
-  const warnings: string[] = [];
-  const o = new Out();
+/** An upright cylinder. */
+export function rod(o: Out, c: Vec2, radius: number, z0: number, z1: number): string {
+  const [a, b]: Vec3[] = [[c.x + radius, c.y, z0], [c.x + radius, c.y, z1]];
+  const [va, vb] = [o.vertex(a!), o.vertex(b!)];
+  const round = (v: string, z: number) => o.add(`EDGE_CURVE('',${v},${v},${o.add(`CIRCLE('',${o.axis([c.x, c.y, z], [0, 0, 1], [1, 0, 0])},${r(radius)})`)},.T.)`);
+  const [ea, eb] = [round(va, z0), round(vb, z1)];
+  const seam = o.line(va, vb, a!, b!);
+  const faces = [
+    o.face([o.loop([[ea, true], [seam, true], [eb, false], [seam, false]])], o.add(`CYLINDRICAL_SURFACE('',${o.axis([c.x, c.y, z0], [0, 0, 1], [1, 0, 0])},${r(radius)})`)),
+    o.face([o.loop([[eb, true]])], o.add(`PLANE('',${o.axis([c.x, c.y, z1], [0, 0, 1], [1, 0, 0])})`)),
+    o.face([o.loop([[ea, false]])], o.add(`PLANE('',${o.axis([c.x, c.y, z0], [0, 0, -1], [1, 0, 0])})`)),
+  ];
+  return o.add(`MANIFOLD_SOLID_BREP('',${o.add(`CLOSED_SHELL('',(${faces.join(',')}))`)})`);
+}
+
+/** What every file begins with: the kind of product, the units, and helpers for products and colours. */
+export function begin(o: Out) {
   const context = o.add("APPLICATION_CONTEXT('automotive_design')");
   o.add(`APPLICATION_PROTOCOL_DEFINITION('international standard','automotive_design',2000,${context})`);
   const forProduct = o.add(`PRODUCT_CONTEXT('',${context},'mechanical')`);
@@ -161,6 +177,32 @@ export function boardStep(doc: Doc, engine: StyleEngine, opts: StepBoardOptions)
     const side = o.add(`SURFACE_SIDE_STYLE('',(${o.add(`SURFACE_STYLE_FILL_AREA(${c})`)}))`);
     styles.push(o.add(`STYLED_ITEM('color',(${o.add(`PRESENTATION_STYLE_ASSIGNMENT((${o.add(`SURFACE_STYLE_USAGE(.BOTH.,${side})`)}))`)}),${solid})`));
   };
+  return { product, defined, paint, styles, space };
+}
+
+/** The whole file round its entities. */
+export const stepFileText = (o: Out, name: string, about: string, time?: string) => [
+  'ISO-10303-21;',
+  'HEADER;',
+  `FILE_DESCRIPTION((${q(about)}),'2;1');`,
+  `FILE_NAME(${q(`${name}.step`)},'${(time ?? new Date().toISOString()).slice(0, 19)}',(''),(''),'Hassassin PCB','Hassassin PCB','');`,
+  "FILE_SCHEMA(('AUTOMOTIVE_DESIGN { 1 0 10303 214 1 1 1 1 }'));",
+  'ENDSEC;',
+  'DATA;',
+  ...o.lines,
+  'ENDSEC;',
+  'END-ISO-10303-21;',
+  '',
+].join('\n');
+
+export function boardStep(doc: Doc, engine: StyleEngine, opts: StepBoardOptions): StepBoardResult {
+  const outline = boardOutline(doc, engine).loops;
+  if (!outline[0]) throw new Error('The board has no closed outline on Edge.Cuts, so it has no shape to write.');
+  if (!hasClipper()) throw new Error('The geometry engine is not loaded yet.');
+  const thickness = stackupOf(doc, opts.copper).thickness;
+  const warnings: string[] = [];
+  const o = new Out();
+  const { product, defined, paint, styles, space } = begin(o);
 
   interface Shape {
     def: string;
@@ -262,19 +304,7 @@ export function boardStep(doc: Doc, engine: StyleEngine, opts: StepBoardOptions)
   });
   o.add(`MECHANICAL_DESIGN_GEOMETRIC_PRESENTATION_REPRESENTATION('',(${styles.join(',')}),${space})`);
 
-  const text = [
-    'ISO-10303-21;',
-    'HEADER;',
-    `FILE_DESCRIPTION((${q(`${opts.name}: board with parts`)}),'2;1');`,
-    `FILE_NAME(${q(`${opts.name}.step`)},'${(opts.time ?? new Date().toISOString()).slice(0, 19)}',(''),(''),'Hassassin PCB','Hassassin PCB','');`,
-    "FILE_SCHEMA(('AUTOMOTIVE_DESIGN { 1 0 10303 214 1 1 1 1 }'));",
-    'ENDSEC;',
-    'DATA;',
-    ...o.lines,
-    'ENDSEC;',
-    'END-ISO-10303-21;',
-    '',
-  ].join('\n');
+  const text = stepFileText(o, opts.name, `${opts.name}: board with parts`, opts.time);
   return { text, withModel, asBox, leftOut, warnings };
 }
 

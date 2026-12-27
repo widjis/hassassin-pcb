@@ -4,6 +4,7 @@ import { readModel, storeModelOps } from '@hassassin/tools';
 import type { App } from '../app.ts';
 import { library } from '../library.ts';
 import { h } from './dom.ts';
+import { openMakeModel } from './makeModel.ts';
 
 const short = (file: string) => file.replace(/^project:/, '').replace(/^.*[\\/]/, '');
 
@@ -36,6 +37,7 @@ export function partModelForm(app: App, el: DocNode): HTMLElement {
   for (const n of app.doc ? projectModels(app.doc) : []) if (m?.file !== `project:${n}` || guessed) add(`project:${n}`, n);
   add('path', 'KiCad library file…');
   add('file', 'STEP file…');
+  add('make', 'Make from datasheet sizes…');
   add('none', 'Plain box');
   from.value = guessed ? 'auto' : m ? 'own' : 'none';
   const shown = from.value;
@@ -45,6 +47,7 @@ export function partModelForm(app: App, el: DocNode): HTMLElement {
     if (v === 'auto') return set(`3D model of ${el.name}`, null);
     if (v === 'none') return set(`3D model of ${el.name}`, []);
     if (v === 'file') return pick.click();
+    if (v === 'make') return openMakeModel(app, el);
     if (v.startsWith('project:')) return set(`3D model of ${el.name}`, [{ file: v }]);
     if (v === 'path') {
       const now = m ? (kicadModelPath(m.file) ?? '') : '';

@@ -40,6 +40,7 @@ const POSITIONAL: Record<string, string[]> = {
   move_part: ['ref', 'x', 'y', 'rotation'],
   route: ['from', 'to'],
   add_dimension: ['from', 'to'],
+  create_part_model: ['ref', 'source'],
   compare_library: ['refs'],
   update_from_library: ['refs'],
   group: ['targets'],

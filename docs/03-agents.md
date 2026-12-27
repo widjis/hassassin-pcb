@@ -127,6 +127,7 @@ between blocks.
 | export_parts | writes a file | The table of parts as CSV |
 | export_board | writes a file | The board on paper: chosen layers as vector PDF, SVG or a ZIP of SVGs; a page each or combined, 1:1 or fitted, mirrored for the bottom, colour or black, with a drill map and title block |
 | export_step | writes a file | The board with its parts as a STEP file for mechanical CAD: 3D models from KiCad's library or the project, else plain boxes (`boxes: false` leaves those out) |
+| create_part_model | yes | Last resort: a 3D model from the sizes in the datasheet (body, leads where the pads are, free solids); names its source, reports leads that miss their pads |
 | set_part_model | yes | The 3D model of a part: a KiCad library file, `project:<name>`, `none` or `auto`; offset (mm) and turn (°) |
 | compare_library | no | Placed parts that differ from their library footprint or 3D model, and what differs |
 | update_from_library | yes | Named parts take what their library part has now; nets, traces, place and texts stay; one undo step |

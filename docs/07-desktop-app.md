@@ -177,7 +177,8 @@ criteria that can be checked; an item is done only when all of them pass.
     Hassassin itself from their sizes and come with the installer. The search order is the project's own
     model, an installed KiCad, our own, one downloaded, a plain box. Other shapes are offered one by one from
     KiCad's public repository (gitlab.com/kicad/libraries/kicad-packages3D), asked first and kept on the
-    computer. KiCad's library is not in the installer: it is large, and passing it on needs its CC-BY-SA 4.0
+    computer. What is nowhere is made from its datasheet (`create_part_model`, built with
+    [09](09-kicad-basics.md)). KiCad's library is not in the installer: it is large, and passing it on needs its CC-BY-SA 4.0
     licence and attribution (designs made with it are free).
   - Acceptance: the macOS builds install and open the solar sample on the owner's Mac (Apple silicon) and on
     an Intel Mac or under Rosetta; the Windows and Linux checks are part of the 1.0.0 release.
