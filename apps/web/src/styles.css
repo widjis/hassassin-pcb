@@ -229,6 +229,18 @@ table.stack input { font-size: 11px; padding: 1px 3px; }
 .pl-row .err-text { font-size: inherit; }
 .pl-fold { margin-top: 6px; font-size: 12px; }
 .pl-fold > summary { cursor: pointer; padding: 2px 0; }
+.why { font-size: 12px; margin: 6px 0 10px; }
+.why-head { display: flex; justify-content: space-between; align-items: center; margin-bottom: 4px; }
+.why-item { display: grid; grid-template-columns: 12px minmax(0, 1fr) auto; gap: 6px; padding: 5px 0; border-top: 1px solid var(--line); overflow-wrap: anywhere; }
+.why-item button { padding: 0 6px; align-self: start; }
+.why .err-text { font-size: inherit; }
+.why-form { border-top: 1px solid var(--line); padding-top: 6px; display: flex; flex-direction: column; gap: 5px; }
+.why-row { display: grid; grid-template-columns: 74px minmax(0, 1fr); gap: 8px; align-items: center; }
+.why-row[hidden] { display: none; }
+.why-row .k { color: var(--dim); }
+.why .unit-buttons { display: flex; flex-wrap: wrap; gap: 6px; align-items: center; }
+.why-row input[type=text], .why-row select { flex: 1 1 80px; min-width: 0; max-width: 100%; }
+.why-row input[type=number] { width: 70px; }
 .pl-note { padding: 1px 4px; overflow-wrap: anywhere; }
 .pl-rule { border-top: 1px solid var(--line); padding: 6px 0; display: flex; flex-direction: column; gap: 2px; align-items: flex-start; overflow-wrap: anywhere; }
 .pl-rule label { display: flex; gap: 6px; align-items: flex-start; }

@@ -106,6 +106,8 @@ between blocks.
 | placement_report | read | How good the placement is, measured: decoupling, switching loops, crystals, feedback, protection, connectors, critical nets, room; with limits and their sources where there are any (board, parts or a block) |
 | placement_rules | read | The placement rulebook for parts or a kind: what, why, how checked, source |
 | set_placement_limit | write | A limit from the datasheet of one part, with its page |
+| list_reasons | read | Why parts stand where they do: each reason with its limit, the value measured now and its source ([doc 10](10-agent-eyes.md), E4) |
+| set_reason / remove_reason | write | Write down why a part was put there, with a named source; an agent changes only its own |
 | search_parts / get_part | read | Find parts (project, generic, team library, KiCad libraries); `get_part` also takes a placed component's reference (U1) |
 | search_footprints | read | Find footprints (generic, project, KiCad) |
 | bom | read | BOM and price for N boards; parts without MPN, price or stock |

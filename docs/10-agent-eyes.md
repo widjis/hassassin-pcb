@@ -192,7 +192,7 @@ all of them pass.
 
     Two of these are our reading of words, and say so: *Protection ≤ 100 %* ("much further" gives no number) and
     *Radio module ≤ 0.5 mm* ("at the edge").
-- [ ] **E4. A reason for a position.**
+- [x] **E4. A reason for a position.**
   - A part can carry reasons: the measure or rule, its limit, the source (datasheet page, project rule, rule
     of thumb, the owner's comment) and who set it. The agent sets them when it places a part on purpose.
   - The inspector shows *Why here*, with the value measured now beside the limit. When a move breaks a
@@ -201,6 +201,19 @@ all of them pass.
   - Reasons stay with the part through *Update PCB*, copying and undo, and in the `.hpcb` file.
   - Acceptance: tests of the above; a moved part shows its broken reason and is clean again when put back; a
     thread that led to a move is linked from the reason.
+  - *Built:* `packages/core/src/reasons.ts`. A reason lies in the data of the part, so undo, the file and working
+    together need nothing of their own; a footprint swap (*Update PCB*, library update) hands it on, and a copy gets
+    its own. A reason is checked by any placement measure or by the distance to one other part (pads on a shared
+    net edge to edge, else body to body). When that part is copied along, the distance goes to its copy; when it is
+    not, the reason becomes a note. When the other part or the measure is gone, the reason counts as broken and says
+    *no longer measured*, not as kept.
+  - *Why here* in the inspector adds and removes reasons and shows the value beside the limit; *Review* lists the
+    broken ones as warnings, and the status line says it when a change breaks one. Every tool that moves parts
+    returns `reasonsBroken` and `reasonsKeptAgain`, `run_drc` lists the broken ones, and `list_reasons`,
+    `set_reason` and `remove_reason` are for the agent. It has to name its source (a rule that exists, a document
+    with a page, a comment thread, a requirement) and cannot change what a person wrote, whichever tool it uses.
+  - A supply pin is known from the schematic; on a board opened without one the decoupling measure has nothing to
+    say, so a reason there takes the distance to the part instead.
 - [ ] **E5. Proof that the eyes help.**
   - A benchmark places the same boards with and without E3, E3a and E4, same model and instructions otherwise, at
     least three runs each, on boards with parts cleared: the RGB lamp, the solar MPPT board and one more

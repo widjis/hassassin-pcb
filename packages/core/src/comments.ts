@@ -4,6 +4,7 @@
  * them, on the board and in the schematic. `props.x`, `y`, `space` and `sheet` are the place it was written at, or
  * where its object was last, which is all a thread on a bare point has.
  */
+import { agentReasonsAllowed, reasonsOf } from './reasons.ts';
 import { newUid, type Doc, type DocNode, type PropValue, type Vec2 } from './model.ts';
 import type { Op } from './commands.ts';
 import { StyleEngine } from './style.ts';
@@ -361,6 +362,11 @@ export function agentOpsAllowed(doc: Doc, ops: Op[]): string | null {
     }
     if (!('uid' in op)) continue;
     const n = doc.nodes.get(op.uid);
+    if (op.op === 'setData' && op.key === 'reasons') {
+      const why = agentReasonsAllowed(reasonsOf(n), op.value);
+      if (why) return why;
+      continue;
+    }
     if (n?.type !== 'comment' && !own.has(op.uid)) continue;
     if (op.op === 'setProp' && op.key === 'resolved') return 'Only a person resolves a comment. Mark it answered with reply_comment.';
     if (op.op === 'setProp' && (op.key === 'agent' || op.key === 'role' || op.key === 'author')) return 'Who wrote a comment cannot be changed.';

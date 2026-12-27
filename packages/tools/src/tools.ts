@@ -257,7 +257,7 @@ import {
   sheetBlocks,
 } from '@hassassin/core';
 import { buildFab, FabRefused, fabZip, LEAD_KINDS, MODEL_COLOURS, partModelStep, zip, type PartModelResult, type PartModelSpec } from '@hassassin/fab';
-import { agentOpsAllowed, MEASURES, type ComponentKind, type MeasureId, schematicBlocks, canComment, commentsContainerOps, commentThreads, CommentView, newThreadOps, replyOps, type CommentPlace } from '@hassassin/core';
+import { agentOpsAllowed, newReasonId, PLACEMENT_RULES, isBroken, reasonsOf, reasonStates, setReasonsOp, type PlaceReason, MEASURES, type ComponentKind, type MeasureId, schematicBlocks, canComment, commentsContainerOps, commentThreads, CommentView, newThreadOps, replyOps, type CommentPlace } from '@hassassin/core';
 import { KICAD_MODELS, modelsOf, projectModels, type Vec3 } from '@hassassin/core';
 import { boardStepFile, readModel, storeModelOps } from './models.ts';
 import { computeGates, SPEC_FIELDS, type Spec } from './gates.ts';
@@ -265,7 +265,7 @@ import { aiFlowOf, limitsOf, nextStage, STAGE_TITLES, type AiFlow } from './aiFl
 import { choiceKey, chooseOps, limitBreaks, type ChoiceCandidate, type ChoiceOffer, type PartChoice } from './partChoice.ts';
 import { checkPartData } from './partChecks.ts';
 import { automaticFor } from './partBench.ts';
-import { datasheetLimitOp, KIND_IDS, placementList, rulesList, watchPlacement } from './placementTools.ts';
+import { showReason, datasheetLimitOp, KIND_IDS, placementList, rulesList, watchPlacement } from './placementTools.ts';
 import { commentCounts, describeThread, isWaiting } from './comments.ts';
 import { choicesOf } from './partChoice.ts';
 import { editsByHeader, footprintsIn, partEditOps, partTable, readCsv, writeCells, type PartEdit } from './partTable.ts';
@@ -1262,10 +1262,12 @@ export const TOOLS: ToolDef[] = [
     input: { type: 'object', properties: { limit: { type: 'number', description: 'Max violations listed (default 50)' } } },
     run: (p, a) => {
       const r = runDrc(p.doc, p.engine, p.copper);
+      const why = reasonStates(p.doc, p.engine, p.copper).filter(isBroken);
       const limit = optNum(a.limit, 'limit') ?? 50;
       return {
         errors: r.violations.filter((v) => v.severity === 'error').length,
         byKind: countBy(r.violations),
+        ...(why.length ? { reasonsBroken: why.map(showReason) } : {}),
         violations: r.violations.slice(0, limit).map((v) => ({ id: v.id, kind: v.kind, severity: v.severity, message: v.message, layer: v.layer, at: { x: +v.at.x.toFixed(3), y: +v.at.y.toFixed(3) }, objects: v.uids })),
         ...(r.waived.length ? { waived: r.waived.map((v) => ({ id: v.id, kind: v.kind, message: v.message, reason: v.waiver.reason, ...(v.waiver.by ? { by: v.waiver.by } : {}) })) } : {}),
       };
@@ -2058,6 +2060,80 @@ export const TOOLS: ToolDef[] = [
         apply(p, `Placement limit of ${el.name}`, [datasheetLimitOp(p, el.uid, measure, limit, source)]);
       }
       return placementList(p, { refs: [el.name], measures: [measure] });
+    },
+  },
+  {
+    name: 'list_reasons',
+    description: 'Why parts stand where they stand: each reason with its limit, the value measured now and its source, broken ones first. Read it before you move a part that has some.',
+    mutates: false,
+    input: { type: 'object', properties: { ref: { type: 'string', description: 'Only this part' } } },
+    run: (p, a) => {
+      const el = a.ref === undefined ? undefined : one(p, str(a.ref, 'ref'), 'element').uid;
+      const list = reasonStates(p.doc, p.engine, p.copper, el ? { el } : {});
+      const rank = { broken: 0, lost: 0, kept: 1, note: 2 };
+      return { reasons: list.sort((x, y) => rank[x.state] - rank[y.state]).map(showReason) };
+    },
+  },
+  {
+    name: 'set_reason',
+    description: 'Write down why a part stands where it does, when you placed it there on purpose. Give what checks it: a placement measure (as in placement_report), or the distance to another part (`to`), with a limit; without a limit the one of the rule is taken. A reason that cannot be measured is kept as a note. The source: "rule" with the id from placement_rules, "datasheet" with document and page, "comment" with the thread, or "project" with the requirement. The user sees it as "Why here", and is warned when a later move breaks it.',
+    mutates: true,
+    input: {
+      type: 'object',
+      properties: {
+        ref: { type: 'string' }, text: { type: 'string', description: 'One sentence, in plain words' },
+        measure: { type: 'string', enum: ['distance', ...Object.keys(MEASURES)] }, to: { type: 'string', description: 'For distance: the other part' },
+        at_most: { type: 'number' }, at_least: { type: 'number' },
+        source: { type: 'string', enum: ['rule', 'datasheet', 'comment', 'project'] }, source_ref: { type: 'string', description: 'Rule id, document and page, or the requirement' }, thread: { type: 'string', description: 'Id of the comment thread that led to it' },
+      },
+      required: ['ref', 'text', 'source'],
+    },
+    run: (p, a) => {
+      const el = one(p, str(a.ref, 'ref'), 'element');
+      const source = str(a.source, 'source');
+      if (!['rule', 'datasheet', 'comment', 'project'].includes(source)) throw new ToolError('source is rule, datasheet, comment or project.');
+      const refText = a.source_ref === undefined ? '' : str(a.source_ref, 'source_ref').trim();
+      const rule = source === 'rule' ? PLACEMENT_RULES.find((r) => r.id === refText) : undefined;
+      if (source === 'rule' && !rule) throw new ToolError(`No placement rule "${refText}". placement_rules lists them for a part.`);
+      if (source === 'datasheet' && !/\b(p\.?|page|pages|section|table|figure|fig\.?)\s*\d/i.test(refText)) throw new ToolError('Give the document and the page in source_ref, e.g. "TPS54331 datasheet, page 24".');
+      if (source === 'project' && !refText) throw new ToolError('Say in source_ref which requirement it is.');
+      const thread = a.thread === undefined ? undefined : commentThreads(p.doc).find((t, i) => t.uid === a.thread || String(i + 1) === String(a.thread))?.uid;
+      if ((source === 'comment' || a.thread !== undefined) && !thread) throw new ToolError('Give the comment thread it came from (list_comments).');
+      const measure = (a.measure === undefined ? undefined : str(a.measure, 'measure')) as PlaceReason['measure'];
+      if (measure && measure !== 'distance' && !Object.hasOwn(MEASURES, measure)) throw new ToolError(`No measure "${measure}".`);
+      const to = measure === 'distance' ? one(p, str(a.to, 'to'), 'element') : undefined;
+      if (to === el) throw new ToolError('The other part is the part itself.');
+      const max = optNum(a.at_most, 'at_most'), min = optNum(a.at_least, 'at_least');
+      if (max !== undefined && min !== undefined) throw new ToolError('Give at_most or at_least, not both.');
+      const r: PlaceReason = { id: newReasonId(), text: str(a.text, 'text').trim(), source: source as PlaceReason['source'], ...(refText ? { ref: refText } : {}), ...(thread ? { thread } : {}), by: p.author ?? 'Agent', agent: true, at: new Date().toISOString() };
+      if (measure) {
+        r.measure = measure;
+        if (to) r.to = to.uid;
+        const now = measure === 'distance' ? [] : placementList(p, { refs: [el.name], measures: [measure] }).measures;
+        if (measure !== 'distance' && !now.length) throw new ToolError(`${measure} is not measured on ${el.name} now. placement_report with refs ["${el.name}"] shows what is.`);
+        const limit = max ?? min ?? now.find((m) => m.limit !== undefined)?.limit;
+        if (limit === undefined) throw new ToolError('This measure has no limit in the rules: give at_most or at_least, or leave the measure out to keep the reason as a note.');
+        r.limit = limit;
+        if (max !== undefined || min !== undefined) r.op = max !== undefined ? 'max' : 'min';
+      }
+      // The same check once more replaces the agent's earlier one; what a person wrote stays.
+      const rest = reasonsOf(el).filter((x) => !(x.agent && (x.text === r.text || (r.measure && x.measure === r.measure && x.to === r.to))));
+      apply(p, `Reason of ${el.name}`, [setReasonsOp(el, [...rest, r])]);
+      return showReason(reasonStates(p.doc, p.engine, p.copper, { el: el.uid }).find((x) => x.reason.id === r.id)!);
+    },
+  },
+  {
+    name: 'remove_reason',
+    description: 'Take one of your own reasons off a part (id from list_reasons). What a person wrote stays.',
+    mutates: true,
+    input: { type: 'object', properties: { ref: { type: 'string' }, id: { type: 'string' } }, required: ['ref', 'id'] },
+    run: (p, a) => {
+      const el = one(p, str(a.ref, 'ref'), 'element');
+      const r = reasonsOf(el).find((x) => x.id === a.id);
+      if (!r) throw new ToolError(`${el.name} has no reason "${a.id}".`);
+      if (!r.agent) throw new ToolError('Only a person removes a reason that a person gave.');
+      apply(p, `Reason of ${el.name}`, [setReasonsOp(el, reasonsOf(el).filter((x) => x !== r))]);
+      return { removed: r.text };
     },
   },
   {

@@ -4,7 +4,7 @@
  */
 import { col } from './theme/theme.ts';
 import { parse, readable, USER_COLORS } from './theme/palette.ts';
-import { type WaivedViolation,
+import { hasReasons, isBroken, reasonStates, type ReasonState, type WaivedViolation,
   computeRatsnest,
   copperLayersOps,
   copperNames,
@@ -147,6 +147,10 @@ export class App {
   /** Next canvas click places a comment. */
   commentMode = false;
   /** Opens the comment box for objects (set by main). */
+  /** Show a comment thread in its panel and on the canvas. */
+  openComment: ((c: DocNode) => void) | null = null;
+  /** Reasons for a position that no longer hold (docs/10, E4). */
+  brokenReasons: ReasonState[] = [];
   commentOn: ((uids: string[], screen: { x: number; y: number }) => void) | null = null;
   focusedComment: string | null = null;
   focusedViolation: string | null = null;
@@ -727,10 +731,21 @@ export class App {
 
   private setDrc(r: DrcResult): void {
     this.drc = r;
+    this.checkReasons();
     if (this.focusedViolation && !r.violations.some((v) => v.id === this.focusedViolation) && !this.erc?.violations.some((v) => v.id === this.focusedViolation)) this.focusedViolation = null;
     this.emit('drc');
     this.requestRender();
   }
+
+  /** Measure the reasons for positions again, and say it when a change broke one. */
+  private checkReasons(): void {
+    const had = this.reasonsOfDoc === this.doc ? new Set(this.brokenReasons.map((s) => s.reason.id)) : null;
+    this.brokenReasons = this.doc && this.engine && hasReasons(this.doc) ? reasonStates(this.doc, this.engine, this.copper).filter(isBroken) : [];
+    this.reasonsOfDoc = this.doc;
+    const now = had ? this.brokenReasons.filter((s) => !had.has(s.reason.id)) : [];
+    if (now.length) this.say(`${now[0]!.el.name} no longer stands where its reason wants it: ${now[0]!.reason.text}${now.length > 1 ? ` (and ${now.length - 1} more, see Review)` : ''}`);
+  }
+  private reasonsOfDoc: Doc | null = null;
 
   /** Create pours requested by net rules, then refill every pour — one undo step. */
   /**

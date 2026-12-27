@@ -14,6 +14,7 @@
  * Replication: the placement and routing of one schematic block's parts applied to another block made of
  * the same parts (same footprint and value, paired by their place in the schematic).
  */
+import { copyReasons, reasonsOf } from './reasons.ts';
 import { groupMembers, groupOf } from './groups.ts';
 import { dimensionAnchors, dimensionPoints } from './dimensions.ts';
 import type { Op } from './commands.ts';
@@ -274,6 +275,7 @@ export function pasteBoardOps(doc: Doc, engine: StyleEngine, copper: string[], c
     ops.push({ op: 'add', parent, index: 0, tree: { nodes: [c] } });
     uids.push(c.uid);
   }
+  for (const op of ops) if (op.op === 'add') for (const n of op.tree.nodes) if (n.type === 'element' && reasonsOf(n).length) n.data = { ...n.data, reasons: copyReasons(reasonsOf(n), copies) };
   for (const c of dims) {
     const an = Object.fromEntries(Object.entries(dimensionAnchors(c)).flatMap(([k, a]) => (copies.has(a.uid) ? [[k, { ...a, uid: copies.get(a.uid)! }]] : [])));
     c.data = { ...c.data, anchors: an };

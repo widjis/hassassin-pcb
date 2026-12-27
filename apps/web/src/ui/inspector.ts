@@ -17,6 +17,7 @@ import { openLibraryUpdate } from './libraryUpdate.ts';
 import { groupForm } from './arrayForm.ts';
 import { dimensionForm, pictureForm } from './dimensionForm.ts';
 import { partModelForm } from './partModel.ts';
+import { whyHere } from './reasonsPanel.ts';
 import { kindForm } from './placementPanel.ts';
 import { openSymbolEditor } from './symbolEditor.ts';
 import { openFootprintEditor } from './footprintEditor.ts';
@@ -224,6 +225,7 @@ export function mountInspector(app: App, root: HTMLElement, helpRoot: HTMLElemen
     if (n.type === 'element') box.append(h('div', { class: 'part-form' }, h('span', { class: 'k' }, 'Footprint'), h('div', { class: 'unit-buttons' }, h('button', { title: 'Draw on the footprint: pads, slots, lines, texts', onclick: () => void editFootprint(String(n.props.Footprint ?? ''), n.name, n.uid) }, 'Edit footprint…'), h('button', { title: 'What differs from the library part, and taking it over', onclick: () => void openLibraryUpdate(app, [n.name]) }, 'Compare…'))));
     if (n.type === 'element') box.append(h('div', { class: 'part-form' }, h('span', { class: 'k' }, 'Production'), marksEl(n.name)), partModelForm(app, n));
     if (isPart || n.type === 'element') box.append(kindForm(app, n) ?? '');
+    if (n.type === 'element') box.append(whyHere(app, n, () => render()));
     const MARKS = new Set<string>(isPart || n.type === 'element' ? PART_MARKS.map((m) => m.prop) : []);
     if (n.type === 'dimension') box.append(dimensionForm(app, n));
     if (n.type === 'group') box.append(groupForm(app, n));

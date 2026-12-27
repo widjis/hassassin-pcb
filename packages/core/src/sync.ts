@@ -207,6 +207,8 @@ function swapNodes(el: DocNode, fp: FootprintSpec, o: { ref: string; value: stri
   const root = nodes[0]!;
   root.rules = el.rules.filter((r) => ['position', 'rotation', 'side'].includes(r.name) || !root.rules.some((x) => x.name === r.name)).concat(root.rules.filter((r) => !el.rules.some((x) => x.name === r.name)));
   root.props = props;
+  // Why the part stands there is about the part, not its footprint (docs/10, E4).
+  if (el.data?.reasons) root.data = { ...(root.data ?? {}), reasons: el.data.reasons };
   return nodes;
 }
 

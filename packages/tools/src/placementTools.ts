@@ -1,14 +1,27 @@
 /** The placement measures and rules as the tools give them (docs/10-agent-eyes.md, E3 and E3a). */
-import { compareJudged, COMPONENT_KINDS, kindName, MEASURES, newUid, partInfos, PLACEMENT_RULES, placementReport, placementSettings, placementSettingsOp, rulesForPart, sourceText, type AppliedRule, type ComponentKind, type JudgedChange, type Judged, type MeasureId, type Op } from '@hassassin/core';
+import { isBroken, reasonFigures, reasonStates, type ReasonState, compareJudged, COMPONENT_KINDS, kindName, MEASURES, newUid, partInfos, PLACEMENT_RULES, placementReport, placementSettings, placementSettingsOp, rulesForPart, sourceText, type AppliedRule, type ComponentKind, type JudgedChange, type Judged, type MeasureId, type Op } from '@hassassin/core';
 import type { Project } from './project.ts';
 
 export const placementNow = (p: Project) => placementReport(p.doc, p.engine, p.copper);
 
-/** Measure now, make the change, then ask what it did to the placement: worst news first. */
-export function watchPlacement(p: Project): () => { placement: { better: number; worse: number; changed: Record<string, unknown>[]; more?: number } } {
+type Placed = ReturnType<typeof changedMeasures> & { reasonsBroken?: ReturnType<typeof showReason>[]; reasonsKeptAgain?: string[] };
+/** Measure now, make the change, then ask what it did to the placement: worst news first, reasons that no longer hold with it. */
+export function watchPlacement(p: Project): () => Placed {
   const before = placementNow(p);
-  return () => changedMeasures(compareJudged(before, placementNow(p)));
+  const states = (report = before) => reasonStates(p.doc, p.engine, p.copper, { report });
+  const was = new Map(states().map((s) => [s.reason.id, isBroken(s)]));
+  return () => {
+    const after = placementNow(p);
+    const now = states(after);
+    const broken = now.filter((s) => isBroken(s) && was.get(s.reason.id) === false);
+    const again = now.filter((s) => !isBroken(s) && was.get(s.reason.id) === true);
+    return { ...changedMeasures(compareJudged(before, after)), ...(broken.length ? { reasonsBroken: broken.map(showReason) } : {}), ...(again.length ? { reasonsKeptAgain: again.map((s) => `${s.el.name}: ${s.reason.text}`) } : {}) };
+  };
 }
+export const showReason = (s: ReasonState) => ({
+  id: s.reason.id, part: s.el.name, reason: s.reason.text, state: s.state, measured: `${s.what ? `${s.what}: ` : ''}${reasonFigures(s)}`,
+  source: `${s.reason.source}${s.reason.ref ? `: ${s.reason.ref}` : ''}`, ...(s.reason.thread ? { thread: s.reason.thread } : {}), by: `${s.reason.by ?? '?'}${s.reason.agent ? ' (agent)' : ''}`,
+});
 /** A limit broken by the change comes before anything else, one put right after the rest that got worse. */
 const weight = (c: JudgedChange) => (c.limit?.after === false && c.limit.before !== false ? 0 : c.limit?.after === true && c.limit.before === false ? 2 : { worse: 1, gone: 3, new: 4, better: 5 }[c.change]);
 export function changedMeasures(list: JudgedChange[], max = 24) {

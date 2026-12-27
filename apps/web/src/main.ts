@@ -682,6 +682,7 @@ const focusComment = (c: DocNode) => {
   }
   app.emit('comments');
 };
+app.openComment = focusComment;
 mountComments(app, collab, $('commentsPanel'), focusComment);
 mountHistory(app, collab, $('historyPanel'));
 mountAgent(app, collab, $('agentPanel'), () => openShareDialog(app, collab));

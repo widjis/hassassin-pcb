@@ -1,3 +1,5 @@
+import { reasonFigures } from '@hassassin/core';
+import { showReasonOnBoard } from './reasonsPanel.ts';
 import { ERC_LABEL, unwaiveDrcOp, unwaiveOp, VIOLATION_LABEL, waiveDrcOp, waiveOp, type ErcKind, type ErcViolation, type Violation, type ViolationKind } from '@hassassin/core';
 import { openErcSettings } from './ercSettings.ts';
 import type { App } from '../app.ts';
@@ -107,6 +109,11 @@ export function mountReview(app: App, root: HTMLElement, badge: HTMLElement, foc
           }
       }
       root.append(h('div', { class: 'section-title', style: 'margin-top:10px' }, h('span', {}, 'Board (DRC)')));
+    }
+    if (showWarnings && app.brokenReasons.length) {
+      const isOpen = !open.has('reasons:closed');
+      root.append(h('div', { class: 'rv-group', onclick: () => (isOpen ? open.add('reasons:closed') : open.delete('reasons:closed'), render()) }, h('span', { class: 'twisty' }, isOpen ? '▾' : '▸'), h('span', { class: 'dot warning' }), h('span', {}, 'Reason for a position no longer holds'), h('span', { class: 'count' }, String(app.brokenReasons.length))));
+      if (isOpen) for (const s of app.brokenReasons) root.append(h('div', { class: 'rv-item', title: 'Show on the board', onclick: () => showReasonOnBoard(app, s) }, h('div', {}, `${s.el.name}: ${s.reason.text}`), h('div', { class: 'dim', style: 'font-size:11px' }, `${s.what ? `${s.what}: ` : ''}${reasonFigures(s)}`)));
     }
     if (!groups.size) root.append(h('div', { class: 'empty' }, 'The board passes every check.'));
     for (const kind of ALL_KINDS) {
