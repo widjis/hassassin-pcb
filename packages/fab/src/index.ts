@@ -2,14 +2,15 @@
  * Fabrication package: Gerbers, drill files, BOM and pick-and-place, bundled as a ZIP.
  */
 import { buildBom, nonThroughVias, partEntries, partialViaText, unverifiedParts } from '@hassassin/core';
-import { collectCopper, type Doc, type StyleEngine, type Vec2 } from '@hassassin/core';
-import { collectHoles, excellon } from './excellon.ts';
+import { collectCopper, collectHoles, drawingsOnCopper, type Doc, type StyleEngine, type Vec2 } from '@hassassin/core';
+import { excellon } from './excellon.ts';
 import { copperGerber, graphicsGerber, padLayerGerber, type GerberLayerSpec } from './gerber.ts';
 import { zip } from './zip.ts';
 
 export { crc32, zip } from './zip.ts';
 export { copperGerber, graphicsGerber, padLayerGerber } from './gerber.ts';
-export { collectHoles, excellon } from './excellon.ts';
+export { collectHoles } from '@hassassin/core';
+export { excellon } from './excellon.ts';
 
 export interface FabFile {
   name: string;
@@ -107,6 +108,8 @@ export function buildFab(doc: Doc, engine: StyleEngine, layerNames: string[], ti
   files.push({ name: `${base}-BOM.csv`, data: bomCsv(doc), kind: 'bom' });
   files.push({ name: `${base}-placement.csv`, data: placementCsv(doc, engine), kind: 'placement' });
 
+  const onCopper = drawingsOnCopper(doc, engine, copper);
+  if (onCopper.length) notes.unshift(`Not in the Gerbers: drawings and texts on copper layers (${onCopper.map((x) => `${x.layer}: ${x.count}`).join(', ')}). Only pads, tracks, vias and pours are written as copper.`);
   notes.push('Vias are tented (covered by solder mask).');
   files.push({
     name: 'README.txt',

@@ -92,6 +92,11 @@ import {
   addSubSheetOps,
   blockOfSheet,
   sheetOfBlock,
+  boardPages,
+  defaultPaperLayers,
+  drawingsToPdf,
+  drawingToSvg,
+  type SheetDrawing,
   schematicPdf,
   exportSheets,
   schematicSvgs,
@@ -2854,6 +2859,65 @@ export const TOOLS: ToolDef[] = [
         if (e instanceof ToolError) throw e;
         throw new ToolError((e as Error).message);
       }
+    },
+  },
+  {
+    name: 'export_board',
+    description: 'Print the board: chosen layers as vector PDF or SVG on paper. out: path ending in .pdf, .svg or .zip (SVG files of several pages). layers: e.g. ["F.Cu","F.SilkS"] (default: copper and silkscreen). combine: all layers on one page (default: a page each). scale: "fit" (default) or a number, 1 for 1:1. paper: auto, A4…A0. mirror: bottom (default: pages with only bottom layers are seen from below), all, none. mono: black on white. drill_map: a page with every hole marked by size and the drill list. frame: false leaves out border and title block. outline: false leaves out the board outline.',
+    mutates: false,
+    input: {
+      type: 'object',
+      properties: {
+        out: { type: 'string', description: 'Path of the .pdf, .svg or .zip to write' },
+        layers: { type: 'array', items: { type: 'string' } },
+        combine: { type: 'boolean' },
+        scale: { type: 'string', description: '"fit" or a number such as 1' },
+        paper: { type: 'string', description: 'auto, A4, A3, A2, A1 or A0' },
+        mirror: { type: 'string', enum: ['bottom', 'all', 'none'] },
+        mono: { type: 'boolean' },
+        drill_map: { type: 'boolean' },
+        frame: { type: 'boolean' },
+        outline: { type: 'boolean' },
+      },
+      required: ['out'],
+    },
+    run: async (p, a, ctx) => {
+      if (!ctx.writeFile) throw new ToolError('This host cannot write files.');
+      const out = str(a.out, 'out');
+      if (!/\.(pdf|svg|zip)$/i.test(out)) throw new ToolError('out must end in .pdf, .svg or .zip');
+      const on = (v: unknown) => v === true || v === 'true';
+      const off = (v: unknown) => v === false || v === 'false';
+      const mirror = a.mirror === undefined ? 'bottom' : String(a.mirror);
+      if (!['bottom', 'all', 'none'].includes(mirror)) throw new ToolError('mirror must be bottom, all or none');
+      const names = p.layers.map((l) => l.name);
+      const layers = Array.isArray(a.layers) ? a.layers.map(String) : typeof a.layers === 'string' ? a.layers.split(',').map((l) => l.trim()).filter(Boolean) : defaultPaperLayers(names);
+      const scale = a.scale === undefined || a.scale === 'fit' ? ('fit' as const) : num(a.scale, 'scale');
+      const title = p.doc.meta.projectName ? String(p.doc.meta.projectName) : p.name.replace(/\.(hpcb|kicad_pcb)$/i, '');
+      let pages: SheetDrawing[];
+      try {
+        pages = boardPages(p.doc, p.engine, names, { layers, scale, mirror: mirror as 'bottom' | 'all' | 'none', combine: on(a.combine), mono: on(a.mono), drillMap: on(a.drill_map), frame: !off(a.frame), outline: !off(a.outline), project: title, ...(typeof a.paper === 'string' ? { paper: a.paper } : {}) });
+      } catch (e) {
+        throw new ToolError((e as Error).message);
+      }
+      const info = { pages: pages.map((d) => d.name), paper: pages[0]!.page };
+      if (/\.pdf$/i.test(out)) {
+        const pdf = drawingsToPdf(pages, { title });
+        await ctx.writeFile(out, pdf);
+        return { written: out, bytes: pdf.length, ...info };
+      }
+      const file = (d: SheetDrawing, i: number) => `${(title || 'board').replace(/[^\w.-]+/g, '_')}-${i + 1}-${d.name.replace(/[^\w.-]+/g, '_')}.svg`;
+      if (/\.zip$/i.test(out)) {
+        const data = zip(pages.map((d, i) => ({ name: file(d, i), data: drawingToSvg(d) })));
+        await ctx.writeFile(out, data);
+        return { written: out, bytes: data.length, files: pages.map(file), ...info };
+      }
+      const written: string[] = [];
+      for (const [i, d] of pages.entries()) {
+        const path = pages.length === 1 ? out : out.replace(/\.svg$/i, `-${i + 1}.svg`);
+        await ctx.writeFile(path, drawingToSvg(d));
+        written.push(path);
+      }
+      return { written, ...info };
     },
   },
   // ---------------------------------------------------------------- library & parts

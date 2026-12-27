@@ -3,10 +3,10 @@
  * Y flipped (Gerber Y points up; the document's Y points down).
  */
 import {
-  arcPoints,
-  boardTextStrokes,
-  frameOf,
-  toWorld,
+  copperArt,
+  graphicArt,
+  padArt,
+  type ArtItem,
   type CopperShape,
   type Doc,
   type StyleEngine,
@@ -99,98 +99,38 @@ export interface GerberInput {
   title: string;
 }
 
-/** Copper layer: pours (with cleared holes) first, then pads, tracks and vias. */
-export function copperGerber(input: GerberInput, spec: GerberLayerSpec): string {
-  const w = new Writer(spec, input.title);
-  const on = input.shapes.filter((s) => s.layer === spec.layer);
-  for (const s of on) {
-    if (s.kind !== 'fill') continue;
-    for (const poly of s.areas) {
-      w.polarity(true);
-      w.region(poly[0]!);
-      if (poly.length > 1) {
+function plot(w: Writer, items: ArtItem[]): void {
+  for (const a of items) {
+    if (a.k === 'flash') w.flashCircle(a.c, a.d);
+    else if (a.k === 'stroke') w.stroke(a.pts, a.width, a.closed);
+    else {
+      w.region(a.rings[0]!);
+      if (a.rings.length > 1) {
         w.polarity(false);
-        for (const hole of poly.slice(1)) w.region(hole);
+        for (const hole of a.rings.slice(1)) w.region(hole);
+        w.polarity(true);
       }
     }
   }
-  w.polarity(true);
-  for (const s of on) {
-    if (s.kind === 'pad') for (const a of s.areas) w.region(a[0]!);
-    else if (s.kind === 'trace') {
-      // A teardrop (P14) is an area; a trace is its strokes.
-      if (s.areas.length) for (const a of s.areas) w.region(a[0]!);
-      else for (const [a, b, r] of s.edges) w.stroke([a, b], r * 2);
-    } else if (s.kind === 'via') {
-      const [c, , r] = s.edges[0]!;
-      w.flashCircle(c, r * 2);
-    }
-  }
+}
+
+/** Copper layer: pours (with cleared holes) first, then pads, tracks and vias. */
+export function copperGerber(input: GerberInput, spec: GerberLayerSpec): string {
+  const w = new Writer(spec, input.title);
+  plot(w, copperArt(input.shapes, spec.layer));
   return w.finish();
 }
 
 /** Solder mask / paste openings: pads that list the layer (vias stay tented). */
 export function padLayerGerber(input: GerberInput, spec: GerberLayerSpec, copper: string[]): string {
   const w = new Writer(spec, input.title);
-  const { doc, engine } = input;
-  for (const n of doc.nodes.values()) {
-    if (n.type !== 'pad') continue;
-    const raw = engine.get(n.uid, 'layers')?.value;
-    const ls = Array.isArray(raw) ? (raw as string[]) : [];
-    if (!ls.includes(spec.layer)) continue;
-    // Reuse the copper outline of the same pad (any copper layer).
-    const s = input.shapes.find((x) => x.uid === n.uid && x.kind === 'pad' && copper.includes(x.layer));
-    if (s) w.region(s.areas[0]![0]!);
-  }
+  plot(w, padArt(input.doc, input.engine, input.shapes, spec.layer, copper));
   return w.finish();
 }
 
 /** Silkscreen, fabrication or outline layers: strokes of graphic objects. */
 export function graphicsGerber(input: GerberInput, spec: GerberLayerSpec, defaultWidth = 0.15): string {
   const w = new Writer(spec, input.title);
-  const { doc, engine } = input;
-  const vec = (uid: string, k: string) => {
-    const v = engine.get(uid, k)?.value;
-    return v && typeof v === 'object' && 'x' in v ? (v as Vec2) : undefined;
-  };
-  for (const n of doc.nodes.values()) {
-    // Texts: the strokes of the project's vector font (P13), plotted with a round aperture of their width.
-    if (n.type === 'text') {
-      const t = boardTextStrokes(doc, engine, n);
-      if (t && t.layer === spec.layer) for (const s of t.strokes) w.stroke(s, t.width);
-      continue;
-    }
-    if (!['line', 'arc', 'circle', 'polygon', 'rectangle'].includes(n.type)) continue;
-    if (engine.get(n.uid, 'layer')?.value !== spec.layer) continue;
-    if (engine.get(n.uid, 'visible')?.value === false) continue;
-    const f = frameOf(doc, engine, n);
-    const W = (p: Vec2) => toWorld(f, p);
-    const width = Number(engine.get(n.uid, 'strokeWidth')?.value ?? defaultWidth) || defaultWidth;
-    const filled = engine.get(n.uid, 'filled')?.value === true;
-    if (n.type === 'line') {
-      const a = vec(n.uid, 'start');
-      const b = vec(n.uid, 'end');
-      if (a && b) w.stroke([W(a), W(b)], width);
-    } else if (n.type === 'arc') {
-      const a = vec(n.uid, 'start');
-      const m = vec(n.uid, 'mid');
-      const b = vec(n.uid, 'end');
-      if (a && m && b) w.stroke(arcPoints(W(a), W(m), W(b)), width);
-    } else if (n.type === 'circle') {
-      const c = vec(n.uid, 'center');
-      const r = Number(engine.get(n.uid, 'radius')?.value ?? 0);
-      if (!c || !(r > 0)) continue;
-      const cw = W(c);
-      const k = Math.max(32, Math.ceil(r * 16));
-      const ring = Array.from({ length: k }, (_, i) => ({ x: cw.x + Math.cos((i / k) * 2 * Math.PI) * r, y: cw.y + Math.sin((i / k) * 2 * Math.PI) * r }));
-      if (filled) w.region(ring);
-      w.stroke(ring, width, true);
-    } else {
-      const pts = ((engine.get(n.uid, 'points')?.value as Vec2[]) ?? []).map(W);
-      if (pts.length < 2) continue;
-      if (filled && pts.length >= 3) w.region(pts);
-      w.stroke(pts, width, true);
-    }
-  }
+  plot(w, graphicArt(input.doc, input.engine, spec.layer, defaultWidth));
   return w.finish();
 }

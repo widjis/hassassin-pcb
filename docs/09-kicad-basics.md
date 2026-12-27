@@ -280,11 +280,26 @@ all of them pass.
     - Found on the way: *Update PCB* put a part from the bottom on the top layers when its footprint changed.
     - Not there: drawing copper areas or new keep-out areas in a footprint (existing keep-outs can be moved and
       reshaped), and custom pad outlines (kept, but their corners cannot be edited).
-- [ ] **K9. The board on paper.**
+- [x] **K9. The board on paper.**
   - PDF and SVG of chosen layers, one page per layer or combined, 1:1 or fitted, mirrored for the bottom,
     colour or black, with a drill map and the title block; also as a CLI command and agent tool.
   - Acceptance: a 1:1 PDF measures right within 0.1 mm over 100 mm (read from the file); layers and drill
     positions agree with the Gerbers.
+  - Built (2026-12-27):
+    - File menu › *Board on paper…*, with a preview of every page; `hassassin export-board` and the
+      `export_board` tool. Layers on a page each or on one, 1:1, other scales or fitted, A4 to A0 (landscape),
+      bottom layers seen from below, colour or black, border and title block (its fields come from the frame
+      of the schematic). Ready choices for copper, assembly of either side and the drill map.
+    - The drill map marks every hole by its size, with a list of sizes, holes, slots and plating; a list too
+      long for the page gets its own. A print at a set scale carries a 50 mm line, to see whether the printer
+      changed the size.
+    - Paper and Gerbers draw the same shapes (`packages/core/src/boardArt.ts`). The Gerbers before and after
+      that change were compared on two boards: the same apart from repeated polarity lines.
+    - Checked: 100 mm in a 1:1 PDF are within 0.01 mm, read from the file; every point of the Gerbers of five
+      layers and every drill hit is on its page; the PDFs were opened with macOS and looked at; the dialog was
+      used in the browser in both themes. Not printed on a real printer.
+    - Found on the way: drawings and texts on a **copper** layer were left out of the Gerbers in silence. They
+      are still not written (they are not copper for DRC either), but the export now says so first.
 - [ ] **K10. Table of parts.**
   - All parts in one table: reference, value, footprint, MPN, manufacturer, the marks of K1 and any other
     property. Sort, filter, group equal parts, edit many at once, paste from a spreadsheet, export CSV.

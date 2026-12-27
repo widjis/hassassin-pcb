@@ -121,6 +121,7 @@ between blocks.
 | convert_vias | write | Make blind, buried and micro vias go through the whole board (all, or `targets`); run `run_drc` after it |
 | export_fab | writes a file | ZIP with Gerber, drill, BOM, pick-and-place; refused while a via does not go through the whole board |
 | export_schematic | writes a file | Vector PDF (one page per sheet) or SVG of the schematic; light, black-and-white or dark; fit to a paper size |
+| export_board | writes a file | The board on paper: chosen layers as vector PDF, SVG or a ZIP of SVGs; a page each or combined, 1:1 or fitted, mirrored for the bottom, colour or black, with a drill map and title block |
 | undo / redo / apply_ops | write | History, raw operations |
 
 ## Built-in agent

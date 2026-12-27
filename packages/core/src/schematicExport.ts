@@ -67,7 +67,8 @@ export type Align = 'left' | 'right' | 'center';
 export type Baseline = 'top' | 'middle' | 'bottom';
 
 export type Prim =
-  | { k: 'path'; pts: Vec2[]; closed?: boolean; w: number; stroke: string | null; fill?: string | null; dash?: number[] }
+  /** `holes`: rings cut out of a filled path. */
+  | { k: 'path'; pts: Vec2[]; holes?: Vec2[][]; closed?: boolean; w: number; stroke: string | null; fill?: string | null; dash?: number[] }
   | { k: 'circle'; c: Vec2; r: number; w: number; stroke: string | null; fill?: string | null }
   | { k: 'text'; text: string; at: Vec2; size: number; color: string; align: Align; base: Baseline };
 
@@ -358,7 +359,10 @@ export function drawingToSvg(d: SheetDrawing): string {
   out.push(`<rect x="0" y="0" width="${n4(d.page.x)}" height="${n4(d.page.y)}" fill="${d.bg}"/>`);
   out.push(`<g transform="matrix(${n4(k)} 0 0 ${n4(k)} ${n4(ox)} ${n4(oy)})" stroke-linecap="round" stroke-linejoin="round" font-family="'Courier New', Courier, monospace">`);
   for (const p of d.prims) {
-    if (p.k === 'path') {
+    if (p.k === 'path' && p.holes?.length) {
+      const d = [p.pts, ...p.holes].map((r) => `M${r.map((q) => `${n4(q.x)} ${n4(q.y)}`).join('L')}Z`).join('');
+      out.push(`<path d="${d}" fill="${p.fill ?? 'none'}" fill-rule="evenodd" stroke="none"/>`);
+    } else if (p.k === 'path') {
       const pts = p.pts.map((q) => `${n4(q.x)},${n4(q.y)}`).join(' ');
       const tag = p.closed ? 'polygon' : 'polyline';
       const stroke = p.stroke && p.w > 0 ? ` stroke="${p.stroke}" stroke-width="${n4(p.w)}"` : ' stroke="none"';
@@ -422,7 +426,8 @@ function pageContent(d: SheetDrawing): string {
   const H = d.page.y * PT;
   o.push(`${rgb(d.bg)} rg 0 0 ${n4(W)} ${n4(H)} re f`);
   // Sheet mm → pt with y pointing down, like the sheet.
-  o.push(`${n4(k * PT)} 0 0 ${n4(-k * PT)} ${n4(ox * PT)} ${n4(H - oy * PT)} cm 1 J 1 j`);
+  // Six decimals: at 1:1 a rounded scale would show over the width of a page.
+  o.push(`${(k * PT).toFixed(6)} 0 0 ${(-k * PT).toFixed(6)} ${n4(ox * PT)} ${n4(H - oy * PT)} cm 1 J 1 j`);
   for (const p of d.prims) {
     if (p.k === 'path' || p.k === 'circle') {
       const stroke = !!p.stroke && p.w > 0;
@@ -435,6 +440,7 @@ function pageContent(d: SheetDrawing): string {
       if (p.k === 'path') {
         parts.push(p.pts.map((q, i) => `${n4(q.x)} ${n4(q.y)} ${i ? 'l' : 'm'}`).join(' '));
         if (p.closed) parts.push('h');
+        for (const r of p.holes ?? []) parts.push(r.map((q, i) => `${n4(q.x)} ${n4(q.y)} ${i ? 'l' : 'm'}`).join(' '), 'h');
       } else {
         // Circle from four Bézier quarters.
         const { c, r } = p;
@@ -448,7 +454,8 @@ function pageContent(d: SheetDrawing): string {
           'h',
         );
       }
-      parts.push(fill && stroke ? 'B' : fill ? 'f' : 'S');
+      const eo = p.k === 'path' && p.holes?.length ? '*' : '';
+      parts.push(fill && stroke ? `B${eo}` : fill ? `f${eo}` : 'S');
       o.push(parts.join(' '));
     } else {
       const s = pdfString(p.text);

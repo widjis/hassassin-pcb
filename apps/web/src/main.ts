@@ -11,6 +11,7 @@ import { CORNER_MODES, VIA_PRESETS, WIDTH_PRESETS, type RouteMode } from './tool
 import { isTrackpadScroll, SchematicView } from './sch/view.ts';
 import { Collab, HttpError } from './collab.ts';
 import { askFile } from './ui/files.ts';
+import { openBoardPrint } from './ui/boardPrint.ts';
 import { mountCollabBar, mountComments, mountHistory, openShareDialog } from './ui/collabUi.ts';
 import { BEND_STYLES, BOX_KINDS, LAYOUT_GRIDS, nonThroughVias, unverifiedParts, type BoxKind, type DocNode, type Vec2 } from '@hassassin/core';
 import { mountProject } from './ui/project.ts';
@@ -796,6 +797,7 @@ onTheme(() => {
   board3d?.retheme();
 });
 app.on('doc', () => board3d && !host3d.classList.contains('hidden') && board3d.build(app));
+$('printBoardBtn').addEventListener('click', () => openBoardPrint(app));
 $('fabBtn').addEventListener('click', () => {
   // Parts nobody verified against their datasheet (A10): listed, and the export asks first.
   const unverified = app.doc ? unverifiedParts(app.doc) : [];

@@ -2,30 +2,12 @@
  * Excellon drill files (metric, decimal coordinates, Y flipped like the Gerbers).
  * Round holes are hits; oval holes become G85 slots.
  */
-import { place, type CopperShape, type Vec2 } from '@hassassin/core';
-
-interface Hit {
-  c: Vec2;
-  size: Vec2;
-  rot: number;
-}
+import { place, type DrillHit, type Vec2 } from '@hassassin/core';
 
 const f3 = (v: number) => v.toFixed(3);
 const XY = (p: Vec2) => `X${f3(p.x)}Y${f3(-p.y)}`;
 
-export function collectHoles(shapes: CopperShape[]): { plated: Hit[]; unplated: Hit[] } {
-  const seen = new Set<string>();
-  const plated: Hit[] = [];
-  const unplated: Hit[] = [];
-  for (const s of shapes) {
-    if (!s.hole || seen.has(s.uid)) continue;
-    seen.add(s.uid);
-    (s.hole.plated ? plated : unplated).push({ c: s.hole.center, size: s.hole.size, rot: s.hole.rot });
-  }
-  return { plated, unplated };
-}
-
-export function excellon(hits: Hit[], plated: boolean, title: string): string {
+export function excellon(hits: DrillHit[], plated: boolean, title: string): string {
   const tools = new Map<string, number>();
   const toolOf = (d: number) => {
     const k = f3(d);

@@ -436,6 +436,23 @@ details.step pre { margin: 2px 9px 6px 28px; max-height: 220px; overflow: auto; 
 .footprint-gen canvas { width: 100%; height: 320px; border: 1px solid var(--line); border-radius: 6px; display: block; }
 .footprint-gen .fp-info { font-size: 11.5px; margin-top: 4px; }
 
+/* Board on paper (K9). */
+.print-dialog { width: 1080px; max-width: 94vw; max-height: 92vh; box-sizing: border-box; overflow: auto; }
+.print-body { display: grid; grid-template-columns: 290px minmax(0, 1fr); gap: 14px; }
+.print-side label { display: flex; align-items: center; gap: 6px; }
+.print-sets { display: flex; flex-wrap: wrap; gap: 4px; }
+.print-sets button { font-size: 11.5px; padding: 3px 8px; }
+.print-layers { display: grid; grid-template-columns: 1fr 1fr; gap: 2px 8px; max-height: 150px; overflow: auto; }
+.print-field { display: flex; align-items: center; gap: 6px; font-size: 13px; }
+.print-side .print-field { justify-content: space-between; }
+.print-main { min-width: 0; display: flex; flex-direction: column; gap: 8px; }
+.print-view { flex: 1; min-height: 260px; display: flex; align-items: center; justify-content: center; background: var(--sunken); border: 1px solid var(--line); border-radius: 6px; padding: 12px; }
+.print-view img { display: block; max-width: 100%; max-height: 62vh; }
+.print-nav { display: flex; align-items: center; justify-content: center; gap: 10px; }
+.print-dialog > .row { align-items: center; margin-top: 10px; }
+.print-dialog > .row .err-text { margin-right: auto; font-size: 12px; }
+@media (max-width: 760px) { .print-body { grid-template-columns: 1fr; } }
+
 /* Footprint editor (K8). */
 .fp-editor { width: 96vw; max-width: 1500px; height: 92vh; max-height: 92vh; box-sizing: border-box; padding: 12px 14px; }
 .fp-editor[open] { display: flex; flex-direction: column; gap: 8px; }
