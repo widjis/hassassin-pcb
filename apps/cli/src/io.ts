@@ -13,6 +13,8 @@ import { kicadSystemLibrary } from '../../../packages/tools/src/nodeLib.ts';
 export const NEEDS_GEOMETRY = new Set(['refill_pours', 'autoroute', 'run_drc', 'set_teardrops', 'stitch_pour', 'convert_vias', 'add_pour', 'add_keepout', 'add_cutout', 'set_board_outline', 'delete', 'project_status', 'view_board', 'review_design']);
 // Rows on a routed board are routed again and checked group by group.
 NEEDS_GEOMETRY.add('arrange_rows');
+// The outline of a panel is a union of boards, rails and tabs.
+NEEDS_GEOMETRY.add('set_panel').add('export_fab');
 export const loadGeometry = () => ensureGeometry(() => loadNativeClipperLibInstanceAsync(NativeClipperLibRequestedFormat.WasmOnly));
 
 export const isHpcb = (p: string) => extname(p).toLowerCase() === '.hpcb';

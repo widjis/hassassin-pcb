@@ -35,6 +35,7 @@ export * from './routeStages.ts';
 export * from './arrangeLabels.ts';
 export * from './arrangeRows.ts';
 export * from './tidyRows.ts';
+export * from './panel.ts';
 export * from './autoplace.ts';
 export * from './stackup.ts';
 export * from './copperLayers.ts';

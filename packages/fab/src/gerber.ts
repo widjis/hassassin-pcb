@@ -4,6 +4,7 @@
  */
 import {
   copperArt,
+  panelArt,
   graphicArt,
   openingArt,
   type ArtItem,
@@ -97,10 +98,12 @@ export interface GerberInput {
   engine: StyleEngine;
   shapes: CopperShape[];
   title: string;
+  /** The copies of a panel, from the drawn board to each. */
+  places?: Vec2[];
 }
 
-function plot(w: Writer, items: ArtItem[]): void {
-  for (const a of items) {
+function plot(w: Writer, items: ArtItem[], places?: Vec2[]): void {
+  for (const a of places ? panelArt(items, places) : items) {
     if (a.k === 'flash') w.flashCircle(a.c, a.d);
     else if (a.k === 'stroke') w.stroke(a.pts, a.width, a.closed);
     else {
@@ -115,22 +118,31 @@ function plot(w: Writer, items: ArtItem[]): void {
 }
 
 /** Copper layer: pours (with cleared holes) first, then pads, tracks and vias. */
-export function copperGerber(input: GerberInput, spec: GerberLayerSpec): string {
+export function copperGerber(input: GerberInput, spec: GerberLayerSpec, extra: ArtItem[] = []): string {
   const w = new Writer(spec, input.title);
-  plot(w, copperArt(input.shapes, spec.layer));
+  plot(w, copperArt(input.shapes, spec.layer), input.places);
+  plot(w, extra);
   return w.finish();
 }
 
 /** Solder mask / paste openings, with the margins of the board, parts and pads (K12). */
-export function padLayerGerber(input: GerberInput, spec: GerberLayerSpec, copper: string[]): string {
+export function padLayerGerber(input: GerberInput, spec: GerberLayerSpec, copper: string[], extra: ArtItem[] = []): string {
   const w = new Writer(spec, input.title);
-  plot(w, openingArt(input.doc, input.engine, spec.layer, copper));
+  plot(w, openingArt(input.doc, input.engine, spec.layer, copper), input.places);
+  plot(w, extra);
   return w.finish();
 }
 
 /** Silkscreen, fabrication or outline layers: strokes of graphic objects. */
 export function graphicsGerber(input: GerberInput, spec: GerberLayerSpec, defaultWidth = 0.15): string {
   const w = new Writer(spec, input.title);
-  plot(w, graphicArt(input.doc, input.engine, spec.layer, defaultWidth));
+  plot(w, graphicArt(input.doc, input.engine, spec.layer, defaultWidth), input.places);
+  return w.finish();
+}
+
+/** Art that is worked out elsewhere: the outline and the V-cuts of a panel. */
+export function artGerber(title: string, spec: GerberLayerSpec, art: ArtItem[]): string {
+  const w = new Writer(spec, title);
+  plot(w, art);
   return w.finish();
 }

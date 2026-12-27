@@ -433,7 +433,7 @@ all of them pass.
 ## 4. Out of scope
 
 - SPICE simulation; blind, buried and micro vias as a feature (K2 only prevents wrong output);
-  panelization; ODB++ / IPC-2581.
+  ODB++ / IPC-2581. (Panels were here too; built 2026-12-27, see the roadmap.)
 - Import from or export to Altium, Eagle, EasyEDA or OrCAD.
 - Copying KiCad's look, wording or icons (clean room, below).
 - User-made colour themes: K7 has two.

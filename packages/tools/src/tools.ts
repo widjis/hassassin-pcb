@@ -186,6 +186,13 @@ import {
   planTidyTexts,
   ratsnestHpwl,
   arrangeLabels,
+  fitPanel,
+  panelOf,
+  PanelProblem,
+  planPanel,
+  PANEL_METHODS,
+  PANEL_RAILS,
+  type PanelSettings,
   arrangeRows,
   tidyRoutedRows,
   type TidyRowsOptions,
@@ -3637,8 +3644,31 @@ export const TOOLS: ToolDef[] = [
     },
   },
   {
+    name: 'set_panel',
+    description: 'Panel for fabrication: the board cols x rows times in one piece. The project keeps it, and export_fab then writes the whole panel; the drawn board does not change. method vcut: straight cuts through the panel, boards touch, only for a rectangle with square corners; tabs: 2 mm slots and tabs with mouse bites, for any shape (tabs avoid copper, holes and parts). rails (none, topBottom, leftRight, all) are strips for the placement machine, with fiducials and tooling holes. Answers with the size, number of tabs or cuts and what to look out for. off=true: single boards again. Makers have smallest and largest panel sizes: check theirs.',
+    mutates: true,
+    input: { type: 'object', properties: { cols: { type: 'number' }, rows: { type: 'number' }, method: { type: 'string', enum: [...PANEL_METHODS] }, gap: { type: 'number', description: 'mm between boards with tabs (default 2, the router bit)' }, rails: { type: 'string', enum: [...PANEL_RAILS], description: 'Default: what holds the board, topBottom first' }, rail_width: { type: 'number', description: 'mm (default 7)' }, fiducials: { type: 'boolean' }, tooling: { type: 'boolean' }, off: { type: 'boolean' } } },
+    run: (p, a) => {
+      if (a.off === true) {
+        if (p.doc.meta.panel) apply(p, 'Panel', [{ op: 'setMeta', key: 'panel', value: null }]);
+        return { panel: null };
+      }
+      const given = Object.fromEntries((['cols', 'rows', 'method', 'gap', 'rails', 'fiducials', 'tooling'] as const).flatMap((k) => (a[k] === undefined ? [] : [[k, a[k]]])));
+      try {
+        const s = fitPanel(p.doc, p.engine, p.copper, { ...(panelOf(p.doc) ?? {}), ...given, ...(a.rail_width === undefined ? {} : { railWidth: num(a.rail_width, 'rail_width') }) } as Partial<PanelSettings>);
+        const q = planPanel(p.doc, p.engine, p.copper, s);
+        apply(p, 'Panel', [{ op: 'setMeta', key: 'panel', value: s }]);
+        const r2 = (v: number) => Math.round(v * 100) / 100;
+        return { panel: s, boards: q.places.length, size: { width: r2(q.width), height: r2(q.height) }, ...(s.method === 'vcut' ? { cuts: q.vcuts.length } : { tabs: q.tabs, mouseBites: q.bites.length }), fiducials: q.fiducials.length, toolingHoles: q.tooling.length, notes: q.notes };
+      } catch (e) {
+        if (e instanceof PanelProblem) throw new ToolError(e.message);
+        throw e;
+      }
+    },
+  },
+  {
     name: 'export_fab',
-    description: 'Generate fabrication files (Gerber RS-274X, Excellon drill, BOM, pick-and-place) as a ZIP at `out`. Refused, with no file written, while the board has blind, buried or micro vias (convert_vias).',
+    description: 'Generate fabrication files (Gerber RS-274X, Excellon drill, BOM, pick-and-place) as a ZIP at `out`, for the panel when the project has one (set_panel). Refused, with no file written, while the board has blind, buried or micro vias (convert_vias).',
     mutates: false,
     input: { type: 'object', properties: { out: { type: 'string', description: 'Path of the .zip to write' } }, required: ['out'] },
     run: async (p, a, ctx) => {
@@ -3647,6 +3677,7 @@ export const TOOLS: ToolDef[] = [
         r = buildFab(p.doc, p.engine, p.layers.map((l) => l.name), p.name);
       } catch (e) {
         if (e instanceof FabRefused) throw new ToolError(`${e.message} (convert_vias)`);
+        if (e instanceof PanelProblem) throw new ToolError(`${e.message} (set_panel)`);
         throw e;
       }
       if (!ctx.writeFile) throw new ToolError('This host cannot write files.');

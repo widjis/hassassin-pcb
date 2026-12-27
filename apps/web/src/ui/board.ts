@@ -42,6 +42,7 @@ import type { App } from '../app.ts';
 import { clear, h } from './dom.ts';
 import { maskSwatches } from './maskColor.ts';
 import { placementSection } from './placementPanel.ts';
+import { panelSection } from './panelPanel.ts';
 import type { RouteMessage, RouteRequest } from '../routeWorker.ts';
 
 /** What the toolbar needs of the autorouter, which lives in this panel. */
@@ -374,6 +375,8 @@ export function mountBoard(app: App, root: HTMLElement, onRouting?: (running: bo
       h('div', { style: 'display:flex;gap:8px;align-items:center;font-size:12px;margin:6px 0' }, 'Solder mask', maskSwatches(app)),
       table,
     );
+
+    root.append(panelSection(app));
 
     // ---- openings in the solder mask and the stencil (K12)
     const board = [...doc.nodes.values()].find((x) => x.type === 'layout');

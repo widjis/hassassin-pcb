@@ -140,7 +140,8 @@ between blocks.
 | arrange_rows | write | Resistors in rows by function (pull-ups, dividers, gate), near the pins they serve; part of `auto_place`. `reroute` also does routed ones, a group at a time, each routed again and checked |
 | arrange_labels | write | Show and place the references of all parts together, each clearly beside its own part; those without a clear place stay hidden and are listed |
 | convert_vias | write | Make blind, buried and micro vias go through the whole board (all, or `targets`); run `run_drc` after it |
-| export_fab | writes a file | ZIP with Gerber, drill, BOM, pick-and-place; refused while a via does not go through the whole board |
+| set_panel | write | Panel for fabrication: cols × rows, V-cut or tabs with mouse bites, rails, fiducials, tooling holes |
+| export_fab | writes a file | ZIP with Gerber, drill, BOM, pick-and-place, of the whole panel when there is one; refused while a via does not go through the whole board |
 | export_schematic | writes a file | Vector PDF (one page per sheet) or SVG of the schematic; light, black-and-white or dark; fit to a paper size |
 | find_text | no | Find a text in the schematic (every sheet) and on the board |
 | replace_text | yes | Replace it in labels, values, properties, notes and titles; refuses first when that would join or split nets |
