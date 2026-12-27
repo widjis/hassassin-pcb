@@ -14,7 +14,7 @@ import { writeFileSync } from 'node:fs';
 import { resolve } from 'node:path';
 import { isHpcb, loadGeometry, NEEDS_GEOMETRY, readProject, toolContext, writeAny, writeProject } from './io.ts';
 import { serveMcp } from './mcp.ts';
-import { openLive, parseLiveLink, runLive } from './live.ts';
+import { liveRouting, openLive, parseLiveLink, runLive } from './live.ts';
 import { AgentSession, type AgentEvent } from '@hassassin/tools';
 
 const VERSION = '0.5.0';
@@ -221,7 +221,7 @@ export async function main(argv: string[]): Promise<void> {
     const s = await openLive(link);
     if (NEEDS_GEOMETRY.has(tool.name)) await loadGeometry();
     try {
-      print(await runLive(s, () => runTool(s.project, tool.name, args, toolContext()), tool.mutates));
+      print(await runLive(s, () => runTool(s.project, tool.name, args, { ...toolContext(), ...liveRouting(s) }), tool.mutates));
     } finally {
       s.client.close();
     }
@@ -252,17 +252,17 @@ async function agentCommand(positional: string[], flags: Record<string, string |
   const live = link ? await openLive(link) : null;
   const p = live ? live.project : await readProject([projectPath]);
   await loadGeometry();
+  const ac = new AbortController();
+  process.on('SIGINT', () => ac.abort());
   const session = new AgentSession({
     model: anthropicModel(),
     mode,
     runTool: (name, args) => {
       const def = TOOL_MAP.get(name);
-      const run = () => runTool(p, name, args, ctx);
+      const run = () => runTool(p, name, args, live ? { ...ctx, ...liveRouting(live, () => ac.signal) } : ctx);
       return live ? runLive(live, run, def?.mutates ?? false) : run();
     },
   });
-  const ac = new AbortController();
-  process.on('SIGINT', () => ac.abort());
   const out = { text: '', tools: 0, errors: [] as string[], tasks: [] as unknown[], usage: { input: 0, output: 0, cacheRead: 0 } };
   await session.send(
     prompt,

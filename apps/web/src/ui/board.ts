@@ -60,6 +60,7 @@ export function mountBoard(app: App, root: HTMLElement, onRouting?: (running: bo
   const stopJob = () => {
     job?.worker.terminate();
     job = null;
+    app.autorouting = false;
     app.setLivePreview(null);
     onRouting?.(false);
   };
@@ -68,6 +69,7 @@ export function mountBoard(app: App, root: HTMLElement, onRouting?: (running: bo
     if (!doc || job) return;
     const worker = new Worker(new URL('../routeWorker.ts', import.meta.url), { type: 'module' });
     job = { worker, changed: false };
+    app.autorouting = true;
     onRouting?.(true);
     const t0 = performance.now();
     setMsg('Routing…');

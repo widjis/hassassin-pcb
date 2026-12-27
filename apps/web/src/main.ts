@@ -803,7 +803,6 @@ iconize($('tidyBtn'), 'tidy', 'Tidy wires');
 iconize($('syncBtn'), 'to-pcb', 'Update PCB');
 iconize($('backBtn'), 'from-pcb', 'Update from PCB');
 iconize(autorouteBtn, 'autoroute', 'Autoroute');
-iconize($('flipBtn'), 'flip', 'View from the other side');
 iconize($('fitBtn'), 'fit', 'Fit');
 iconize($('pourBtn'), 'fill', 'Pour');
 iconize($('unpourBtn'), 'unpour', 'Unpour');
@@ -1126,7 +1125,10 @@ layoutAlignSelect.addEventListener('change', () => {
 });
 
 $('fitBtn').addEventListener('click', () => app.fit());
-$('flipBtn').addEventListener('click', () => app.flip());
+$('sideSeg').addEventListener('click', (e) => {
+  const b = (e.target as HTMLElement).closest('button');
+  if (b) (b.blur(), app.viewFrom(b.dataset.side as 'top' | 'bottom'));
+});
 const syncToolbar = () => {
   for (const b of tools.querySelectorAll<HTMLButtonElement>('button'))
     b.classList.toggle('on', b.dataset.draw ? app.mode === 'draw' && app.drawing.kind === b.dataset.draw : b.dataset.mode === app.mode);
@@ -1141,11 +1143,15 @@ const syncToolbar = () => {
   $('docTitle').textContent = app.fileName ? `${app.fileName}${app.dirty ? ' •' : ''}` : 'No board';
 };
 for (const ev of ['mode', 'change', 'doc'] as const) app.on(ev, syncToolbar);
-app.on('view', () => {
-  // The icon stays; the side seen is in the tooltip and the button is lit from below.
-  $('flipBtn').classList.toggle('on', app.view.flipped);
-  $('flipBtn').title = `View from the other side (F) — now seen from the ${app.view.flipped ? 'bottom' : 'top'}`;
-});
+const syncSide = () => {
+  for (const b of $('sideSeg').querySelectorAll<HTMLButtonElement>('button')) {
+    const on = (b.dataset.side === 'bottom') === app.view.flipped;
+    b.classList.toggle('on', on);
+    b.setAttribute('aria-pressed', String(on));
+  }
+};
+app.on('view', syncSide);
+syncSide();
 syncToolbar();
 
 // ---- canvas interaction ----

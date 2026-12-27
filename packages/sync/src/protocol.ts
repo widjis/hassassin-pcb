@@ -4,7 +4,7 @@
  * The server orders every change: clients apply their own edits immediately, send them,
  * and replay them on top of whatever the server broadcast in between.
  */
-import { applyOps, COMMENTS_CONTAINER, commentsContainer, commentsContainerOps, type Doc, type DocFile, type Op } from '@hassassin/core';
+import { applyOps, COMMENTS_CONTAINER, commentsContainer, commentsContainerOps, type Doc, type DocFile, type Op, type RouteSnapshot } from '@hassassin/core';
 
 export type Role = 'edit' | 'comment' | 'view';
 
@@ -59,6 +59,8 @@ export type ClientMsg =
   | { t: 'hello'; project: string; token?: string; user: User }
   | { t: 'tx'; id: string; baseSeq: number; label: string; ops: Op[] }
   | { t: 'presence'; cursor: Cursor | null; selection: string[] }
+  /** Routes an agent holds while it is still routing: shown faint to the others, never part of the document. */
+  | { t: 'preview'; snap: RouteSnapshot | null; note?: string }
   | { t: 'ping' };
 
 // server → client
@@ -69,6 +71,7 @@ export type ServerMsg =
   | { t: 'reject'; id: string; reason: string }
   | { t: 'presence'; peer: Presence }
   | { t: 'leave'; clientId: string }
+  | { t: 'preview'; clientId: string; by: string; snap: RouteSnapshot | null; note?: string }
   | { t: 'reset'; seq: number; doc: DocFile; reason: string }
   | { t: 'error'; message: string }
   | { t: 'pong' }
@@ -76,6 +79,18 @@ export type ServerMsg =
   | { t: 'agent'; chat: string; by: string; backend: string; event: Record<string, unknown> };
 
 export { COMMENTS_CONTAINER, commentsContainer };
+
+/** A preview as it may be passed on: only its known fields, finite numbers, at most 20 000 shapes; null when it is not one. */
+export function cleanPreview(v: unknown): RouteSnapshot | null {
+  const s = v as RouteSnapshot | null;
+  if (!s || !Array.isArray(s.traces) || !Array.isArray(s.vias) || s.traces.length + s.vias.length > 20000) return null;
+  const pt = (p: { x: number; y: number } | undefined) => !!p && Number.isFinite(p.x) && Number.isFinite(p.y);
+  const xy = (p: { x: number; y: number }) => ({ x: +p.x.toFixed(3), y: +p.y.toFixed(3) });
+  return {
+    traces: s.traces.filter((t) => t && typeof t.layer === 'string' && pt(t.a) && pt(t.b) && Number.isFinite(t.w)).map((t) => ({ layer: t.layer.slice(0, 40), a: xy(t.a), b: xy(t.b), w: t.w, ...(pt(t.mid) ? { mid: xy(t.mid!) } : {}) })),
+    vias: s.vias.filter((x) => x && pt(x.at) && Number.isFinite(x.d)).map((x) => ({ at: xy(x.at), d: x.d })),
+  };
+}
 
 /** Add the comments container when a document has none. */
 export function ensureComments(doc: Doc): void {

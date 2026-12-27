@@ -28,7 +28,7 @@ import { createServer, type IncomingMessage, type ServerResponse } from 'node:ht
 import { appendFile, mkdir, readFile, stat } from 'node:fs/promises';
 import { dirname, extname, isAbsolute, join, normalize } from 'node:path';
 import { agentOpsAllowed, fromFile, toFile, type DocFile } from '@hassassin/core';
-import { opsAllowed, type ClientMsg, type Presence, type Role, type ServerMsg, type User } from '@hassassin/sync';
+import { cleanPreview, opsAllowed, type ClientMsg, type Presence, type Role, type ServerMsg, type User } from '@hassassin/sync';
 import { WebSocketServer, type WebSocket } from 'ws';
 import { Store, agentEdits, planUndo, publicInfo, type LiveProject } from './store.ts';
 import { appendChat, readChat, readChats, type ChatEvent } from './chatStore.ts';
@@ -39,7 +39,7 @@ import { downloadKicadLibraries, downloadedKicadLibraries, KICAD_LIBRARY_LICENSE
 import { TeamLibrary } from './teamLib.ts';
 import { AgentSession, runTool, TOOLS, type AgentEvent, type AgentMode, type ModelCall } from '@hassassin/tools';
 import { anthropicModel, hasAnthropicCredentials } from '../../../packages/tools/src/agentModel.ts';
-import { openLive, runLive, type LiveSession } from '../../cli/src/live.ts';
+import { liveRouting, openLive, runLive, type LiveSession } from '../../cli/src/live.ts';
 import { CLI_LABEL, CliAgentSession, cliStatus, LoginJob, type CliId } from './cliAgents.ts';
 import { fileURLToPath } from 'node:url';
 import { moveLines, McpClient, PluginHost, pluginNote, pluginToolName, type ActivePlugin } from './plugins.ts';
@@ -611,7 +611,7 @@ export async function startServer(opts: ServerOptions) {
                 return null;
               }
             };
-            const run = () => runLive(live, () => runTool(live.project, name, args, { library, datasheetPages, ...(process.env.HASSASSIN_PICTURES === 'off' ? { pictures: false } : {}) }), TOOLS.find((t) => t.name === name)?.mutates ?? false);
+            const run = () => runLive(live, () => runTool(live.project, name, args, { ...liveRouting(live, () => chats.get(chatId)?.abort?.signal), library, datasheetPages, ...(process.env.HASSASSIN_PICTURES === 'off' ? { pictures: false } : {}) }), TOOLS.find((t) => t.name === name)?.mutates ?? false);
             // The project's gates (A13) hold changes that need the user's OK.
             live.project.guard = guardOf(lp);
             try {
@@ -1079,6 +1079,13 @@ export async function startServer(opts: ServerOptions) {
         if (msg.t === 'presence') {
           c.presence = { clientId: c.id, user: c.user, cursor: msg.cursor ?? null, selection: Array.isArray(msg.selection) ? msg.selection.slice(0, 500) : [] };
           return broadcast(c.project, { t: 'presence', peer: c.presence }, c);
+        }
+        if (msg.t === 'preview') {
+          if (c.role !== 'edit') return;
+          const s = JSON.stringify({ t: 'preview', clientId: c.id, by: c.user.name, snap: cleanPreview(msg.snap), ...(typeof msg.note === 'string' ? { note: msg.note.slice(0, 120) } : {}) } satisfies ServerMsg);
+          // Whoever is behind misses a picture, not an edit; the end of the preview always goes out.
+          for (const o of rooms.get(c.project.meta.id) ?? []) if (o !== c && o.ws.readyState === 1 && (!msg.snap || o.ws.bufferedAmount < 1_000_000)) o.ws.send(s);
+          return;
         }
         if (msg.t === 'tx') {
           const why = opsAllowed(c.role, c.project.doc, msg.ops) ?? (c.user.kind === 'agent' ? agentOpsAllowed(c.project.doc, msg.ops) : null);

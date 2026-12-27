@@ -136,7 +136,10 @@
               <label class="dim" title="Miter radius at the bend's corner: positive rounds, negative cuts straight (90° bends), 0 sharp">Miter <input id="miterInp" type="number" step="0.1" style="width:56px"> mm</label>
             </div>
             <button id="layerBtn" title="Active copper layer (L)">F.Cu</button>
-            <button id="flipBtn" title="View from the other side (F)">Top</button>
+            <div class="seg" id="sideSeg" role="group" aria-label="Side the board is seen from">
+              <button data-side="top" title="The board seen from the top (F turns it over)">Top view</button>
+              <button data-side="bottom" title="The board seen from the bottom, mirrored as when you turn it over in your hand (F turns it over)">Bottom view</button>
+            </div>
             <button id="fitBtn" title="Zoom to fit (Home)">Fit</button>
             <button id="pourBtn" title="Fill / refill the copper pours (B)">Pour</button>
             <button id="unpourBtn" title="Unfill the copper pours, keeping their outlines: the selected pours, or all (Ctrl+B)">Unpour</button>

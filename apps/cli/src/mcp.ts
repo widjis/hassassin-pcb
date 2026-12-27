@@ -8,7 +8,7 @@ import { createInterface } from 'node:readline';
 import { resolve } from 'node:path';
 import { ASK_TOOL, GateError, limitsOf, newProject, parseQuestions, saveProject, splitPicture, ToolError, TOOLS, runTool, type Project } from '@hassassin/tools';
 import { isHpcb, loadGeometry, NEEDS_GEOMETRY, mtime, readProject, toolContext, writeAny, writeProject } from './io.ts';
-import { openLive, parseLiveLink, runLive, type LiveSession } from './live.ts';
+import { liveRouting, openLive, parseLiveLink, runLive, type LiveSession } from './live.ts';
 
 const PROTOCOLS = ['2025-06-18', '2025-03-26', '2024-11-05'];
 
@@ -133,7 +133,7 @@ export async function serveMcp(version: string): Promise<void> {
       const session = s;
       // The datasheets a shared project keeps (A3), read from its server, to check forms against (A8).
       const u0 = new URL(path);
-      const ctx = { ...toolContext(), datasheetPages: async (sha: string) => {
+      const ctx = { ...toolContext(), ...liveRouting(session), datasheetPages: async (sha: string) => {
         const r = await fetch(`${u0.origin}/api/agent/${link.id}/datasheets/${sha}?text=1&token=${encodeURIComponent(link.token)}`).catch(() => null);
         return r?.ok ? ((await r.json()) as { pages: string[] }).pages : null;
       } };

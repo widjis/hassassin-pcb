@@ -3,7 +3,8 @@
  * collaboration server. Tool edits go to everyone who has it open, labelled as an agent.
  */
 import { SyncClient, type User } from '@hassassin/sync';
-import { DEFAULT_LAYERS, refreshLayers, wrapProject, type Project } from '@hassassin/tools';
+import { DEFAULT_LAYERS, refreshLayers, wrapProject, type Project, type ToolContext } from '@hassassin/tools';
+import { routeInThread } from './routeThread.ts';
 import type { LayerInfo } from '@hassassin/kicad-import';
 
 export interface LiveLink {
@@ -24,6 +25,8 @@ export function parseLiveLink(s: string): LiveLink | null {
 export interface LiveSession {
   project: Project;
   client: SyncClient;
+  /** The others see routes this session is working out. */
+  previewing?: boolean;
 }
 
 export async function openLive(link: LiveLink, user?: Partial<User>): Promise<LiveSession> {
@@ -59,6 +62,34 @@ export async function openLive(link: LiveLink, user?: Partial<User>): Promise<Li
   return { project: holder.project!, client };
 }
 
+/** Autorouting for a live project: worked out in a thread, while everyone who has the project open sees the routes held so far. */
+export function liveRouting(s: LiveSession, signal?: () => AbortSignal | undefined): Pick<ToolContext, 'route'> {
+  return {
+    route: (doc, copper, opts, onCheck) => {
+      let note = 'routing';
+      const t0 = Date.now();
+      const stop = signal?.();
+      return routeInThread(
+        doc,
+        copper,
+        {
+          ...opts,
+          onProgress: (q) => {
+            note = `routing ${q.routed}/${q.total} connections, round ${q.round + 1} · ${Math.round((Date.now() - t0) / 1000)} s`;
+            opts.onProgress?.(q);
+          },
+          onSnapshot: (snap) => {
+            s.previewing = true;
+            s.client.sendPreview(snap, note);
+            opts.onSnapshot?.(snap);
+          },
+        },
+        { onCheck, ...(stop ? { signal: stop } : {}) },
+      );
+    },
+  };
+}
+
 /** Run a tool on a live project; refused or rolled-back edits become errors. */
 export async function runLive(s: LiveSession, run: () => Promise<unknown>, mutates = false): Promise<unknown> {
   if (mutates && s.client.role !== 'edit') {
@@ -72,6 +103,9 @@ export async function runLive(s: LiveSession, run: () => Promise<unknown>, mutat
     if (problems.length) throw new Error(`The server did not accept the change: ${problems.join('; ')}`);
     return result;
   } finally {
+    // After the edits are in, so that the routes do not vanish for a moment.
+    if (s.previewing) s.client.sendPreview(null);
+    s.previewing = false;
     off();
   }
 }

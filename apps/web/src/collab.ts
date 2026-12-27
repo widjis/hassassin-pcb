@@ -321,6 +321,21 @@ export class Collab {
       this.app.say(`Not saved: ${r.label} — ${r.reason}`);
     });
     client.on('reset', (r) => this.app.say(r.reason));
+    // Routes an agent is still working out, drawn as those of the Autoroute button (whose own run goes first).
+    let previewOf = '';
+    const endPreview = () => {
+      if (previewOf && !this.app.autorouting) this.app.setLivePreview(null);
+      previewOf = '';
+    };
+    client.on('preview', (r) => {
+      if (this.app.collab !== client || this.app.autorouting) return;
+      if (!r.snap) return void (r.clientId === previewOf && endPreview());
+      previewOf = r.clientId;
+      this.app.setLivePreview(r.snap);
+      if (r.note) this.app.say(`${r.by}: ${r.note}`);
+    });
+    client.on('presence', (peers) => previewOf && !peers.has(previewOf) && endPreview());
+    client.on('status', (s) => s !== 'online' && endPreview());
     let lastToast = 0;
     client.on('remote', (r) => {
       if (Date.now() - lastToast > 2500) {

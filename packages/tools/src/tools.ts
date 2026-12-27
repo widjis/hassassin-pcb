@@ -178,6 +178,9 @@ import {
   SIGNAL_INTERFACES,
   planTune,
   planCheckedRoute,
+  checkAutoroute,
+  stringifyDoc,
+  type CheckedRoute,
   planTidyTexts,
   type AutorouteOptions,
   autorouteSummary,
@@ -291,6 +294,11 @@ export interface ToolContext {
   library?: Library;
   /** Progress of a long tool (autoroute): one line now and then, e.g. "Routing: 27/32 connections, round 2 · 1 s". */
   onProgress?: (line: string) => void;
+  /**
+   * Work out a route somewhere else than here (a thread), so that the caller stays reachable and can show the routes
+   * held so far. Gets the board as text; nothing is applied. Without it the route is worked out in place.
+   */
+  route?: (doc: string, copper: string[], opts: AutorouteOptions, onCheck: () => void) => Promise<CheckedRoute>;
   /** False: whoever asks cannot take pictures; `view_board` answers with the measures instead. */
   pictures?: boolean;
   /** The text of each page of a datasheet the project keeps (A3), by its SHA-256; null when it is not kept. */
@@ -2541,7 +2549,7 @@ export const TOOLS: ToolDef[] = [
     description: 'Route unrouted connections automatically (grid maze router, 45° traces, through vias, each net\'s width and clearance kept, rip-up and retry when connections block each other). What counts is what is open once the pours are filled round the new traces: that is routed again, and if something stays open the whole board is routed a second time with the pours of the outer layers emptied and filled last; the result with fewer open connections is kept (inner-layer pours are planes and stay). `nets` limits it to some nets, `layers` to some copper layers, `rounds` sets the rip-up rounds (1 = no rip-up). Layers have a preferred direction (rule routeDirection: top horizontal, next vertical; runs against it cost direction_cost times more, default 1.5), traces keep some air from other nets where there is room (proximity_cost), and connections are routed shortest first (rule autoPlacePriority first; order=difficulty puts fine-pitch pads and long connections first). A connection that runs into routes of other nets first tries to shove them aside (walked round it, clearance and connections kept) before they are ripped up (shove=false turns it off). Differential pairs (nets with a diffGap, from classify_nets) are routed together first: one path split into two traces at the pair width and gap, 45° turns, vias side by side, mirrored 45° breakouts (pairs=false routes them one by one); afterwards a pair over its skew limit (diffSkewMax) is tuned with a serpentine on its shorter half (tune=false leaves it), and pairs whose halves run apart longer than diffUncoupledMax are listed as uncoupledOver. Dense fine-pitch parts (QFN, QFP, TSSOP) are fanned out first: each pin leaves its pad row with a straight stub and routing starts at the stub\'s end (fanout=false turns it off). With plane_gap_cost (or rule planeGapCost on a net, e.g. high-speed) traces prefer to run over a pour on the neighbouring layer, not over gaps in it or over traces that cut it. Connections it cannot finish are listed with the reason; it never forces a route and never moves copper that was on the board before. Before applying, the result is checked with DRC (pours refilled for the check): a connection whose new copper causes an error is left out and listed with reason "DRC: …" (check=false skips this). Run refill_pours afterwards. Then run_drc: "unrouted" lists what is still open.',
     mutates: true,
     input: { type: 'object', properties: { nets: { type: 'array', items: { type: 'string' } }, layers: { type: 'array', items: { type: 'string' }, description: 'Copper layers to route on (default: all)' }, grid: { type: 'number', description: 'Grid pitch mm (default from board size)' }, via_cost: { type: 'number', description: 'Via cost in grid steps for every net (default: rule viaCost, else 4 mm of trace)' }, rounds: { type: 'number', description: 'Rip-up and retry rounds (default 30; 1 = route once)' }, directions: { type: 'object', description: 'Preferred direction per copper layer, e.g. {"F.Cu":"horizontal","B.Cu":"vertical"} (default: rule routeDirection)' }, direction_cost: { type: 'number', description: 'Cost factor of a step against a layer direction (default 1.5; 1 = off)' }, proximity_cost: { type: 'number', description: 'Cost per step next to other nets (default 0.3; 0 = off)' }, order: { type: 'string', enum: ['difficulty', 'short'] }, fanout: { type: 'boolean', description: 'Fan out fine-pitch parts first with straight stubs (default true)' }, plane_gap_cost: { type: 'number', description: 'Cost per step over a gap in the pour on a neighbouring layer (default: rule planeGapCost, else 0 = off)' }, check: { type: 'boolean', description: 'Check the result with DRC (pours refilled) and leave out connections that cause errors (default true)' }, shove: { type: 'boolean', description: 'Push routes in the way aside before ripping them up (default true)' }, pairs: { type: 'boolean', description: 'Route differential pairs together (default true)' }, tune: { type: 'boolean', description: 'Tune pairs over their skew limit afterwards (default true)' }, time_limit: { type: 'number', description: 'Stop after this many seconds (default 30); connections not tried are listed as "time limit"' } } },
-    run: (p, a, ctx) => {
+    run: async (p, a, ctx) => {
       const t0 = Date.now();
       const say = ctx.onProgress;
       const opts: AutorouteOptions = { ...(say ? { onProgress: (q: { round: number; routed: number; total: number }) => say(`Routing: ${q.routed}/${q.total} connections, round ${q.round + 1} · ${Math.round((Date.now() - t0) / 1000)} s`) } : {}), ...(Array.isArray(a.nets) ? { nets: a.nets.map(String) } : {}), ...(Array.isArray(a.layers) ? { layers: a.layers.map(String) } : {}), ...(a.grid !== undefined ? { grid: num(a.grid, 'grid') } : {}), ...(a.via_cost !== undefined ? { viaCost: num(a.via_cost, 'via_cost') } : {}), ...(a.rounds !== undefined ? { rounds: Math.max(1, Math.round(num(a.rounds, 'rounds'))) } : {}), ...(a.time_limit !== undefined ? { timeLimitMs: Math.max(1, num(a.time_limit, 'time_limit')) * 1000 } : {}),
@@ -2557,7 +2565,23 @@ export const TOOLS: ToolDef[] = [
       // P8g: the plan is checked with DRC (pours refilled) before it is applied; connections whose copper
       // causes an error are left out and reported as not routed.
       // What the refilled pours leave open is routed again.
-      const checked = a.check === false || a.check === 'false' ? { ...planAutoroute(p.doc, p.engine, p.copper, opts), removed: 0, checkMs: 0 } : planCheckedRoute(p.doc, p.engine, p.copper, opts, { onCheck: () => say?.('Checking the result with DRC…') });
+      const onCheck = () => say?.('Checking the result with DRC…');
+      let checked: CheckedRoute;
+      if (a.check === false || a.check === 'false') checked = { ...planAutoroute(p.doc, p.engine, p.copper, opts), removed: 0, checkMs: 0 };
+      else if (!ctx.route) checked = planCheckedRoute(p.doc, p.engine, p.copper, opts, { onCheck });
+      else {
+        const before = stringifyDoc(p.doc);
+        checked = await ctx.route(before, p.copper, opts, onCheck);
+        // Others can edit a live board meanwhile: the plan is held against the board as it is now.
+        if (stringifyDoc(p.doc) !== before) {
+          try {
+            const again = checkAutoroute(p.doc, p.engine, p.copper, checked);
+            checked = { ...again, removed: checked.removed + again.removed, checkMs: checked.checkMs + again.checkMs };
+          } catch {
+            throw new ToolError('The board changed while it was routed and the routes no longer fit on it, so nothing was applied. Run autoroute again.');
+          }
+        }
+      }
       const { ops, report } = checked;
       apply(p, 'Autoroute', ops);
       // P10: pairs over their skew limit are tuned afterwards (tune=false leaves them).

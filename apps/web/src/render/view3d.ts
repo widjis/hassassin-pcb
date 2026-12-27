@@ -7,6 +7,7 @@
  */
 import { copperSpan } from './scene.ts';
 import { padSolder, pinIn, pinSolder, type Surface } from './solder.ts';
+import { eyeFor, FACES, viewCube, type Face } from './viewCube.ts';
 import { col } from '../theme/theme.ts';
 import * as THREE from 'three';
 import { RoomEnvironment } from 'three/examples/jsm/environments/RoomEnvironment.js';
@@ -88,6 +89,11 @@ export class Board3D {
   private sun: THREE.DirectionalLight;
   private ground: THREE.Mesh;
   private size = 100;
+  private cube = viewCube(
+    (f) => this.lookFrom(f),
+    (dx, dy) => this.orbit(dx, dy),
+  );
+  private turning = 0;
   /** Joints of each part, kept until the part, its pads or the board's thickness change. */
   private soldered = new Map<string, { key: string; F: Surface[]; B: Surface[] }>();
 
@@ -104,6 +110,9 @@ export class Board3D {
     this.camera.up.set(0, 0, 1);
     this.controls = new OrbitControls(this.camera, this.renderer.domElement);
     this.controls.addEventListener('change', () => this.request());
+    // A hand on the board stops a turn that is under way.
+    this.controls.addEventListener('start', () => cancelAnimationFrame(this.turning));
+    host.append(this.cube.el);
     // A lit room all round, which metal and the glossy mask reflect; the sun gives the shadows.
     const pmrem = new THREE.PMREMGenerator(this.renderer);
     this.scene.environment = pmrem.fromScene(new RoomEnvironment(), 0.03).texture;
@@ -174,6 +183,46 @@ export class Board3D {
     this.camera.far = d + this.size * 6;
     this.camera.updateProjectionMatrix();
     this.renderer.render(this.scene, this.camera);
+    this.cube.turn(this.camera.matrixWorldInverse.elements);
+  }
+
+  /** Where the eye is, seen from the point looked at: distance, turn round z and tilt from it (see viewCube.ts). */
+  private eye() {
+    const v = this.camera.position.clone().sub(this.controls.target);
+    const d = v.length();
+    return { d, tilt: Math.acos(Math.max(-1, Math.min(1, v.z / d))), turn: Math.atan2(v.x, -v.y) };
+  }
+
+  private setEye(d: number, turn: number, tilt: number) {
+    const at = this.controls.target;
+    const e = eyeFor(turn, tilt);
+    this.camera.position.set(at.x + e.x * d, at.y + e.y * d, at.z + e.z * d);
+    this.controls.update();
+    this.request();
+  }
+
+  /** The cube is dragged: the board turns with it, a quarter turn for about 100 px. */
+  private orbit(dx: number, dy: number) {
+    cancelAnimationFrame(this.turning);
+    const { d, turn, tilt } = this.eye();
+    this.setEye(d, turn - dx * 0.015, tilt - dy * 0.015);
+  }
+
+  /** Turn the view to a face of the cube, the short way round, keeping the distance. */
+  lookFrom(face: Face) {
+    cancelAnimationFrame(this.turning);
+    const { turn, tilt } = FACES[face];
+    const { d, tilt: tilt0, turn: turn0 } = this.eye();
+    const round = Math.atan2(Math.sin(turn - turn0), Math.cos(turn - turn0));
+    const ms = matchMedia('(prefers-reduced-motion: reduce)').matches ? 0 : 380;
+    const t0 = performance.now();
+    const step = () => {
+      const k = ms ? Math.min(1, (performance.now() - t0) / ms) : 1;
+      const s = k * k * (3 - 2 * k);
+      this.setEye(d, turn0 + round * s, tilt0 + (tilt - tilt0) * s);
+      if (k < 1) this.turning = requestAnimationFrame(step);
+    };
+    step();
   }
 
   /** The board with its parts, or bare. */

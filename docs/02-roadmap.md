@@ -264,7 +264,11 @@ Known limitations:
 - **3D view** (three.js, loaded when opened): the board extruded to the stackup thickness with its
   holes; copper and pours under the solder mask, bare pads, plated holes and the silkscreen on both sides; soft shadows
   and reflections; solder joints shaped from the leads of the parts (fillets on pads, cones round pins; a picture, it
-  says nothing about the quality of a joint); *With parts / Without parts* and *Save picture* (PNG); component bodies from their 3D models (docs/09, K13) or as boxes from their courtyards. **3D** button / key `3`.
+  says nothing about the quality of a joint); a cube in the corner that shows the direction
+  of view (drag it to turn the board, click a face to look from there); *With parts / Without parts* and *Save picture* (PNG); component bodies from their 3D models (docs/09, K13) or as boxes from their courtyards. **3D** button / key `3`.
+- **Routing seen live**: while an agent routes a shared project (in the app, over MCP or the CLI), everyone who has it open
+  sees the routes held so far, faint, and how far it is; the board changes once, at the end, after the DRC check.
+- **Top view / Bottom view** in the layout; the bottom is mirrored, as the board turned over in the hand (`F`).
 - **New tools**: `auto_place`, `autoroute`, `get_board_outline`, `set_board_outline`, `delete`, `add_power`,
   `get_stackup`, `set_stackup`, `impedance`, `net_lengths`, `tune_length` (CLI, MCP and agent).
   **Web**: *Board* tab.

@@ -173,6 +173,8 @@ export class App {
   view: View = { cx: 0, cy: 0, scale: 10, flipped: false };
   mode: Mode = 'select';
   activeLayer = 'F.Cu';
+  /** The Autoroute button's own run is going on. */
+  autorouting = false;
   hoverUid: string | null = null;
   cursor: Vec2 = { x: 0, y: 0 };
   message = '';
@@ -1340,7 +1342,20 @@ export class App {
   }
 
   flip(): void {
-    this.view.flipped = !this.view.flipped;
+    this.viewFrom(this.view.flipped ? 'top' : 'bottom');
+  }
+
+  /** Look at the board from the top, or from the bottom: mirrored, as the board turned over in the hand. */
+  viewFrom(side: 'top' | 'bottom'): void {
+    if ((side === 'bottom') === this.view.flipped) return;
+    this.view.flipped = side === 'bottom';
+    // The outer layer now in front is the one worked on; an inner layer, or a trace being drawn, keeps its own.
+    const [top, bottom] = [this.copper[0], this.copper[this.copper.length - 1]];
+    const [far, near] = this.view.flipped ? [top, bottom] : [bottom, top];
+    if (near && this.activeLayer === far && this.mode !== 'route') {
+      this.activeLayer = near;
+      this.emit('mode');
+    }
     this.requestRender();
     this.emit('view');
   }

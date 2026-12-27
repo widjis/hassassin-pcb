@@ -7,7 +7,8 @@
  * the pending edits are replayed on top — the same order the server used — so every
  * client ends up with the same document.
  */
-import { applyOps, fromFile, newUid, type ApplyResult, type Doc, type History, type Op } from '@hassassin/core';
+import { applyOps, fromFile, newUid, type ApplyResult, type Doc, type History, type Op, type RouteSnapshot } from '@hassassin/core';
+import { cleanPreview } from './protocol.ts';
 import type { ClientMsg, Cursor, Presence, ProjectInfo, Role, ServerMsg, User } from './protocol.ts';
 import { opsAllowed } from './protocol.ts';
 
@@ -37,6 +38,8 @@ type Events = {
   remote: { label: string; user: User };
   reset: { reason: string };
   welcome: { role: Role; project: ProjectInfo };
+  /** Routes someone is still working out; null when that is over. */
+  preview: { clientId: string; by: string; snap: RouteSnapshot | null; note?: string };
   agent: { chat: string; by: string; backend: string; event: Record<string, unknown> };
 };
 
@@ -175,6 +178,12 @@ export class SyncClient {
     this.send({ t: 'presence', cursor, selection });
   }
 
+  /** Show the others the routes held so far (null: over). Left out while the connection is behind. */
+  sendPreview(snap: RouteSnapshot | null, note?: string): void {
+    if (snap && (this.ws?.bufferedAmount ?? 0) > 1_000_000) return;
+    this.send({ t: 'preview', snap: cleanPreview(snap), ...(note ? { note } : {}) });
+  }
+
   /** Resolves when every local edit has been acknowledged by the server. */
   flush(): Promise<void> {
     if (!this.pending.length) return Promise.resolve();
@@ -305,6 +314,9 @@ export class SyncClient {
         return;
       case 'agent':
         this.emit('agent', { chat: msg.chat, by: msg.by, backend: msg.backend, event: msg.event });
+        return;
+      case 'preview':
+        this.emit('preview', { clientId: msg.clientId, by: msg.by, snap: msg.snap, ...(msg.note ? { note: msg.note } : {}) });
         return;
       case 'leave':
         this.peers.delete(msg.clientId);
