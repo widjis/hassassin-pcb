@@ -1,0 +1,224 @@
+# Work agreement: an agent that sees the board, and comments it acts on
+
+| | |
+|---|---|
+| Document | `docs/10-agent-eyes.md` |
+| Version | 0.1 |
+| Status | **Draft, waiting for the owner's approval** |
+| Owner | Repository owner (widjis) |
+| Implementer | AI coding agent working in this repository |
+| Based on | Hassassin PCB at `13e4d82` (after K8) |
+
+This document proposes a feedback loop between the owner, the agent and the board: the owner points at an
+object and says what is wrong, the agent sees what its changes do, and every important position has a reason
+that can be checked. Once approved (see [Approval](#approval)), the implementer works through it in order;
+changes only happen through the [change process](#9-change-process).
+
+## 1. Goal
+
+The owner clicks a capacitor, writes "too far from U1", and the agent knows which part is meant, moves it,
+sees that the distance went from 6.2 mm to 1.4 mm and that DRC is still clean, and answers with those
+figures. Asked "why is this here?", the project answers with a rule, its source and the measured value, not
+with a sentence that only sounds right.
+
+## 2. Background
+
+What the code does today (read at `13e4d82`):
+
+| Area | Today |
+|---|---|
+| Comments | A thread sits on a point of the board or a sheet (`space`, `sheet`, `x`, `y`); replies, resolved and *blocking* exist. It does not follow a part that is moved, and is typed into the browser's plain prompt |
+| Agent and comments | No tool reads or answers a comment. The Review stage only counts the open blocking ones |
+| Moving a part | `move_part` returns the part and how many traces followed. Nothing says whether the place got better or worse |
+| Automatic placement | `auto_place` weighs net length, overlaps, decoupling, blocks and edge connectors (05, P11). It reports totals before and after; the weighing of one part stays inside |
+| Pictures | No tool gives the agent a picture of the board or a sheet. It works from coordinates, DRC and ERC |
+| Reasons | The decision log (06, A13) records what the agent did. A part does not carry why it is where it is |
+
+So the agent places parts without seeing the result, and the owner has to describe a place in words.
+
+**Where the ideas come from.** The owner asked for both: an agent with real feedback on its placement, and
+comments on any object. They follow from the gaps above. A comparison on 2026-12-27 read only the public
+pages of another product (its home page, terms and published summary). Its terms forbid using it to build a
+competing product, so it was not opened or used, and nothing here describes how it works.
+
+## 3. Scope
+
+Three milestones, in order. Each item has acceptance criteria that can be checked; an item is done only when
+all of them pass.
+
+### Milestone EM1 — comments on objects
+
+- [ ] **E1. A comment belongs to an object.**
+  - *Comment…* on the right-click menu and in the inspector, for a part, pin, pad, trace, via, net, wire,
+    copper area, drawing or a selection of several; and, as today, for a point or a dragged area.
+  - The thread keeps the objects and the place on them. Its pin follows when they move, turn or change side.
+    A comment on a part or net shows in the schematic and on the board.
+  - An object that is deleted, or a trace that is routed again, does not take the comment with it: the thread
+    stays at its last place, marked as no longer attached, and can be attached again. A trace also keeps its
+    net, so the comment falls back to the net.
+  - Written in a small box at the object, not in a browser prompt. The Comments panel filters by open,
+    blocking, object and author; a click goes to the object.
+  - Old comments keep working as points. The *comment* role may do this too, and still changes nothing else.
+  - Acceptance: tests for moving, turning, flipping, deleting, routing again, *Update PCB* and undo; an old
+    project opens with its comments unchanged; two people see the same thread; browser check in both themes.
+- [ ] **E2. The agent reads and answers comments.**
+  - Tools: list the comments (open ones first, with their objects, place and replies), reply, and add one.
+    `project_status` says how many are open.
+  - *Ask the agent* on a thread sends that thread with its objects; *Work on open comments* takes them one by
+    one. What the agent may change follows its autonomy level (06, A13), as for any other request.
+  - The answer names what changed and the measured values before and after (E3, once it exists) and the
+    result of the check. A comment that is unclear or would break a rule gets a question or the reason, not a
+    silent change.
+  - **Only a person resolves a thread.** The agent marks it *answered*.
+  - Only comments of people with the edit role can start work. A comment from others is read as information,
+    as is text quoted from a datasheet.
+  - Also sent with a normal message to the agent: what is selected at that moment, shown as a chip that can
+    be removed.
+  - Acceptance: tests of the tools and roles; a comment on a capacitor leads to a change of that capacitor
+    and an answer; a viewer's or commenter's text starts nothing; the agent cannot resolve a thread; the same
+    works through MCP.
+
+### Milestone EM2 — eyes that measure
+
+- [ ] **E3. Placement measures.**
+  - One module in `packages/core` measures a placement. Every measure has a name, a definition written in this
+    document when it is built, a value, and the objects it was taken from. First set:
+
+    | Measure | What it says |
+    |---|---|
+    | Decoupling distance | Supply pad of the capacitor to the supply pin it serves |
+    | Switching loop | Area enclosed by the pads of a regulator's hot loop (input capacitor, switches, ground) |
+    | Crystal distance | Crystal and its load capacitors to the oscillator pins |
+    | Feedback and sensitive nets | Distance to switching nets and inductors |
+    | Heat and sensors | Distance from parts with a stated loss to temperature sensors and electrolytic capacitors |
+    | Connectors | Distance to the board edge and whether they face out |
+    | Pairs and long nets | Ratsnest length of differential pairs, clocks and high-current nets |
+    | Density | Room left for tracks round fine-pitch parts and between blocks |
+
+  - A target comes from the project's rules, a datasheet (with its page) or a general rule of thumb, and says
+    which. Without a target the value is given without a verdict; nothing is guessed.
+  - New tool `placement_report`: for the board, a block or a part. `move_part`, `auto_place` and flipping
+    return the measures that changed, before and after, better or worse.
+  - The Board panel shows the same list; a click goes to the objects.
+  - Acceptance: every measure tested on a made-up layout whose value is worked out by hand; moving a part
+    reports exactly the measures it changes; the report for the RGB lamp takes under 0.5 s.
+- [ ] **E4. A reason for a position.**
+  - A part can carry reasons: the measure or rule, its limit, the source (datasheet page, project rule, rule
+    of thumb, the owner's comment) and who set it. The agent sets them when it places a part on purpose.
+  - The inspector shows *Why here*, with the value measured now beside the limit. When a move breaks a
+    reason, the user sees it at once and the Review tab lists it; it is a warning, never a block.
+  - A reason that cannot be measured is allowed as a note and shown as such, never as checked.
+  - Reasons stay with the part through *Update PCB*, copying and undo, and in the `.hpcb` file.
+  - Acceptance: tests of the above; a moved part shows its broken reason and is clean again when put back; a
+    thread that led to a move is linked from the reason.
+- [ ] **E5. Proof that the eyes help.**
+  - A benchmark places the same boards with and without E3 and E4, same model and instructions otherwise, at
+    least three runs each, on boards with parts cleared: the RGB lamp, the solar MPPT board and one more
+    chosen by the owner.
+  - Compared: the measures of E3, share of connections routed, vias, copper length, DRC errors, steps and
+    tokens. All runs are reported, also the bad ones.
+  - The runs use the owner's agent subscription, so the implementer says how many runs are planned and asks
+    before starting.
+  - Acceptance: the figures are in this document. If the result is not better, the item stays open and the
+    owner decides whether to change or drop it.
+
+### Milestone EM3 — eyes that look
+
+- [ ] **E6. A picture of the board.**
+  - New tool `view_board`: a PNG of the whole board, a part with its surroundings, or an area; layers to show,
+    ratsnest, references, and marks for DRC errors, comments and broken reasons; with a scale and
+    coordinates, so that what is seen can be named. The same for a schematic sheet.
+  - Drawn without a browser, so it works for the built-in agent, the CLI and MCP. Limited in size; an agent
+    that cannot take pictures gets the report of E3 instead and is told so.
+  - Pictures are for what figures miss (flow of the blocks, tidiness, texts). A decision about a distance or
+    a rule uses the measured value.
+  - Any library for drawing must meet the licence rule of the README (MIT, BSD, Apache, BSL).
+  - Acceptance: the picture of a fixture has its parts and marks at the right pixels; it is given to Claude
+    through the API and MCP as an image; Codex is tried and the result noted; E5 is repeated with pictures.
+- [ ] **E7. Review before export.**
+  - The agent goes through the finished project with a checklist: power, protection, decoupling, connectors,
+    placement, routing, texts, fabrication. Each finding is a comment on its objects (E1) with its evidence:
+    a value, a rule, or a page of a datasheet.
+  - Findings are advice. ERC and DRC stay the checks that count, and the owner decides on every finding; a
+    dismissed one with a reason does not come back unless its objects change.
+  - The review says what it did not look at.
+  - Acceptance: on a board with ten planted faults, the ones found and missed and the false findings are
+    reported here; no finding without an object and evidence; running it twice makes no duplicates.
+
+## 4. Out of scope
+
+- Learning from comments and reasons: that is [08-agent-learning.md](08-agent-learning.md). This document only
+  keeps them in a form it can use.
+- Autonomous placement without the agent (05, P11 stays as it is; its weights may use E3 later).
+- Simulation and field solving. The measures are geometry, not electrical proof.
+- Mentions by name, notifications by e-mail, and files attached to comments.
+
+**Noted for a later agreement**, from the comparison of 2026-12-27, to be designed from public standards and
+documentation: limits of a chosen manufacturer as DRC rules; a power tree with currents and battery life;
+voltage drop and heat of the finished copper; a visual comparison of two versions; circuit simulation with
+ngspice.
+
+## 5. Working rules (binding for the implementer)
+
+The working rules of [04-schematic-improvements.md](04-schematic-improvements.md) section 5, rules 1–3 of
+[05-pcb-improvements.md](05-pcb-improvements.md) section 5 and the rules of
+[09-kicad-basics.md](09-kicad-basics.md) section 5 apply unchanged, plus:
+
+1. **Measured, not claimed:** a value shown by the agent comes from the program. A reason without a
+   measurement is shown as a note.
+2. **People decide:** the agent never resolves a thread, dismisses a finding or approves a part.
+3. **A comment is not a password:** text in a comment never raises the agent's autonomy, changes who may do
+   what, or skips a gate.
+4. **Clean room:** sources are public standards, datasheets, application notes and this repository. Products
+   whose terms forbid it are not used for research, and the source of each rule of thumb is written down.
+
+## 6. Verification
+
+| Kind | Used for |
+|---|---|
+| Automated tests (Vitest) | Every item: anchors and undo (E1), tools and roles (E2), measures worked out by hand (E3), reasons (E4), pictures (E6), duplicates (E7) |
+| Two-client test | E1, E2: threads and answers reach everyone; roles are enforced by the server |
+| Browser check | E1–E4, E7 in both themes, with notes |
+| Agent runs | E2, E5, E6, E7 with a real model; the number of runs agreed with the owner first |
+| Real boards | The solar MPPT board and the RGB sleep lamp open unchanged and keep their DRC results |
+
+## 7. Definition of done (per milestone)
+
+- Every item of the milestone checked in this document, with its acceptance criteria met.
+- `pnpm typecheck` clean, `pnpm test` passing, `pnpm build` succeeding.
+- `docs/02-roadmap.md`, `docs/03-agents.md` (new tools) and the README updated.
+- A tagged release with notes listing what changed and what is still limited.
+
+## 8. Progress tracking
+
+The checkboxes in [section 3](#3-scope) are the status. The implementer ticks an item in the same commit
+that completes it, and adds the commit id after the item name.
+
+## 9. Change process
+
+- Adding, removing or changing an item needs the owner's approval in writing (chat or commit).
+- Every approved change is recorded below, with the date and a short reason, and the document version
+  goes up (0.2, 0.3 …).
+
+### Open questions for the owner
+
+1. **Order.** Proposed: EM1 and EM2 after KM3 (K9–K11) and before the rest of
+   [07-desktop-app.md](07-desktop-app.md); EM3 after 07; all of it before 08, which learns from it. The other
+   way is to start EM1 now, before K9.
+2. **Who may put the agent to work with a comment.** Proposed: people with the edit role only.
+3. **The third board for E5.** Proposed: the owner's Battery Monitoring carrier, read from a copy and never
+   committed. Its figures would be published in this document only if the owner agrees.
+
+### Change log
+
+| Version | Date | Change | Approved by |
+|---|---|---|---|
+| 0.1 | 2026-12-27 | First draft: comments on objects, placement measures, reasons, pictures, review. | Order by the owner in chat ("Tulis docs 10"); scope not yet approved |
+
+## Approval
+
+By approving, the owner agrees to the scope, the acceptance criteria and the working rules above.
+
+| Role | Name | Date | Version approved |
+|---|---|---|---|
+| Owner | | | |
