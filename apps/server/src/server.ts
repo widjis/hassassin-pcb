@@ -611,7 +611,7 @@ export async function startServer(opts: ServerOptions) {
                 return null;
               }
             };
-            const run = () => runLive(live, () => runTool(live.project, name, args, { library, datasheetPages }), TOOLS.find((t) => t.name === name)?.mutates ?? false);
+            const run = () => runLive(live, () => runTool(live.project, name, args, { library, datasheetPages, ...(process.env.HASSASSIN_PICTURES === 'off' ? { pictures: false } : {}) }), TOOLS.find((t) => t.name === name)?.mutates ?? false);
             // The project's gates (A13) hold changes that need the user's OK.
             live.project.guard = guardOf(lp);
             try {

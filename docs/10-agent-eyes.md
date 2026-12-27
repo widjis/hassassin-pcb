@@ -227,7 +227,7 @@ all of them pass.
 
 ### Milestone EM3 — eyes that look
 
-- [ ] **E6. A picture of the board.**
+- [x] **E6. A picture of the board.**
   - New tool `view_board`: a PNG of the whole board, a part with its surroundings, or an area; layers to show,
     ratsnest, references, and marks for DRC errors, comments and broken reasons; with a scale and
     coordinates, so that what is seen can be named. The same for a schematic sheet.
@@ -238,6 +238,20 @@ all of them pass.
   - Any library for drawing must meet the licence rule of the README (MIT, BSD, Apache, BSL).
   - Acceptance: the picture of a fixture has its parts and marks at the right pixels; it is given to Claude
     through the API and MCP as an image; Codex is tried and the result noted; E5 is repeated with pictures.
+  - *Built:* `view_board` (`packages/tools/src/viewBoard.ts`), drawn by a small rasteriser of our own
+    (`raster.ts`, no library) from the display lists that also make the Gerbers and the schematic PDF, so the
+    picture cannot disagree with them. A ruler in mm in the coordinates the tools use, part names, missing
+    connections, and numbered marks (errors, open comments, broken reasons) that the text of the answer explains.
+    `refs` or `area` come closer, `from_below` mirrors, `what: schematic` draws a sheet. 1200 pixels by default, 1568 at most;
+    the solar board takes half a second and 220 kB.
+  - The API gets it as an image block, MCP as image content without `structuredContent` (a client that finds that
+    may show only that), the CLI writes it with `-o board.png`. `HASSASSIN_PICTURES=off` is for an agent that cannot
+    take pictures: it gets the measures of E3 and is told so.
+  - *Tried, 2026-12-27:* Codex over MCP was asked for two texts that are only in the picture of the solar board, and
+    named both rightly. Claude Code was not signed in on this machine; for Claude only the form of the data
+    is tested, not a run. Pictures in E5: see there.
+  - Found on the way and mended: the extent of a schematic sheet left out the boxes of its sub-sheets, so its PDF, SVG
+    and *zoom to fit* could cut them off.
 - [ ] **E7. Review before export.**
   - The agent goes through the finished project with a checklist: power, protection, decoupling, connectors,
     placement, routing, texts, fabrication. Each finding is a comment on its objects (E1) with its evidence:

@@ -86,6 +86,9 @@ export function sheetContentBox(doc: Doc, engine: StyleEngine, sheet: DocNode): 
     } else if (n.type === 'groupBox' || n.type === 'note') {
       const b = n.type === 'note' ? noteBox(engine, n) : groupBoxRect(engine, n);
       if (b) (grow({ x: b.minX, y: b.minY }), grow({ x: b.maxX, y: b.maxY }));
+    } else if (n.type === 'block') {
+      const p = vec(engine.get(n.uid, 'position')?.value), z = vec(engine.get(n.uid, 'size')?.value);
+      if (p) (grow(p), grow({ x: p.x + (z?.x ?? 0), y: p.y + (z?.y ?? 0) }));
     } else if (n.type === 'label' || n.type === 'junction' || n.type === 'noconnect') {
       const p = vec(engine.get(n.uid, 'position')?.value);
       if (p) grow(p);

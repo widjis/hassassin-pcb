@@ -94,6 +94,11 @@ describe('hassassin MCP server', () => {
     expect((await call('new_project', { path: f })).isError).toBe(false);
     const add = await call('add_part', { project: f, kind: 'capacitor', x: 0, y: 0, value: '100n' });
     expect(add.structuredContent.ref).toBe('C1');
+    // A picture is an image, without structuredContent (docs/10, E6).
+    const seen = await call('view_board', { project: f });
+    expect(seen.content.map((c: any) => c.type)).toEqual(['image', 'text']);
+    expect(seen.content[0].mimeType).toBe('image/png');
+    expect(seen.structuredContent).toBeUndefined();
     // Undo works inside one MCP session (the project stays loaded).
     expect((await call('undo', { project: f })).structuredContent.undid).toBe('Add C');
     const status = await call('project_status', { project: f });

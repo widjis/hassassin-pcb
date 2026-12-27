@@ -10,7 +10,7 @@ import { kicadSystemLibrary } from '../../../packages/tools/src/nodeLib.ts';
  * refilled pours, P8g; teardrops and stitching refill them, P14), and DRC (shared areas of courtyards and of
  * pours against keep-outs, P12).
  */
-export const NEEDS_GEOMETRY = new Set(['refill_pours', 'autoroute', 'run_drc', 'set_teardrops', 'stitch_pour', 'convert_vias', 'add_pour', 'add_keepout', 'add_cutout', 'set_board_outline', 'delete', 'project_status']);
+export const NEEDS_GEOMETRY = new Set(['refill_pours', 'autoroute', 'run_drc', 'set_teardrops', 'stitch_pour', 'convert_vias', 'add_pour', 'add_keepout', 'add_cutout', 'set_board_outline', 'delete', 'project_status', 'view_board']);
 export const loadGeometry = () => ensureGeometry(() => loadNativeClipperLibInstanceAsync(NativeClipperLibRequestedFormat.WasmOnly));
 
 export const isHpcb = (p: string) => extname(p).toLowerCase() === '.hpcb';
@@ -62,6 +62,6 @@ export function toolContext(): ToolContext {
   if (ctx) return ctx;
   const kicad = kicadSystemLibrary();
   // Progress of long tools goes to stderr, so stdout stays the JSON result.
-  ctx = { writeFile: writeAny, readFile: (p: string) => readFile(resolve(p), 'utf8'), readBytes: async (p: string) => new Uint8Array(await readFile(resolve(p))), library: new Library(kicad ? [kicad] : []), onProgress: (line: string) => process.stderr.write(`${line}\n`) };
+  ctx = { writeFile: writeAny, readFile: (p: string) => readFile(resolve(p), 'utf8'), readBytes: async (p: string) => new Uint8Array(await readFile(resolve(p))), library: new Library(kicad ? [kicad] : []), ...(process.env.HASSASSIN_PICTURES === 'off' ? { pictures: false } : {}), onProgress: (line: string) => process.stderr.write(`${line}\n`) };
   return ctx;
 }

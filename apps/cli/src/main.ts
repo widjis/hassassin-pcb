@@ -9,7 +9,9 @@
  *
  * Output is JSON on stdout. Exit codes: 0 ok, 1 error, 2 checks found errors (--fail-on-error).
  */
-import { newProject, ToolError, TOOL_MAP, TOOLS, runTool, saveProject, type ToolDef } from '@hassassin/tools';
+import { newProject, splitPicture, ToolError, TOOL_MAP, TOOLS, runTool, saveProject, type ToolDef } from '@hassassin/tools';
+import { writeFileSync } from 'node:fs';
+import { resolve } from 'node:path';
 import { isHpcb, loadGeometry, NEEDS_GEOMETRY, readProject, toolContext, writeAny, writeProject } from './io.ts';
 import { serveMcp } from './mcp.ts';
 import { openLive, parseLiveLink, runLive } from './live.ts';
@@ -74,7 +76,12 @@ const POSITIONAL: Record<string, string[]> = {
   import_kicad_library: ['files'],
 };
 
+/** Where a picture in the answer goes (view-board -o). */
+let pictureOut: string | null = null;
 function print(v: unknown): void {
+  const { rest, picture } = splitPicture(v);
+  if (picture) v = { ...(rest as object), picture: pictureOut ?? 'not kept: name a file with -o board.png' };
+  if (picture && pictureOut) writeFileSync(resolve(pictureOut), Buffer.from(picture.data, 'base64'));
   process.stdout.write(JSON.stringify(v, null, 2) + '\n');
 }
 
@@ -204,6 +211,8 @@ export async function main(argv: string[]): Promise<void> {
     args[snake(k)] = coerce(tool, snake(k), v);
   }
   if (typeof flags.json === 'string') Object.assign(args, JSON.parse(flags.json));
+  // For view-board, -o is the picture.
+  if (tool.name === 'view_board' && typeof flags.out === 'string') pictureOut = flags.out;
   // For export-fab, -o is the zip path.
   if (tool.name.startsWith('export_') && typeof flags.out === 'string' && args.out === undefined) args.out = flags.out;
 

@@ -17,3 +17,5 @@ export * from './partBench.ts';
 export * from './models.ts';
 export * from './dxf.ts';
 export * from './png.ts';
+export * from './raster.ts';
+export { splitPicture, type Picture } from './viewBoard.ts';

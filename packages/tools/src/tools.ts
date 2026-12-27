@@ -265,6 +265,7 @@ import { aiFlowOf, limitsOf, nextStage, STAGE_TITLES, type AiFlow } from './aiFl
 import { choiceKey, chooseOps, limitBreaks, type ChoiceCandidate, type ChoiceOffer, type PartChoice } from './partChoice.ts';
 import { checkPartData } from './partChecks.ts';
 import { automaticFor } from './partBench.ts';
+import { viewBoard, viewSheet } from './viewBoard.ts';
 import { showReason, datasheetLimitOp, KIND_IDS, placementList, rulesList, watchPlacement } from './placementTools.ts';
 import { commentCounts, describeThread, isWaiting } from './comments.ts';
 import { choicesOf } from './partChoice.ts';
@@ -286,6 +287,8 @@ export interface ToolContext {
   library?: Library;
   /** Progress of a long tool (autoroute): one line now and then, e.g. "Routing: 27/32 connections, round 2 · 1 s". */
   onProgress?: (line: string) => void;
+  /** False: whoever asks cannot take pictures; `view_board` answers with the measures instead. */
+  pictures?: boolean;
   /** The text of each page of a datasheet the project keeps (A3), by its SHA-256; null when it is not kept. */
   datasheetPages?: (sha256: string) => Promise<string[] | null>;
 }
@@ -2060,6 +2063,47 @@ export const TOOLS: ToolDef[] = [
         apply(p, `Placement limit of ${el.name}`, [datasheetLimitOp(p, el.uid, measure, limit, source)]);
       }
       return placementList(p, { refs: [el.name], measures: [measure] });
+    },
+  },
+  {
+    name: 'view_board',
+    description: 'A picture (PNG) of the board, or of a schematic sheet, with a ruler in mm in the coordinates the other tools use. Use it for what figures miss: how the blocks follow each other, tidiness, texts that cover something. Decide about a distance or a rule on the values of placement_report and run_drc, never on what the picture seems to show. Default: the whole board from above with copper, silkscreen, missing connections, references and marks (errors of the check, open comments, reasons that no longer hold; `marks` in the answer says what each number is). refs: these parts with their surroundings. area: a rectangle.',
+    mutates: false,
+    input: {
+      type: 'object',
+      properties: {
+        what: { type: 'string', enum: ['board', 'schematic'], description: 'Default board; sheet alone also means schematic' },
+        sheet: { type: 'string', description: 'Schematic sheet, name or path (default: the sheet of refs, else the first)' },
+        refs: { type: 'array', items: { type: 'string' }, description: 'Parts to look at' },
+        around: { type: 'number', description: 'Room round the parts in mm (default 5, schematic 12)' },
+        area: { type: 'array', items: { type: 'number' }, description: '[x0, y0, x1, y1] in mm' },
+        layers: { type: 'array', items: { type: 'string' }, description: 'Default: all copper, silkscreen of the side looked at, outline' },
+        from_below: { type: 'boolean' }, ratsnest: { type: 'boolean' }, references: { type: 'boolean' }, marks: { type: 'boolean' },
+        width: { type: 'number', description: 'Longest edge in pixels, 300 to 1568 (default 1200)' },
+      },
+    },
+    run: async (p, a, ctx) => {
+      if (ctx.pictures === false) return { note: 'You cannot take pictures here, so there is none. These are the measures of the placement instead.', ...placementList(p, Array.isArray(a.refs) ? { refs: a.refs.map(String) } : {}) };
+      const on = (v: unknown) => (v === undefined ? undefined : v === true || v === 'true');
+      const list = (v: unknown) => (v === undefined ? undefined : (Array.isArray(v) ? v : String(v).split(',')).map((x) => String(x).trim()).filter(Boolean));
+      const schematic = a.what === 'schematic' || (a.what === undefined && a.sheet !== undefined);
+      if (a.what !== undefined && a.what !== 'board' && a.what !== 'schematic') throw new ToolError('what is board or schematic.');
+      const names = list(a.refs);
+      const refs = names?.map((r) => one(p, r, schematic ? 'symbol' : 'element'));
+      const area = list(a.area)?.map(Number);
+      if (area && (area.length !== 4 || area.some((v) => !Number.isFinite(v)) || Math.abs(area[2]! - area[0]!) < 0.5 || Math.abs(area[3]! - area[1]!) < 0.5)) throw new ToolError('area is [x0, y0, x1, y1] in mm, at least 0.5 mm each way.');
+      const layers = list(a.layers);
+      const known = new Set(p.layers.map((l) => l.name));
+      const wrong = layers?.filter((l) => !known.has(l));
+      if (wrong?.length) throw new ToolError(`No layer ${wrong.join(', ')}. Layers: ${[...known].join(', ')}`);
+      let sheet = a.sheet === undefined ? undefined : str(a.sheet, 'sheet');
+      if (schematic && !sheet && refs?.length) for (let n: DocNode | undefined = refs[0]; n; n = n.parent ? p.doc.nodes.get(n.parent) : undefined) if (n.type === 'sheet') { sheet = n.uid; break; }
+      const o = { sheet, refs, area: area ? { x0: area[0]!, y0: area[1]!, x1: area[2]!, y1: area[3]! } : undefined, layers, around: optNum(a.around, 'around'), width: optNum(a.width, 'width'), below: on(a.from_below), ratsnest: on(a.ratsnest), references: on(a.references), marks: on(a.marks) };
+      try {
+        return await (schematic ? viewSheet(p, o) : viewBoard(p, o));
+      } catch (e) {
+        throw new ToolError((e as Error).message);
+      }
     },
   },
   {

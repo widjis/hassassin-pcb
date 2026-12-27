@@ -84,3 +84,43 @@ export async function decodePng(b: Uint8Array): Promise<Pixels> {
   }
   return { w, h, data };
 }
+
+const crcOf = (b: Uint8Array): number => {
+  let c = ~0;
+  for (const x of b) {
+    c ^= x;
+    for (let k = 0; k < 8; k++) c = (c >>> 1) ^ (c & 1 ? 0xedb88320 : 0);
+  }
+  return ~c >>> 0;
+};
+
+/** RGB pixels (3 bytes each) as a PNG file. */
+export async function encodePng(w: number, h: number, rgb: Uint8Array): Promise<Uint8Array> {
+  const row = w * 3;
+  const raw = new Uint8Array((row + 1) * h);
+  // Each line as its difference to the one above: drawings have long upright runs.
+  for (let y = 0; y < h; y++) {
+    raw[y * (row + 1)] = 2;
+    for (let i = 0; i < row; i++) raw[y * (row + 1) + 1 + i] = rgb[y * row + i]! - (y ? rgb[(y - 1) * row + i]! : 0);
+  }
+  const packed = new Uint8Array(await new Response(new Blob([raw]).stream().pipeThrough(new CompressionStream('deflate') as unknown as ReadableWritablePair<Uint8Array, Uint8Array>)).arrayBuffer());
+  const chunk = (kind: string, d: Uint8Array) => {
+    const out = new Uint8Array(d.length + 12);
+    const v = new DataView(out.buffer);
+    v.setUint32(0, d.length);
+    out.set([...kind].map((c) => c.charCodeAt(0)), 4);
+    out.set(d, 8);
+    v.setUint32(d.length + 8, crcOf(out.subarray(4, d.length + 8)));
+    return out;
+  };
+  const head = new Uint8Array(13);
+  const v = new DataView(head.buffer);
+  v.setUint32(0, w);
+  v.setUint32(4, h);
+  head.set([8, 2, 0, 0, 0], 8);
+  const parts = [new Uint8Array([0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a]), chunk('IHDR', head), chunk('IDAT', packed), chunk('IEND', new Uint8Array())];
+  const out = new Uint8Array(parts.reduce((s, p) => s + p.length, 0));
+  let o = 0;
+  for (const p of parts) (out.set(p, o), (o += p.length));
+  return out;
+}
