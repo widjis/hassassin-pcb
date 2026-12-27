@@ -6,7 +6,7 @@ import { onTheme, setTheme, themeChoice, type ThemeChoice } from './theme/theme.
 import { loadNativeClipperLibInstanceAsync, NativeClipperLibRequestedFormat } from 'js-angusj-clipper/web';
 import { openNewProjectDialog } from './ui/newProject.ts';
 import {
-  sheetOf, describeBackChange, kicadNetlist, kicadPcb, kicadSchematic, planBackAnnotation, SHEET_PIN_SHAPES, type SheetPinShape, annotateOps, compactBlocksOps, localDate, schematicPdf, schematicSvgs, allSheets, sheetPath, setSheetFrameOps, sheetFrame, type AlignMode, schematicGrid, setSchematicGridOp, tidyWiresOps, withJunctionsOps, PART_KINDS, setClipper, type PartKind } from '@hassassin/core';
+  boardItemsInRect, canComment, sheetOf, describeBackChange, kicadNetlist, kicadPcb, kicadSchematic, planBackAnnotation, SHEET_PIN_SHAPES, type SheetPinShape, annotateOps, compactBlocksOps, localDate, schematicPdf, schematicSvgs, allSheets, sheetPath, setSheetFrameOps, sheetFrame, type AlignMode, schematicGrid, setSchematicGridOp, tidyWiresOps, withJunctionsOps, PART_KINDS, setClipper, type PartKind } from '@hassassin/core';
 import { FabRefused, zip } from '@hassassin/fab';
 import { boardStepFile } from '@hassassin/tools';
 import { library } from './library.ts';
@@ -20,6 +20,7 @@ import { askFile } from './ui/files.ts';
 import { mountFind } from './ui/find.ts';
 import { openPartTable } from './ui/partTable.ts';
 import { openBoardPrint } from './ui/boardPrint.ts';
+import { areaTarget, commentTargets, openCommentBox, openMenu, type CommentTarget } from './ui/commentBox.ts';
 import { mountCollabBar, mountComments, mountHistory, openShareDialog } from './ui/collabUi.ts';
 import { BEND_STYLES, BOX_KINDS, LAYOUT_GRIDS, nonThroughVias, unverifiedParts, type BoxKind, type DocNode, type Vec2 } from '@hassassin/core';
 import { mountProject } from './ui/project.ts';
@@ -663,10 +664,13 @@ mountCollabBar(app, collab, $('collabBar'), () => openShareDialog(app, collab));
 const focusComment = (c: DocNode) => {
   app.focusedComment = c.uid;
   showTab('comments');
-  const at: Vec2 = { x: Number(c.props.x), y: Number(c.props.y) };
-  if (c.props.space === 'schematic') {
+  const places = app.commentState(c).places;
+  // The view that is open, if the comment shows in it.
+  const at = places.find((p) => p.space === app.space && (p.space !== 'schematic' || p.sheet === sch.sheet()?.uid)) ?? places.find((p) => p.space === app.space) ?? places[0];
+  if (!at) return;
+  if (at.space === 'schematic') {
     app.setSpace('schematic');
-    if (typeof c.props.sheet === 'string' && c.props.sheet !== sch.sheet()?.uid && app.node(c.props.sheet)) sch.openSheet(c.props.sheet);
+    if (at.sheet && at.sheet !== sch.sheet()?.uid && app.node(at.sheet)) sch.openSheet(at.sheet);
     sch.view.cx = at.x;
     sch.view.cy = at.y;
     sch.requestRender();
@@ -700,21 +704,46 @@ app.on('comments', () => {
 });
 app.on('selection', () => collab.presence(lastCursor));
 let lastCursor: { space: 'layout' | 'schematic'; sheet?: string; x: number; y: number } | null = null;
-const placeComment = (space: 'layout' | 'schematic', p: Vec2, sheet?: string) => {
+/** Open the box for a comment on objects, a place or an area. */
+const writeComment = (t: CommentTarget) => {
   app.commentMode = false;
   app.emit('comments');
   if (!app.collab) return app.say('Comments need the local server (pnpm run server).');
-  const text = prompt('Comment:');
-  if (!text?.trim()) return;
-  const blocking = confirm('Mark as blocking? (It must be resolved before the Review stage is green.)');
-  app.addComment({ space, ...(sheet ? { sheet } : {}), x: p.x, y: p.y }, text.trim(), collab.user.name, collab.user.color, blocking);
-  showTab('comments');
+  if (app.collab.role === 'view') return app.say('You can only view this project.');
+  openCommentBox(app, t, (text, blocking) => {
+    app.addComment(t.at, t.uids, text, collab.user.name, collab.user.color, blocking);
+    showTab('comments');
+  });
+};
+/** What a comment written here can be about: the object hit, else the part whose body lies there. */
+const underPointer = (sx: number, sy: number, deep: boolean): DocNode[] => {
+  if (!app.doc || !app.engine) return [];
+  const p = app.toWorld(sx, sy);
+  const hit = app.node(app.pickAt(sx, sy, deep) ?? '');
+  const body = boardItemsInRect(app.doc, app.engine, app.copper, { minX: p.x, minY: p.y, maxX: p.x, maxY: p.y }, 'touch', { kinds: ['parts'] }).map((u) => app.node(u)!);
+  return (hit?.type === 'fill' || !hit ? [...body, hit] : [hit, ...body]).filter((n): n is DocNode => !!n);
+};
+/** Comment mode (C): a click on an object is about it, one beside is about the place. */
+const placeComment = (space: 'layout' | 'schematic', p: Vec2, sheet: string | undefined, hit: DocNode | undefined, screen: { x: number; y: number }) =>
+  writeComment({ at: { space, ...(sheet ? { sheet } : {}), x: p.x, y: p.y }, uids: canComment(hit) ? [hit.uid] : [], screen });
+const commentMenu = (space: 'layout' | 'schematic', p: Vec2, sheet: string | undefined, hits: (DocNode | undefined)[], screen: { x: number; y: number }) => {
+  if (!app.doc || app.collab?.role === 'view') return;
+  openMenu(commentTargets(app, space, hits, p, sheet, screen).map((t) => ({ label: t.label, run: () => writeComment(t.target) })), screen.x, screen.y);
+};
+/** The inspector's button: the selection, or the object shown. */
+app.commentOn = (uids, screen) => {
+  const n = app.node(uids[0] ?? '');
+  const view = app.commentView();
+  if (!n || !view) return;
+  const at = view.state({ ...n, type: 'comment', props: { space: app.space === 'schematic' ? 'schematic' : 'layout', x: 0, y: 0 }, data: { anchors: uids.map((u) => app.node(u)).filter(canComment).map((x) => view.anchor(x)) } }).places[0];
+  if (at) writeComment({ at, uids, screen });
 };
 sch.onCursor = (p) => {
   lastCursor = { space: 'schematic', ...(sch.sheet() ? { sheet: sch.sheet()!.uid } : {}), x: p.x, y: p.y };
   collab.presence(lastCursor);
 };
-sch.onPlaceComment = (p) => placeComment('schematic', p, sch.sheet()?.uid);
+sch.onPlaceComment = (p, hit, screen, to) => (to ? writeComment(areaTarget('schematic', p, to, sch.sheet()?.uid, screen)) : placeComment('schematic', p, sch.sheet()?.uid, hit, screen));
+sch.onContextMenu = (p, hits, screen) => commentMenu('schematic', p, sch.sheet()?.uid, hits, screen);
 sch.onCommentClick = focusComment;
 {
   const p = new URLSearchParams(location.search);
@@ -1168,6 +1197,9 @@ canvas.addEventListener('pointerdown', (e) => {
   } else if (app.mode === 'select' && !panning && app.unrouteBoxPending) {
     // Unroute area armed: a drag always draws the box, also when it starts on copper.
     kind = 'box';
+  } else if (app.mode === 'select' && !panning && app.commentMode) {
+    // A click comments on what is there, a drag on an area; nothing moves.
+    kind = 'box';
   } else if (app.mode === 'select' && !panning && app.drawing.beginVertex(app.toWorld(sx, sy), { shift: e.shiftKey, alt: e.altKey })) {
     kind = 'vertex';
   } else if (app.mode === 'select' && !panning) {
@@ -1243,6 +1275,11 @@ canvas.addEventListener('pointerup', (e) => {
       drag = null;
       return app.requestRender();
     }
+    if (drag.moved && app.commentMode) {
+      const t = areaTarget('layout', app.toWorld(drag.sx, drag.sy), app.toWorld(sx, sy), undefined, { x: e.clientX, y: e.clientY });
+      drag = null;
+      return writeComment(t);
+    }
     if (drag.moved) {
       app.boxSelect({ x: drag.sx, y: drag.sy }, { x: sx, y: sy }, e.shiftKey);
       drag = null;
@@ -1255,7 +1292,7 @@ canvas.addEventListener('pointerup', (e) => {
   }
   if (drag && !drag.moved && e.button === 0 && app.commentMode) {
     drag = null;
-    return placeComment('layout', app.toWorld(sx, sy));
+    return placeComment('layout', app.toWorld(sx, sy), undefined, underPointer(sx, sy, e.metaKey || e.ctrlKey)[0], { x: e.clientX, y: e.clientY });
   }
   const pin = drag && !drag.moved && e.button === 0 ? app.commentAt('layout', undefined, sx, sy, (q) => worldToScreenPx(q)) : null;
   if (pin) {
@@ -1280,6 +1317,9 @@ canvas.addEventListener('contextmenu', (e) => {
   if (app.mode === 'draw') return app.drawing.cycleBend(e.shiftKey, e.ctrlKey || e.metaKey);
   // Routing: the right button steps through the corner modes (EAGLE's ROUTE changes the wire bend); Esc stops.
   if (app.mode === 'route') return app.route.cycleCorner(e.shiftKey);
+  if (app.mode !== 'select' || !app.doc) return;
+  const { sx, sy } = local(e);
+  commentMenu('layout', app.toWorld(sx, sy), undefined, [...new Set([...underPointer(sx, sy, false), ...underPointer(sx, sy, true)])], { x: e.clientX, y: e.clientY });
 });
 canvas.addEventListener('dblclick', (e) => {
   // A double-click picks one item of a group.
@@ -1364,7 +1404,7 @@ window.addEventListener('keydown', (e) => {
   if (e.key === 'c' || e.key === 'C') {
     app.commentMode = !app.commentMode;
     app.emit('comments');
-    app.say(app.commentMode ? 'Click where the comment should go.' : '');
+    app.say(app.commentMode ? 'Click an object or a place to comment on, or drag an area.' : '');
     return e.preventDefault();
   }
   // Drawing: 0–7 pick the bend style (EAGLE SET WIRE_BEND n), before 3 (3D view) and 0 (fit).

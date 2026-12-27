@@ -2,6 +2,7 @@
  * Every change to a document is a list of small, invertible operations. The UI, undo/redo,
  * and later collaboration and the AI agent all go through `History.apply`.
  */
+import { keepPlacesOps } from './comments.ts';
 import type { Doc, DocNode, PropValue, RuleDecl, Ruleset } from './model.ts';
 
 /** A node and its whole subtree, detached from any document. */
@@ -194,6 +195,8 @@ export class History {
 
   apply(label: string, ops: Op[], mergeKey?: string): ApplyResult {
     if (!ops.length) return { inverse: [], touched: new Set(), global: false };
+    const places = keepPlacesOps(this.doc, ops);
+    if (places.length) ops = [...places, ...ops];
     const res = applyOps(this.doc, ops);
     const top = this.undoStack[this.undoStack.length - 1];
     if (mergeKey && top && top.mergeKey === mergeKey) {

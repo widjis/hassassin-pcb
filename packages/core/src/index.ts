@@ -79,3 +79,4 @@ export * from './partStatus.ts';
 export * from './partMarks.ts';
 export * from './viaSpan.ts';
 export * from './importReport.ts';
+export * from './comments.ts';

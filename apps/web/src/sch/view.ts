@@ -144,7 +144,9 @@ export class SchematicView {
   /** Called with the sheet-space cursor (for presence). */
   onCursor: ((p: Vec2) => void) | null = null;
   /** Called when the user clicks with comment mode on. */
-  onPlaceComment: ((p: Vec2) => void) | null = null;
+  onPlaceComment: ((p: Vec2, hit: DocNode | undefined, screen: { x: number; y: number }, to?: Vec2) => void) | null = null;
+  /** Right click with the select tool: what lies there, the pin before its part. */
+  onContextMenu: ((p: Vec2, hits: DocNode[], screen: { x: number; y: number }) => void) | null = null;
   /** Called when a comment pin is clicked. */
   onCommentClick: ((c: DocNode) => void) | null = null;
 
@@ -843,7 +845,7 @@ export class SchematicView {
       const items: { uid: string; rules: Record<string, Vec2> }[] = [];
       const symbols: { uid: string; at: Vec2 }[] = [];
       if (kind === 'none' && this.tool === 'select' && e.button === 0) {
-        const hit = this.pick(p);
+        const hit = this.app.commentMode ? null : this.pick(p);
         if (hit && ['symbol', 'label', 'wire', 'bus', 'busEntry', 'junction', 'noconnect', 'block', 'note', 'groupBox'].includes(hit.type) && !(hit.type === 'label' && this.app.node(hit.parent ?? '')?.type === 'symbol')) {
           if (!this.app.selection.has(hit.uid)) this.app.select([hit.uid], e.shiftKey);
           kind = 'move';
@@ -948,6 +950,10 @@ export class SchematicView {
         this.swallowClick = false;
         return;
       }
+      if (d?.kind === 'box' && d.moved && d.box && this.app.commentMode) {
+        this.requestRender();
+        return this.onPlaceComment?.(this.toWorld(d.box.a.x, d.box.a.y), undefined, { x: e.clientX, y: e.clientY }, this.toWorld(d.box.b.x, d.box.b.y));
+      }
       if (d?.kind === 'box' && d.moved && d.box) {
         this.finishBox(d.box, e.shiftKey);
         return this.requestRender();
@@ -966,7 +972,7 @@ export class SchematicView {
       if (!d || d.moved || e.button !== 0) return;
       const { sx, sy } = local(e);
       const p = this.toWorld(sx, sy);
-      if (this.app.commentMode) return this.onPlaceComment?.(p);
+      if (this.app.commentMode) return this.onPlaceComment?.(p, this.pick(p) ?? undefined, { x: e.clientX, y: e.clientY });
       const pin = this.app.commentAt('schematic', this.sheet()?.uid, sx, sy, (q) => this.toScreen(q));
       if (pin) return this.onCommentClick?.(pin);
       if (this.tool === 'bus') {
@@ -1013,7 +1019,13 @@ export class SchematicView {
     });
     c.addEventListener('contextmenu', (e) => {
       e.preventDefault();
+      const busy = this.tool !== 'select' || !!this.pasting;
       this.cancelWire();
+      if (busy) return;
+      const { sx, sy } = local(e);
+      const p = this.toWorld(sx, sy);
+      const [pin, hit] = [this.pinNear(p), this.pick(p)];
+      this.onContextMenu?.(p, [hit, pin ? this.app.node(pin.uid) : null].filter((n): n is DocNode => !!n), { x: e.clientX, y: e.clientY });
     });
     c.addEventListener(
       'wheel',

@@ -3,8 +3,8 @@
 | | |
 |---|---|
 | Document | `docs/10-agent-eyes.md` |
-| Version | 0.3 |
-| Status | **Draft, waiting for the owner's approval; to start after every item of [09-kicad-basics.md](09-kicad-basics.md) is done (owner, 2026-12-27)** |
+| Version | 0.4 |
+| Status | **Approved (owner, 2026-12-27); in progress** |
 | Owner | Repository owner (widjis) |
 | Implementer | AI coding agent working in this repository |
 | Based on | Hassassin PCB at `13e4d82` (after K8) |
@@ -49,7 +49,7 @@ all of them pass.
 
 ### Milestone EM1 — comments on objects
 
-- [ ] **E1. A comment belongs to an object.**
+- [x] **E1. A comment belongs to an object.**
   - *Comment…* on the right-click menu and in the inspector, for a part, pin, pad, trace, via, net, wire,
     copper area, drawing or a selection of several; and, as today, for a point or a dragged area.
   - The thread keeps the objects and the place on them. Its pin follows when they move, turn or change side.
@@ -62,6 +62,14 @@ all of them pass.
   - Old comments keep working as points. The *comment* role may do this too, and still changes nothing else.
   - Acceptance: tests for moving, turning, flipping, deleting, routing again, *Update PCB* and undo; an old
     project opens with its comments unchanged; two people see the same thread; browser check in both themes.
+  - *Built (2026-12-27)*: right-click an object (the part, the pad under the pointer, its net, the selection or
+    the place), *Comment…* in the inspector, or C and then a click or a dragged area. A small box at the object
+    takes the text. The pin follows moves, turns and flips, and stands at the part's symbol, the pad's pin or
+    the net on the other side of the project. Before an object is removed, by whoever, its threads note where
+    it stood, in the same undo step; the panel says *no longer attached* and *Attach to selection*. A trace
+    keeps how far along it the comment is, and leaves it on the net. The panel filters by state, author and
+    object. Commenters may write, settle and attach threads, but no longer change other people's words, and
+    what they write is marked as theirs (checked by the server). Old comments stay points.
 - [ ] **E2. The agent reads and answers comments.**
   - Tools: list the comments (open ones first, with their objects, place and replies), reply, and add one.
     `project_status` says how many are open.
@@ -223,6 +231,10 @@ that completes it, and adds the commit id after the item name.
 
 ### Open questions for the owner
 
+Answered on 2026-12-27 by approving the proposals (0.4): all of this document comes before the rest of 07, and
+only people with the edit role start work with a comment. The number of runs and the third board of E5 are
+still asked before E5 runs.
+
 1. **Order.** Decided on 2026-12-27: all of 09 comes first, KM4 included. Still open: whether EM1 and EM2 then
    come before the rest of [07-desktop-app.md](07-desktop-app.md) (proposed, with EM3 after 07) or after it.
    All of it comes before 08, which learns from it.
@@ -237,6 +249,7 @@ that completes it, and adds the commit id after the item name.
 | 0.1 | 2026-12-27 | First draft: comments on objects, placement measures, reasons, pictures, review. | Order by the owner in chat ("Tulis docs 10"); scope not yet approved |
 | 0.2 | 2026-12-27 | E3a, the placement rulebook: the agent has the rules for each kind of component, with sources. | Asked for by the owner in chat ("AI punya knowledge terkait kaidah2 pembuatan dan penempatan tiap komponen"); scope not yet approved |
 | 0.3 | 2026-12-27 | Starts after all of 09. | Owner (widjis), in chat: "dokumentasikan dulu usulan di doc 10, selesaikan dulu doc 9 sampai selesai" |
+| 0.4 | 2026-12-27 | Approved with the proposals as they stand; all three milestones now, before the rest of 07. | Owner (widjis), in chat: "selesaikan doc 10" |
 
 ## Approval
 
@@ -244,4 +257,4 @@ By approving, the owner agrees to the scope, the acceptance criteria and the wor
 
 | Role | Name | Date | Version approved |
 |---|---|---|---|
-| Owner | | | |
+| Owner | widjis | 2026-12-27 | 0.4 |

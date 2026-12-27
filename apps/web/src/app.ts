@@ -94,7 +94,8 @@ import { type WaivedViolation,
 import { importKicadPcb, importKicadSchematic, type LayerInfo } from '@hassassin/kicad-import';
 import { DEFAULT_LAYERS, newProject } from '@hassassin/tools';
 import { buildFab, fabZip } from '@hassassin/fab';
-import { commentsContainer, ensureComments, opsAllowed, type SyncClient, type SyncTarget } from '@hassassin/sync';
+import { attachOps, canComment, commentsContainer, commentThreads, CommentView, newThreadOps, replyOps, type CommentPlace, type ThreadState } from '@hassassin/core';
+import { ensureComments, opsAllowed, type SyncClient, type SyncTarget } from '@hassassin/sync';
 import { layerColor, layerCss, type RGBA } from './render/colors.ts';
 import { GLRenderer, screenToWorld, worldToScreen, type View } from './render/gl.ts';
 import { HOLES, highlightTris, netColorTris, SceneCache } from './render/scene.ts';
@@ -145,6 +146,8 @@ export class App {
   projectAuth: () => { id: string; token: string } | null = () => null;
   /** Next canvas click places a comment. */
   commentMode = false;
+  /** Opens the comment box for objects (set by main). */
+  commentOn: ((uids: string[], screen: { x: number; y: number }) => void) | null = null;
   focusedComment: string | null = null;
   focusedViolation: string | null = null;
   private drcTimer = 0;
@@ -592,8 +595,9 @@ export class App {
   /** Comment thread whose pin is under the screen point, if any. */
   commentAt(space: Space, sheet: string | undefined, sx: number, sy: number, toScreen: (p: Vec2) => Vec2): DocNode | null {
     for (const c of this.comments()) {
-      if (c.props.space !== space || (space === 'schematic' && c.props.sheet !== sheet) || c.props.resolved) continue;
-      const q = toScreen({ x: Number(c.props.x), y: Number(c.props.y) });
+      const at = c.props.resolved ? undefined : this.commentPlace(c, space, sheet);
+      if (!at) continue;
+      const q = toScreen(at);
       if (Math.hypot(q.x + 9 - sx, q.y - 9 - sy) < 12) return c;
     }
     return null;
@@ -601,43 +605,60 @@ export class App {
 
   // ---------- comments ----------
   comments(): DocNode[] {
-    const c = this.doc ? commentsContainer(this.doc) : undefined;
-    return c ? c.children.map((u) => this.doc!.nodes.get(u)!).filter((n) => n?.type === 'comment') : [];
+    return this.doc ? commentThreads(this.doc) : [];
   }
 
-  addComment(anchor: { space: Space; sheet?: string; x: number; y: number }, text: string, author: string, color: string, blocking = false): void {
-    const c = this.doc ? commentsContainer(this.doc) : undefined;
-    if (!c) return this.say('Comments need the local server (pnpm run server).');
-    const uid = newUid('cm');
-    if (
-      this.apply('Comment', [
-        {
-          op: 'add',
-          parent: c.uid,
-          index: c.children.length,
-          tree: {
-            nodes: [
-              {
-                uid,
-                type: 'comment',
-                name: '',
-                props: { text, author, color, createdAt: new Date().toISOString(), resolved: false, blocking, space: anchor.space, ...(anchor.sheet ? { sheet: anchor.sheet } : {}), x: anchor.x, y: anchor.y },
-                rules: [],
-                parent: c.uid,
-                children: [],
-              },
-            ],
-          },
-        },
-      ])
-    )
-      this.focusedComment = uid;
+  private commentCache: { version: number; doc: Doc; view: CommentView; states: Map<string, ThreadState> } | null = null;
+  private commentsNow() {
+    if (!this.doc || !this.engine) return null;
+    if (this.commentCache?.version !== this.docVersion || this.commentCache.doc !== this.doc) this.commentCache = { version: this.docVersion, doc: this.doc, view: new CommentView(this.doc, this.engine, this.copper), states: new Map() };
+    return this.commentCache;
+  }
+  /** Names and places of commented objects in the document as it is now. */
+  commentView(): CommentView | null {
+    return this.commentsNow()?.view ?? null;
+  }
+  commentState(c: DocNode): ThreadState {
+    const now = this.commentsNow();
+    if (!now) return { places: [], attached: 'point', objects: [], gone: [] };
+    let s = now.states.get(c.uid);
+    if (!s) now.states.set(c.uid, (s = now.view.state(c)));
+    return s;
+  }
+  commentPlace(c: DocNode, space: Space, sheet?: string): CommentPlace | undefined {
+    return this.commentState(c).places.find((p) => p.space === space && (space !== 'schematic' || p.sheet === sheet));
+  }
+
+  /** What someone writes here carries their name, and that they may only comment when that is so. */
+  private commentText(text: string, author: string, color: string) {
+    return { text, author, color, ...(this.collab?.role === 'comment' ? { role: 'comment' as const } : {}) };
+  }
+
+  addComment(at: CommentPlace & { w?: number; h?: number }, uids: string[], text: string, author: string, color: string, blocking = false): void {
+    if (!this.doc || !commentsContainer(this.doc)) return this.say('Comments need the local server (pnpm run server).');
+    const view = this.commentView()!;
+    const anchors = uids.map((u) => this.node(u)).filter(canComment).map((n) => view.anchor(n, at));
+    const t = newThreadOps(this.doc, at, anchors, { ...this.commentText(text, author, color), blocking });
+    if (this.apply('Comment', t.ops)) this.focusedComment = t.uid;
+    this.emit('comments');
+  }
+
+  /** Let a thread hold on to the selected objects from now on. */
+  attachComment(c: DocNode): void {
+    const view = this.commentView();
+    const nodes = [...this.selection].map((u) => this.node(u)).filter(canComment);
+    if (!view || !nodes.length) return this.say('Select the object the comment is about first.');
+    const probe: DocNode = { ...c, data: { anchors: nodes.map((n) => view.anchor(n)) }, props: { ...c.props, space: this.space === 'schematic' ? 'schematic' : 'layout' } };
+    const at = view.state(probe).places[0];
+    if (at && this.apply('Attach comment', attachOps(c, at, nodes.map((n) => view.anchor(n))))) this.say(`The comment is on ${nodes.map((n) => view.describe(n)).join(', ')} now.`);
   }
 
   reply(threadUid: string, text: string, author: string, color: string): void {
     const t = this.node(threadUid);
     if (!t) return;
-    this.apply('Reply', [{ op: 'add', parent: t.uid, index: t.children.length, tree: { nodes: [{ uid: newUid('cm'), type: 'comment', name: '', props: { text, author, color, createdAt: new Date().toISOString() }, rules: [], parent: t.uid, children: [] }] } }]);
+    // Someone answered the agent's answer: the thread is open again.
+    const again: Op[] = t.props.answered ? [{ op: 'setProp', uid: t.uid, key: 'answered', value: null }] : [];
+    this.apply('Reply', [...replyOps(t, this.commentText(text, author, color)).ops, ...again]);
   }
 
   setCommentProp(uid: string, key: string, value: string | boolean | null): void {
@@ -1670,10 +1691,20 @@ export class App {
 export function drawComments(ctx: CanvasRenderingContext2D, app: App, space: Space, sheet: string | undefined, S: (p: Vec2) => Vec2): void {
   const all = app.comments();
   all.forEach((c, i) => {
-    if (c.props.space !== space || (space === 'schematic' && c.props.sheet !== sheet) || c.props.resolved) return;
-    const p = S({ x: Number(c.props.x), y: Number(c.props.y) });
+    const at = c.props.resolved ? undefined : app.commentPlace(c, space, sheet);
+    if (!at) return;
+    const p = S(at);
     const focused = app.focusedComment === c.uid;
     ctx.save();
+    if (c.props.w && c.props.h && app.commentState(c).attached === 'point') {
+      const q = S({ x: at.x + Number(c.props.w), y: at.y + Number(c.props.h) });
+      ctx.strokeStyle = String(c.props.color ?? USER_COLORS[0]);
+      ctx.setLineDash([5, 4]);
+      ctx.strokeRect(Math.min(p.x, q.x), Math.min(p.y, q.y), Math.abs(q.x - p.x), Math.abs(q.y - p.y));
+      ctx.setLineDash([]);
+    }
+    // What it was on is gone: a paler pin.
+    if (app.commentState(c).attached === 'none') ctx.globalAlpha = 0.55;
     ctx.translate(p.x, p.y);
     ctx.fillStyle = String(c.props.color ?? USER_COLORS[0]);
     ctx.strokeStyle = focused ? col.pinRingFocus : col.pinRing;

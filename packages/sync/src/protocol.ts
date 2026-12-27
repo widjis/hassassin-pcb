@@ -4,7 +4,7 @@
  * The server orders every change: clients apply their own edits immediately, send them,
  * and replay them on top of whatever the server broadcast in between.
  */
-import { applyOps, newUid, type Doc, type DocFile, type DocNode, type Op } from '@hassassin/core';
+import { applyOps, COMMENTS_CONTAINER, commentsContainer, newUid, type Doc, type DocFile, type Op } from '@hassassin/core';
 
 export type Role = 'edit' | 'comment' | 'view';
 
@@ -75,17 +75,7 @@ export type ServerMsg =
   /** An AI agent conversation on this project, mirrored to everyone who has it open. */
   | { t: 'agent'; chat: string; by: string; backend: string; event: Record<string, unknown> };
 
-export const COMMENTS_CONTAINER = 'Comments';
-
-/** The container that holds comment threads (created by the server when missing). */
-export function commentsContainer(doc: Doc): DocNode | undefined {
-  const root = doc.nodes.get(doc.rootId);
-  for (const c of root?.children ?? []) {
-    const n = doc.nodes.get(c);
-    if (n?.type === 'container' && n.name === COMMENTS_CONTAINER) return n;
-  }
-  return undefined;
-}
+export { COMMENTS_CONTAINER, commentsContainer };
 
 /** Add the comments container when a document has none. */
 export function ensureComments(doc: Doc): void {
@@ -101,15 +91,32 @@ const isCommentish = (doc: Doc, uid: string) => {
   return !!n && (n.type === 'comment' || (n.type === 'container' && n.name === COMMENTS_CONTAINER));
 };
 
-/** Whether `role` may apply `ops` to `doc` (checked by the server and, for feedback, the client). */
+/** What a commenter may change on any thread: whether it is settled, and what it holds on to. */
+const THREAD_PROPS = new Set(['resolved', 'blocking', 'answered', 'space', 'sheet', 'x', 'y']);
+
+/**
+ * Whether `role` may apply `ops` to `doc` (checked by the server and, for feedback, the client). What a commenter
+ * writes carries `role: 'comment'`, so that everyone, an agent above all, can tell it from an editor's words.
+ */
 export function opsAllowed(role: Role, doc: Doc, ops: Op[]): string | null {
   if (role === 'edit') return null;
   if (role === 'view') return 'You can only view this project.';
+  // Added earlier in the same change: these are the commenter's own.
+  const added = new Set<string>();
+  const theirs = (uid: string): boolean => {
+    const n = doc.nodes.get(uid);
+    return n?.type === 'comment' && n.props.role === 'comment' && n.children.every(theirs);
+  };
   for (const op of ops) {
     if (op.op === 'add') {
-      if (!isCommentish(doc, op.parent) || op.tree.nodes.some((n) => n.type !== 'comment')) return 'Commenters can only add comments.';
-    } else if (op.op === 'setProp' || op.op === 'remove') {
-      if (doc.nodes.get(op.uid)?.type !== 'comment') return 'Commenters can only change comments.';
+      if ((!isCommentish(doc, op.parent) && !added.has(op.parent)) || op.tree.nodes.some((n) => n.type !== 'comment')) return 'Commenters can only add comments.';
+      if (op.tree.nodes.some((n) => n.props.role !== 'comment')) return 'A comment of a commenter has to say so.';
+      for (const n of op.tree.nodes) added.add(n.uid);
+    } else if (op.op === 'setProp' || op.op === 'setData' || op.op === 'remove') {
+      if (!added.has(op.uid) && doc.nodes.get(op.uid)?.type !== 'comment') return 'Commenters can only change comments.';
+      if (op.op === 'setProp' && op.key === 'role') return 'Who wrote a comment cannot be changed.';
+      if (op.op === 'setProp' ? THREAD_PROPS.has(op.key) : op.op === 'setData' && op.key === 'anchors') continue;
+      if (!added.has(op.uid) && !theirs(op.uid)) return 'You can only change your own comments.';
     } else return 'Commenters can only change comments.';
   }
   return null;

@@ -122,36 +122,64 @@ export function openShareDialog(app: App, collab: Collab): void {
   render();
 }
 
+/** The objects a thread is about: a click selects one. */
+const threadObjects = (app: App, t: DocNode): HTMLElement | null => {
+  const s = app.commentState(t);
+  if (s.attached === 'point') return null;
+  const box = h('div', { class: 'thread-objects' },
+    ...s.objects.map((o) => h('button', { type: 'button', title: 'Select it', onclick: (e: MouseEvent) => (e.stopPropagation(), app.select([o.uid])) }, o.name)),
+    ...s.gone.map((g) => h('span', { class: 'gone', title: 'No longer there' }, g)));
+  if (s.gone.length && !s.objects.length) {
+    box.append(h('span', { class: 'dim' }, s.attached === 'net' ? 'now on its net' : 'no longer attached'));
+    if (app.collab?.role !== 'view') box.append(h('button', { type: 'button', title: 'Select an object first', onclick: () => app.attachComment(t) }, 'Attach to selection'));
+  }
+  return box;
+};
+
 export function mountComments(app: App, collab: Collab, root: HTMLElement, focus: (c: DocNode) => void): void {
-  let showResolved = false;
+  const drafts = new Map<string, string>();
+  const filter = { show: 'open', author: '', object: '' };
+  const find = h('input', { type: 'search', placeholder: 'Object, e.g. U1', 'aria-label': 'Comments on this object' }) as HTMLInputElement;
+  find.addEventListener('input', () => ((filter.object = find.value.trim().toLowerCase()), render()));
   const render = () => {
+    const typing = document.activeElement === find;
     clear(root);
     if (!app.collab) {
-      root.append(h('div', { class: 'empty' }, 'Comments are kept by the local server. Open or create a project with the server running (pnpm run server), then press C and click on the board or schematic.'));
+      root.append(h('div', { class: 'empty' }, 'Comments are kept by the local server. Open or create a project with the server running (pnpm run server), then right-click an object, or press C and click on the board or schematic.'));
       return;
     }
     const threads = app.comments();
     const open = threads.filter((t) => !t.props.resolved);
+    const names = (t: DocNode) => {
+      const s = app.commentState(t);
+      return [...s.objects.map((o) => o.name), ...s.gone];
+    };
+    const pick = (label: string, value: string, options: [string, string][], set: (v: string) => void) => {
+      const s = h('select', { 'aria-label': label }, ...options.map(([v, l]) => h('option', { value: v }, l))) as HTMLSelectElement;
+      s.value = value;
+      s.addEventListener('change', () => (set(s.value), render()));
+      return s;
+    };
+    const authors = [...new Set(threads.map((t) => String(t.props.author ?? '?')))];
+    if (filter.author && !authors.includes(filter.author)) filter.author = '';
     root.append(
       h(
         'div',
         { class: 'section-title' },
         h('span', {}, `${open.length} open · ${threads.length - open.length} resolved`),
-        h('button', { class: app.commentMode ? 'on' : '', onclick: () => ((app.commentMode = !app.commentMode), app.emit('comments'), app.say(app.commentMode ? 'Click on the canvas to place a comment.' : '')) }, app.commentMode ? 'Click canvas…' : '+ Comment (C)'),
+        app.collab.role === 'view' ? null : h('button', { class: app.commentMode ? 'on' : '', onclick: () => ((app.commentMode = !app.commentMode), app.emit('comments'), app.say(app.commentMode ? 'Click an object or a place to comment on, or drag an area.' : '')) }, app.commentMode ? 'Click canvas…' : '+ Comment (C)'),
       ),
-      h(
-        'label',
-        { class: 'dim', style: 'display:flex;gap:6px;align-items:center;font-size:12px' },
-        (() => {
-          const c = h('input', { type: 'checkbox', style: 'width:auto' });
-          c.checked = showResolved;
-          c.addEventListener('change', () => ((showResolved = c.checked), render()));
-          return c;
-        })(),
-        'show resolved',
-      ),
+      h('div', { class: 'comment-filter' },
+        pick('Which comments', filter.show, [['open', 'Open'], ['blocking', 'Blocking'], ['answered', 'Answered'], ['resolved', 'Resolved'], ['all', 'All']], (v) => (filter.show = v)),
+        authors.length > 1 ? pick('Written by', filter.author, [['', 'Everyone'], ...authors.map((a): [string, string] => [a, a])], (v) => (filter.author = v)) : null,
+        find),
     );
-    const list = showResolved ? threads : open;
+    if (typing) find.focus();
+    const list = threads.filter((t) => {
+      const settled = !!t.props.resolved;
+      if (filter.show === 'open' ? settled : filter.show === 'blocking' ? settled || !t.props.blocking : filter.show === 'answered' ? settled || !t.props.answered : filter.show === 'resolved' ? !settled : false) return false;
+      return (!filter.author || String(t.props.author ?? '?') === filter.author) && (!filter.object || names(t).some((n) => n.toLowerCase().includes(filter.object)));
+    });
     list.forEach((t) => {
       const n = threads.indexOf(t) + 1;
       const replies = t.children.map((u) => app.node(u)).filter((x): x is DocNode => x?.type === 'comment');
@@ -163,16 +191,21 @@ export function mountComments(app: App, collab: Collab, root: HTMLElement, focus
           h('span', { class: 'pin-num', style: `background:${t.props.color ?? USER_COLORS[0]}` }, String(n)),
           h('strong', {}, String(t.props.author ?? '?')),
           t.props.blocking ? h('span', { class: 'role-tag' }, 'blocking') : null,
+          t.props.answered && !t.props.resolved ? h('span', { class: 'role-tag', title: 'The agent answered; you decide whether it is resolved' }, 'answered') : null,
           h('span', { class: 'dim', style: 'margin-left:auto;font-size:11px' }, ago(String(t.props.createdAt ?? ''))),
         ),
+        ...[threadObjects(app, t)].filter((x) => !!x),
         h('div', { class: 'thread-text' }, String(t.props.text ?? '')),
       );
       for (const r of replies) box.append(h('div', { class: 'reply' }, h('strong', {}, String(r.props.author ?? '?')), ' ', String(r.props.text ?? ''), h('span', { class: 'dim', style: 'font-size:11px' }, ` · ${ago(String(r.props.createdAt ?? ''))}`)));
-      const input = h('input', { placeholder: 'Reply…' });
+      const input = h('input', { placeholder: 'Reply…', value: drafts.get(t.uid) ?? '', 'aria-label': 'Reply' }) as HTMLInputElement;
+      input.addEventListener('input', () => drafts.set(t.uid, input.value));
       input.addEventListener('keydown', (e) => {
         if (e.key === 'Enter' && input.value.trim()) {
-          app.reply(t.uid, input.value.trim(), collab.user.name, collab.user.color);
+          const text = input.value.trim();
+          drafts.delete(t.uid);
           input.value = '';
+          app.reply(t.uid, text, collab.user.name, collab.user.color);
         }
       });
       box.append(
@@ -186,9 +219,15 @@ export function mountComments(app: App, collab: Collab, root: HTMLElement, focus
       );
       root.append(box);
     });
-    if (!list.length) root.append(h('div', { class: 'empty' }, 'No comments yet.'));
+    if (!list.length) root.append(h('div', { class: 'empty' }, threads.length ? 'No comments like this.' : 'No comments yet. Right-click an object to write one.'));
   };
   for (const ev of ['comments', 'collab', 'doc'] as const) app.on(ev, render);
+  // Names and what is gone change with the board; the list is made again only then.
+  let shown = '';
+  app.on('change', () => {
+    const now = JSON.stringify(app.comments().map((t) => app.commentState(t)).map((s) => [s.attached, s.objects, s.gone]));
+    if (now !== shown) ((shown = now), render());
+  });
   render();
 }
 

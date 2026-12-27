@@ -2,7 +2,7 @@ import { mkdtempSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
-import { addNode, createDoc, History, systemDefaults, toFile, type Doc } from '@hassassin/core';
+import { addNode, commentThreads, CommentView, createDoc, History, newThreadOps, replyOps, StyleEngine, systemDefaults, toFile, type Doc } from '@hassassin/core';
 import { SyncClient, type Role } from '@hassassin/sync';
 import { startServer } from '../src/server.ts';
 
@@ -148,12 +148,36 @@ describe('collaboration server', () => {
     // rolled back locally
     expect(v.state.doc.nodes.get('el-r1')!.rules.find((r) => r.name === 'position')!.value).toEqual({ x: 0, y: 0 });
     const container = [...cm.state.doc.nodes.values()].find((n) => n.type === 'container' && n.name === 'Comments')!;
-    cm.state.history.apply('Comment', [{ op: 'add', parent: container.uid, index: 0, tree: { nodes: [{ uid: 'cm1', type: 'comment', name: '', props: { text: 'Check this', author: 'Commenter' }, rules: [], parent: container.uid, children: [] }] } }]);
+    cm.state.history.apply('Comment', [{ op: 'add', parent: container.uid, index: 0, tree: { nodes: [{ uid: 'cm1', type: 'comment', name: '', props: { text: 'Check this', author: 'Commenter', role: 'comment' }, rules: [], parent: container.uid, children: [] }] } }]);
     await cm.sc.flush();
     expect(cm.sc.pendingCount).toBe(0);
     expect(rejected.length).toBe(1);
     expect(rejected[0]).toMatch(/view/);
     [v, cm].forEach((x) => x.sc.close());
+  });
+
+  it('a comment on a part: everyone sees the same thread, following the part and staying when it goes (E1)', async () => {
+    const { id, tokens } = await createProject();
+    const [a, b, k] = [makeClient(id, tokens.edit, 'Ana'), makeClient(id, tokens.edit, 'Bo'), makeClient(id, tokens.comment, 'Kim')];
+    for (const x of [a, b, k]) await x.sc.connect();
+    const state = (c: typeof a) => new CommentView(c.state.doc, new StyleEngine(c.state.doc)).state(commentThreads(c.state.doc)[0]!);
+    const r1 = k.state.doc.nodes.get('el-r1')!;
+    const t = newThreadOps(k.state.doc, { space: 'layout', x: 1, y: 2 }, [new CommentView(k.state.doc, new StyleEngine(k.state.doc)).anchor(r1, { x: 1, y: 2 })], { text: 'Too far', author: 'Kim', role: 'comment' });
+    k.state.history.apply('Comment', t.ops);
+    await k.sc.flush();
+    await until(() => commentThreads(b.state.doc).length === 1 && commentThreads(a.state.doc).length === 1);
+    a.state.history.apply('Move', [{ op: 'setRule', uid: 'el-r1', name: 'position', decl: { name: 'position', value: { x: 10, y: 10 } } }]);
+    await a.sc.flush();
+    await until(() => state(b).places[0]!.x === 11 && state(k).places[0]!.x === 11);
+    expect(state(k).places[0]).toMatchObject({ x: 11, y: 12 });
+    b.state.history.apply('Delete', [{ op: 'remove', uid: 'el-r1' }]);
+    b.state.history.apply('Reply', replyOps(commentThreads(b.state.doc)[0]!, { text: 'Gone', author: 'Bo' }).ops);
+    await b.sc.flush();
+    await until(() => [a, k].every((c) => commentThreads(c.state.doc)[0]!.children.length === 1));
+    for (const c of [a, b, k]) expect(state(c)).toMatchObject({ attached: 'none', gone: ['R1'], places: [{ x: 11, y: 12 }] });
+    expect(canon(a.state.doc)).toBe(canon(b.state.doc));
+    expect(canon(k.state.doc)).toBe(canon(b.state.doc));
+    [a, b, k].forEach((x) => x.sc.close());
   });
 
   it('saves and restores versions, and forks projects', async () => {

@@ -1,4 +1,5 @@
 import {
+  canComment,
   formatRuleValue,
   parseRuleValue,
   parseSelector,
@@ -209,6 +210,11 @@ export function mountInspector(app: App, root: HTMLElement, helpRoot: HTMLElemen
     const engine = app.engine!;
     const box = h('div', { class: 'insp' });
     box.append(h('div', {}, h('div', { class: 'kind' }, TYPE_NAME[n.type] ?? n.type), h('h2', {}, n.name || TYPE_NAME[n.type] || n.type)));
+    if (app.collab && app.collab.role !== 'view' && canComment(n)) {
+      const all = app.selection.has(n.uid) ? [...app.selection].filter((u) => canComment(app.node(u))) : [n.uid];
+      const uids = all.length > 1 && n.type !== 'symbol' ? [n.uid, ...all.filter((u) => u !== n.uid)] : [n.uid];
+      box.append(h('button', { type: 'button', class: 'comment-on', onclick: (e: MouseEvent) => app.commentOn?.(uids, { x: e.clientX - 340, y: e.clientY }) }, uids.length > 1 ? `Comment on these ${uids.length}…` : 'Comment…'));
+    }
 
     const isPart = n.type === 'symbol' && !n.props.power;
     if (isPart) box.append(partForm(n));
