@@ -3,7 +3,7 @@
 | | |
 |---|---|
 | Document | `docs/10-agent-eyes.md` |
-| Version | 0.1 |
+| Version | 0.2 |
 | Status | **Draft, waiting for the owner's approval** |
 | Owner | Repository owner (widjis) |
 | Implementer | AI coding agent working in this repository |
@@ -32,6 +32,7 @@ What the code does today (read at `13e4d82`):
 | Moving a part | `move_part` returns the part and how many traces followed. Nothing says whether the place got better or worse |
 | Automatic placement | `auto_place` weighs net length, overlaps, decoupling, blocks and edge connectors (05, P11). It reports totals before and after; the weighing of one part stays inside |
 | Pictures | No tool gives the agent a picture of the board or a sheet. It works from coordinates, DRC and ERC |
+| Knowledge | The agent relies on what its model happens to know, plus a few lines in its instructions (blocks, decoupling next to an IC). No written rules per kind of component, with sources, that it can look up or be checked against |
 | Reasons | The decision log (06, A13) records what the agent did. A part does not carry why it is where it is |
 
 So the agent places parts without seeing the result, and the owner has to describe a place in words.
@@ -102,6 +103,26 @@ all of them pass.
   - The Board panel shows the same list; a click goes to the objects.
   - Acceptance: every measure tested on a made-up layout whose value is worked out by hand; moving a part
     reports exactly the measures it changes; the report for the RGB lamp takes under 0.5 s.
+- [ ] **E3a. The placement rulebook.** (Added in 0.2, asked for by the owner.)
+  - The knowledge of how each kind of component is placed and connected, written down as data in the
+    repository: decoupling capacitors, linear and switching regulators, crystals, microcontrollers, USB and
+    other connectors, ESD protection, antennas and radio modules, analog front ends and sensors, current
+    shunts, MOSFETs and gate drivers, battery chargers and fuses, relays and other coils, mounting holes.
+  - Each rule says: which components it is for, what to do, why, the measure of E3 that checks it with its
+    limit (or *not measurable*), how strict it is (must / should), and its source. Sources are standards,
+    datasheets and application notes, in our own words with the page; nobody's text is copied.
+  - What is more specific wins: the part's own datasheet, then the project's rules, then the rule for its
+    kind, then the general one. Where two disagree, the agent says so.
+  - The kind of a component comes from its pins, value, nets and part data, and can be corrected by the user;
+    an unknown kind gets the general rules only, and the report says so.
+  - New tool `placement_rules`: the rules for a part or a kind. The agent reads the ones for the parts at hand
+    before it places them, not the whole book. The user reads the same rules in the app, switches one off or
+    changes its limit for a project.
+  - A new rule enters the book only with a source and the owner's approval. Rules learned from the owner's
+    corrections are 08.
+  - Acceptance: every rule has a source that was opened and checked; each measurable one has a layout that
+    passes and one that fails; the kinds are right for every part of the RGB lamp and the solar MPPT board; a
+    datasheet rule wins over a general one; with the rulebook the agent names the rule it followed.
 - [ ] **E4. A reason for a position.**
   - A part can carry reasons: the measure or rule, its limit, the source (datasheet page, project rule, rule
     of thumb, the owner's comment) and who set it. The agent sets them when it places a part on purpose.
@@ -112,7 +133,7 @@ all of them pass.
   - Acceptance: tests of the above; a moved part shows its broken reason and is clean again when put back; a
     thread that led to a move is linked from the reason.
 - [ ] **E5. Proof that the eyes help.**
-  - A benchmark places the same boards with and without E3 and E4, same model and instructions otherwise, at
+  - A benchmark places the same boards with and without E3, E3a and E4, same model and instructions otherwise, at
     least three runs each, on boards with parts cleared: the RGB lamp, the solar MPPT board and one more
     chosen by the owner.
   - Compared: the measures of E3, share of connections routed, vias, copper length, DRC errors, steps and
@@ -176,7 +197,7 @@ The working rules of [04-schematic-improvements.md](04-schematic-improvements.md
 
 | Kind | Used for |
 |---|---|
-| Automated tests (Vitest) | Every item: anchors and undo (E1), tools and roles (E2), measures worked out by hand (E3), reasons (E4), pictures (E6), duplicates (E7) |
+| Automated tests (Vitest) | Every item: anchors and undo (E1), tools and roles (E2), measures worked out by hand (E3), rules and kinds (E3a), reasons (E4), pictures (E6), duplicates (E7) |
 | Two-client test | E1, E2: threads and answers reach everyone; roles are enforced by the server |
 | Browser check | E1–E4, E7 in both themes, with notes |
 | Agent runs | E2, E5, E6, E7 with a real model; the number of runs agreed with the owner first |
@@ -214,6 +235,7 @@ that completes it, and adds the commit id after the item name.
 | Version | Date | Change | Approved by |
 |---|---|---|---|
 | 0.1 | 2026-12-27 | First draft: comments on objects, placement measures, reasons, pictures, review. | Order by the owner in chat ("Tulis docs 10"); scope not yet approved |
+| 0.2 | 2026-12-27 | E3a, the placement rulebook: the agent has the rules for each kind of component, with sources. | Asked for by the owner in chat ("AI punya knowledge terkait kaidah2 pembuatan dan penempatan tiap komponen"); scope not yet approved |
 
 ## Approval
 
