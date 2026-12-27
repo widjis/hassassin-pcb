@@ -137,6 +137,7 @@ between blocks.
 | impedance | read | Impedance from a width, or the width for a target impedance |
 | net_lengths / tune_length | read / write | Net lengths, differential pairs and skew, serpentines |
 | tidy_texts | write | Move silkscreen texts hidden under a part to the nearest free spot, labels back beside their part, + and - to their poles |
+| arrange_rows | write | Resistors in rows by function (pull-ups, dividers, gate), near the pins they serve; part of `auto_place` |
 | arrange_labels | write | Show and place the references of all parts together, each clearly beside its own part; those without a clear place stay hidden and are listed |
 | convert_vias | write | Make blind, buried and micro vias go through the whole board (all, or `targets`); run `run_drc` after it |
 | export_fab | writes a file | ZIP with Gerber, drill, BOM, pick-and-place; refused while a via does not go through the whole board |

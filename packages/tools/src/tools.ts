@@ -184,7 +184,9 @@ import {
   stringifyDoc,
   type CheckedRoute,
   planTidyTexts,
+  ratsnestHpwl,
   arrangeLabels,
+  arrangeRows,
   type AutorouteOptions,
   ROUTE_STAGES,
   stageName,
@@ -2528,7 +2530,7 @@ export const TOOLS: ToolDef[] = [
     name: 'auto_place',
     description: 'Move parts onto the board automatically: a greedy start (connected parts near each other), then an improvement pass (simulated annealing: moves, swaps, 90° turns) that shortens the total ratsnest (half-perimeter per net), keeps courtyards apart and on the board, keeps the parts of a schematic block (group box, or sheet when there are several) together, puts each decoupling capacitor (a C on a supply and ground shared with one IC) next to that IC\'s supply pin and moves it with the IC, and puts connectors with the part property placeAtEdge against the board edge, facing out. Locked parts stay. By default only parts that are not on the board yet (e.g. new parts parked beside it); `refs` to choose, `all` to re-place everything not locked. improve=false keeps the greedy start only; `seed`, `iterations` (moves per run) and `restarts` (runs, default 3) tune the pass. Reports the ratsnest before and after, the decoupling pairs, the blocks and the edge connectors. A starting point to refine.',
     mutates: true,
-    input: { type: 'object', properties: { refs: { type: 'array', items: { type: 'string' } }, all: { type: 'boolean' }, spacing: { type: 'number', description: 'mm between parts (default 0.5)' }, improve: { type: 'boolean' }, seed: { type: 'number' }, iterations: { type: 'number' }, restarts: { type: 'number' } } },
+    input: { type: 'object', properties: { refs: { type: 'array', items: { type: 'string' } }, all: { type: 'boolean' }, spacing: { type: 'number', description: 'mm between parts (default 0.5)' }, improve: { type: 'boolean' }, rows: { type: 'boolean', description: 'Resistors in rows by function (default true)' }, seed: { type: 'number' }, iterations: { type: 'number' }, restarts: { type: 'number' } } },
     run: (p, a, ctx) => {
       const say = ctx.onProgress;
       let last = -1;
@@ -2545,10 +2547,21 @@ export const TOOLS: ToolDef[] = [
       const placed = watchPlacement(p);
       const key = newUid('apl');
       apply(p, 'Auto-place parts', ops, key);
+      // Resistors among them in rows by function, unless told where the search ends.
+      const rows = ops.length && a.improve !== false && a.improve !== 'false' && a.rows !== false ? arrangeRows(p.doc, p.engine, p.copper, { refs: report.placed.map((x) => x.ref), gap: optNum(a.spacing, 'spacing') ?? 0.5 }) : null;
+      if (rows?.ops.length) {
+        apply(p, 'Auto-place parts', rows.ops, key);
+        if (report.ratsnest) report.ratsnest.improved = Math.round(ratsnestHpwl(p.doc, p.engine, p.copper) * 100) / 100;
+        for (const x of report.placed) if (rows.moved.includes(x.ref)) {
+          const uid = one(p, x.ref, 'element').uid;
+          x.at = p.engine.get(uid, 'position')!.value as Vec2;
+          x.rotation = Number(p.engine.get(uid, 'rotation')?.value ?? 0) || 0;
+        }
+      }
       // Parts now lie where a text was: the text gives way, in the same undo step.
       const texts = ops.length ? planTidyTexts(p.doc, p.engine, p.copper) : null;
       if (texts?.ops.length) apply(p, 'Auto-place parts', texts.ops, key);
-      return { ...report, ...(texts?.moved.length ? { textsMoved: texts.moved.map((m) => m.text) } : {}), ...(texts?.noRoom.length ? { textsHidden: texts.noRoom } : {}), ...placed() };
+      return { ...report, ...(rows?.moved.length ? { resistorRows: rows.rows.filter((x) => x.refs.length > 1).map((x) => `${x.refs.join(' ')} (${x.role})`) } : {}), ...(texts?.moved.length ? { textsMoved: texts.moved.map((m) => m.text) } : {}), ...(texts?.noRoom.length ? { textsHidden: texts.noRoom } : {}), ...placed() };
     },
   },
   {
@@ -3196,8 +3209,23 @@ export const TOOLS: ToolDef[] = [
     },
   },
   {
+    name: 'arrange_rows',
+    description: 'Put resistors in order by what they are for: pull-ups of one supply, the halves of a divider and a gate resistor with its pull-down form a row, turned alike, at one pitch, on one line, near the pins they serve and off the way of power and switching traces; a single one lines up with a neighbour. Capacitors stay: they belong at their pin. Each row in the answer has its role, the pins it serves and the distance to them before and after. auto_place does this for the parts it places. Parts with traces stay unless routed=true. On a routed board take one group at a time: refs of the group, routed=true and stay=2, then unroute the nets it names (the signals, not the wide ones), autoroute, run_drc; undo when something stays open and try the next place (not: the at and upright of the rows tried).',
+    mutates: true,
+    input: { type: 'object', properties: { refs: { type: 'array', items: { type: 'string' } }, routed: { type: 'boolean' }, longest: { type: 'number', description: 'Most parts in a row (default 4)' }, gap: { type: 'number', description: 'mm between two parts (default 0.15 between courtyards)' }, stay: { type: 'number', description: 'Price of each mm away from where the parts stand (default 0.05)' }, not: { type: 'array', items: { type: 'object', properties: { at: { type: 'object', properties: { x: { type: 'number' }, y: { type: 'number' } } }, upright: { type: 'boolean' } } } } } },
+    run: (p, a) => {
+      const refs = Array.isArray(a.refs) ? a.refs.map(String) : undefined;
+      for (const r of refs ?? []) one(p, r, 'element');
+      const not = Array.isArray(a.not) ? (a.not as Record<string, unknown>[]).map((o) => ({ at: { x: num((o.at as Record<string, unknown> | undefined)?.x, 'not.at.x'), y: num((o.at as Record<string, unknown> | undefined)?.y, 'not.at.y') }, upright: o.upright === true })) : undefined;
+      const pick = (k: 'longest' | 'gap' | 'stay') => (optNum(a[k], k) === undefined ? {} : { [k]: Math.max(k === 'longest' ? 1 : 0, optNum(a[k], k)!) });
+      const { ops, ...r } = arrangeRows(p.doc, p.engine, p.copper, { ...(refs ? { refs } : {}), ...(not ? { not } : {}), routed: a.routed === true, ...pick('longest'), ...pick('gap'), ...pick('stay') });
+      if (ops.length) apply(p, 'Align resistors', ops);
+      return { rows: r.rows, moved: r.moved, ...(a.routed === true ? { routeAgain: r.nets } : {}), kept: r.kept, ...(r.routed.length ? { stayBecauseRouted: r.routed } : {}) };
+    },
+  },
+  {
     name: 'arrange_labels',
-    description: 'Show the references of the parts (R1, C10, U3) on the silkscreen and place them all together: each clearly beside its own part, lying where possible, alike along a row, clear of parts, pads, holes, other silkscreen and the board edge. Hidden references are shown again. One without a place that says whose label it is stays hidden and is listed in noRoom (try a smaller min_size, or move a part). Labels of connectors and + and - marks stay: tidy_texts places those, run it first. Run it last, when parts and traces are final. refs limits it to some parts; locked texts are left alone. onVia: letters over the hole of a via.',
+    description: 'Show the references of the parts (R1, C10, U3) on the silkscreen and place them all together: each clearly beside its own part, lying where possible, alike along a row, clear of parts, pads, holes, other silkscreen and the board edge. Hidden references are shown again. One that stands off gets a thin line to its part (withLine). One without a place even so stays hidden and is listed in noRoom (try a smaller min_size, or move a part). Labels of connectors and + and - marks stay: tidy_texts places those, run it first. Run it last, when parts and traces are final. refs limits it to some parts; locked texts are left alone. onVia: letters over the hole of a via.',
     mutates: true,
     input: { type: 'object', properties: { refs: { type: 'array', items: { type: 'string' } }, size: { type: 'number', description: 'Letter height in mm (default 0.8)' }, min_size: { type: 'number', description: 'Smallest height where the size finds no room (default 0.7); keep to the minimum of the fabricator' } } },
     run: (p, a) => {
@@ -3207,7 +3235,7 @@ export const TOOLS: ToolDef[] = [
       for (const r of refs ?? []) one(p, r, 'element');
       const { ops, placed, noRoom, onVia } = arrangeLabels(p.doc, p.engine, p.copper, { ...(refs ? { refs } : {}), ...(size !== undefined ? { size } : {}), ...(least !== undefined ? { minSize: least } : {}) });
       if (ops.length) apply(p, 'Arrange labels', ops);
-      return { placed: placed.length, standing: placed.filter((x) => x.standing).length, sizes: Object.fromEntries([...new Set(placed.map((x) => x.size))].map((s) => [s, placed.filter((x) => x.size === s).length])), noRoom, onVia };
+      return { placed: placed.length, standing: placed.filter((x) => x.standing).length, sizes: Object.fromEntries([...new Set(placed.map((x) => x.size))].map((s) => [s, placed.filter((x) => x.size === s).length])), withLine: placed.filter((x) => x.line).map((x) => x.ref), noRoom, onVia };
     },
   },
   {

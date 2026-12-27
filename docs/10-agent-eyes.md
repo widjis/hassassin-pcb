@@ -348,11 +348,25 @@ all of them pass.
       rather than standing, not over the hole of a via, alike along a row.
     - The part with the fewest places goes first and may push others out; a fuse, connector or chip wins from a resistor or
       capacitor. Letters are 0.8 mm, 0.7 mm where that finds no room.
-    - A part without a clear place stays hidden and is named; nothing is placed where it misleads.
+    - Tidiness counts: centred on the part or flush with its end, labels next to each other on one line.
+    - A label that stands off gets a thin line to its part, 3 mm at most (asked for by the owner). The line belongs to the
+      part and moves with it. A part without room even for that stays hidden and is named; nothing misleads.
     - DRC warning `labelUnclear`: a reference nearer to another part of the same kind than to its own.
-    - On the half-size board: 46 of 49 shown, C5, C7 and R7 hidden, 5 over the hole of a via, no new warning. On four other
-      boards 42 to 50 shown, 0 to 7 hidden, and the warnings about texts fell or stayed as they were.
+    - On the half-size board: 47 of 49 shown, C2 and C7 hidden, F1 with a line, 9 over the hole of a via, no warning.
     - Not built: one label for a row of parts ("C10 C16").
+  - *Resistors in rows by function, 2026-12-27* (the owner: R3 and R4 are not in line; a capacitor stands as near as
+    possible to what it serves, and whoever places a part has to know what it is for): `core/arrangeRows.ts`, tool
+    `arrange_rows`, the button **Align resistors**, and a step of auto-place.
+    - The function is read from the nets: pull-ups of one supply at one chip, the halves of a divider, a gate resistor
+      with its pull-down. A group is turned alike, at one pitch, on one line, in the order of the pins it serves; a single
+      resistor lines up with a neighbour. Capacitors are not moved.
+    - It keeps off traces that are laid, most of all those of inductors, bootstrap capacitors and wide nets, and leaves a
+      group where it is when order would make its connections more than a quarter longer (plus 2 mm).
+    - Parts with traces stay unless asked for. On the half-size board all groups at once left 4 to 9 connections open;
+      one group at a time, each routed again and kept only when nothing was open, moved 11 resistors: 82 → 72 vias,
+      709 → 680 mm of trace, power and switching traces untouched, 0 open, no DRC message. This was done by a script;
+      the four pull-ups did not fit in one row there, R9, R10 and R11 stand alone.
+    - Not built: that one-group-at-a-time run as a button.
 
 ### Milestone EM3 — eyes that look
 

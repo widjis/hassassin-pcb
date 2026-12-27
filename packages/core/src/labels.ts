@@ -156,6 +156,9 @@ export function referenceText(doc: Doc, engine: StyleEngine, el: DocNode): DocNo
     .find((n) => n?.type === 'text' && String(engine.get(n.uid, 'layer')?.value ?? '').endsWith('SilkS') && String(engine.get(n.uid, 'text')?.value ?? n.name) === el.name);
 }
 
+/** The thin line that leads from a part to its reference, where that stands off (arrangeLabels). */
+export const leaderOf = (doc: Doc, el: DocNode): DocNode | undefined => el.children.map((u) => doc.nodes.get(u)!).find((n) => n?.type === 'line' && n.props.leader === true);
+
 const letters = (ref: string) => /^[A-Za-z]*/.exec(ref)![0].toUpperCase();
 /**
  * How much nearer (mm) a label stands to its own part than to the next part it could be about: one of the same
@@ -186,7 +189,7 @@ export function referenceChecks(doc: Doc, engine: StyleEngine, copper: string[])
   for (const p of shown) {
     const layer = String(engine.get(p.t.uid, 'layer')?.value ?? '');
     const near = ownership(p.label, boxes.find((b) => b.uid === p.el.uid)!.box, p.ref, boxes.filter((b) => b.back === layer.startsWith('B.')));
-    if (near.margin >= -0.05) continue;
+    if (near.margin >= -0.05 || leaderOf(doc, p.el)) continue;
     v.push({
       id: `labelUnclear:${p.t.uid}`, kind: 'labelUnclear', severity: 'warning', layer, at: { x: (p.label.minX + p.label.maxX) / 2, y: (p.label.minY + p.label.maxY) / 2 },
       uids: [p.t.uid, p.el.uid], message: `"${p.ref}" stands nearer to ${near.other} than to ${p.ref} itself: it can be taken for the label of ${near.other}`,

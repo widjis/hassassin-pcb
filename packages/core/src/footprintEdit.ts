@@ -579,7 +579,8 @@ export function footprintFromElement(doc: Doc, engine: StyleEngine, uid: string,
           ...Object.fromEntries((['maskMargin', 'pasteMargin', 'pasteRatio'] as const).flatMap((k) => (n.rules.some((r) => r.name === k) ? [[k, num(k, 0)]] : []))),
           ...(typeof n.props.signal === 'string' ? { signal: n.props.signal } : {}),
         });
-      } else if (n.type === 'line') fp.graphics.push({ kind: 'line', layer, w, a: at('start'), b: at('end') });
+      } else if (n.type === 'line' && n.props.leader === true) continue; // The board's line to the reference, not the footprint's.
+      else if (n.type === 'line') fp.graphics.push({ kind: 'line', layer, w, a: at('start'), b: at('end') });
       else if (n.type === 'arc') fp.graphics.push({ kind: 'arc', layer, w, s: at('start'), m: at('mid'), e: at('end') });
       else if (n.type === 'circle') fp.graphics.push({ kind: 'circle', layer, w, c: at('center'), r: num('radius', 0.1), ...fill });
       else if (n.type === 'polygon' || n.type === 'rectangle') {
@@ -664,6 +665,8 @@ export function rebuildPlacedOps(doc: Doc, engine: StyleEngine, uid: string, fp:
       }
     }
   }
+  // The line to a reference that stands off belongs to this board.
+  nodes.push(...old.filter((n) => n.type === 'line' && n.props.leader === true).map((n) => structuredClone(n)));
   const root = nodes[0]!;
   root.children = nodes.slice(1).map((n) => n.uid);
   root.name = el.name;

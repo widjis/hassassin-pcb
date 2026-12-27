@@ -24,6 +24,7 @@ import {
   planAutoplace,
   planTidyTexts,
   arrangeLabels,
+  arrangeRows,
   planSignalClasses,
   SIGNAL_CLASSES,
   planAutoroute,
@@ -148,6 +149,8 @@ export function mountBoard(app: App, root: HTMLElement, onRouting?: (running: bo
             if (!ops.length) return setMsg(report.failed.length ? `No room for: ${report.failed.join(', ')}` : 'Every part is already on the board.');
             const key = newUid('apl');
             if (app.apply('Auto-place parts', ops, key)) {
+              const rows = report.placed.length ? arrangeRows(doc, engine, app.copper, { refs: report.placed.map((x) => x.ref), gap: 0.5 }).ops : [];
+              if (rows.length) app.apply('Auto-place parts', rows, key);
               const texts = planTidyTexts(doc, engine, app.copper).ops;
               if (texts.length) app.apply('Auto-place parts', texts, key);
             }
@@ -156,11 +159,21 @@ export function mountBoard(app: App, root: HTMLElement, onRouting?: (running: bo
           },
         }, 'Auto-place'),
         h('button', {
+          title: 'Put resistors in rows by what they are for (pull-ups, dividers, gate resistors), near the pins they serve. Capacitors stay at their pin, and parts with traces stay too. Best before routing.',
+          onclick: () => {
+            const r = arrangeRows(doc, engine, app.copper);
+            if (r.ops.length && !app.apply('Align resistors', r.ops)) return;
+            setMsg(`${r.moved.length} resistor(s) moved into ${r.rows.length} row(s)${r.routed.length ? `; ${r.routed.length} with traces stay: take their traces off first, or ask the agent to do it group by group` : ''}.`);
+            app.runDrcSoon(0);
+          },
+        }, 'Align resistors'),
+        h('button', {
           title: 'Show the reference of every part on the silkscreen, each clearly beside its own part; one without a clear place stays hidden and is named. Best when parts and traces are final.',
           onclick: () => {
             const r = arrangeLabels(doc, engine, app.copper);
             if (r.ops.length && !app.apply('Arrange labels', r.ops)) return;
-            setMsg(`${r.placed.length} label(s) placed${r.noRoom.length ? `; no clear place for ${r.noRoom.join(', ')} (hidden)` : ''}${r.onVia.length ? `; over a via: ${r.onVia.join(', ')}` : ''}.`);
+            const led = r.placed.filter((x) => x.line).map((x) => x.ref);
+            setMsg(`${r.placed.length} label(s) placed${led.length ? `; with a line to the part: ${led.join(', ')}` : ''}${r.noRoom.length ? `; no clear place for ${r.noRoom.join(', ')} (hidden)` : ''}${r.onVia.length ? `; over a via: ${r.onVia.join(', ')}` : ''}.`);
             app.runDrcSoon(0);
           },
         }, 'Arrange labels'),
