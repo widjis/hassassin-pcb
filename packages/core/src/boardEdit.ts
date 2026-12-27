@@ -65,7 +65,7 @@ export function lockOps(doc: Doc, uids: Iterable<string>, locked: boolean): Op[]
   const ops: Op[] = [];
   for (const u of uids) {
     const n = doc.nodes.get(u);
-    if (!n || !['element', 'trace', 'via', 'fill', 'zone', 'line', 'arc', 'circle', 'polygon', 'rectangle', 'text'].includes(n.type)) continue;
+    if (!n || !['element', 'trace', 'via', 'fill', 'zone', 'line', 'arc', 'circle', 'polygon', 'rectangle', 'text', 'dimension', 'image'].includes(n.type)) continue;
     if (!!n.props.locked === locked) continue;
     ops.push({ op: 'setProp', uid: u, key: 'locked', value: locked ? true : null });
   }

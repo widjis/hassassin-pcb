@@ -15,6 +15,8 @@
  * - The project file carries one net class per set of rules (clearance, trace width, via) with the nets
  *   that use it, and the board's minimum values (trace width, annular ring, hole to hole, edge clearance).
  */
+import { dimensionLayout } from './dimensions.ts';
+import { pictureData } from './picture.ts';
 import { modelsOf, type Vec3 } from './models3d.ts';
 import type { Doc, DocNode, Vec2 } from './model.ts';
 import { isMarked, PART_MARKS } from './partMarks.ts';
@@ -277,6 +279,23 @@ export function kicadPcb(doc: Doc, engine: StyleEngine, opts: KicadPcbOptions = 
     return `(effects (font (size ${n(size)} ${n(size)}) (thickness ${n(width)}))${just.length ? ` (justify ${just.join(' ')})` : ''})`;
   };
 
+  /** A dimension with its text as it reads now; KiCad works the lines out from the points again. */
+  const dimension = (g: DocNode): string | null => {
+    const d = dimensionLayout(doc, engine, g);
+    if (!d || !known(d.layer, 'a dimension')) return null;
+    const p = d.props;
+    const flat = p.kind === 'aligned' || p.kind === 'orthogonal';
+    const id = uuidFor(g.uid);
+    const head = `(dimension (type ${p.kind}) (layer ${q(d.layer)}) (uuid ${q(id)})${g.props.locked ? ' (locked yes)' : ''} (pts (xy ${xy(d.a)}) (xy ${xy(d.b)}))`;
+    const size = `${flat ? ` (height ${n(p.height)})` : ''}${p.kind === 'orthogonal' ? ` (orientation ${p.vertical ? 1 : 0})` : ''}${p.kind === 'radial' ? ` (leader_length ${n(p.leader ?? 3)})` : ''}`;
+    const frame = { none: 0, rectangle: 1, circle: 2, rounded: 3 }[p.frame ?? 'none'];
+    const style = `(style (thickness ${n(d.width)}) (arrow_length ${n(p.arrow)}) (text_position_mode ${{ above: 0, inline: 1, manual: 2 }[p.textMode]})${flat ? ` (arrow_direction ${p.arrowsIn ? 'inward' : 'outward'}) (extension_height ${n(p.extPast)})` : ''}${p.kind === 'leader' ? ` (text_frame ${frame})` : ''} (extension_offset ${n(p.extGap)})${p.textAngle === undefined ? ' (keep_text_aligned yes)' : ''})`;
+    if (p.kind === 'center') return `${head} ${style})`;
+    // KiCad puts the unit after a text of one's own too; here that text is the whole text.
+    const format = `(format (prefix ${q(p.prefix ?? '')}) (suffix ${q(p.suffix ?? '')}) (units ${{ in: 0, mil: 1, mm: 2, auto: 3 }[p.units]}) (units_format ${p.override ? 0 : { none: 0, plain: 1, brackets: 2 }[p.unitText]}) (precision ${p.precision})${p.override ? ` (override_value ${q(p.override)})` : ''}${p.trimZeros ? ' (suppress_zeroes yes)' : ''})`;
+    return `${head}${size} ${format} ${style} (gr_text ${q(d.text)} (at ${xy(d.textAt)} ${n(angle(d.textRot))}) (layer ${q(d.layer)}) (uuid ${q(id)}) ${effects(g, d.layer)}))`;
+  };
+
   // Footprints.
   for (const el of doc.nodes.values()) {
     if (el.type !== 'element') continue;
@@ -399,9 +418,25 @@ export function kicadPcb(doc: Doc, engine: StyleEngine, opts: KicadPcbOptions = 
 
   // Board graphics and texts (not in a part, not a teardrop).
   for (const g of doc.nodes.values()) {
-    if (!['line', 'arc', 'circle', 'polygon', 'rectangle', 'text'].includes(g.type) || elementOf(doc, g) || isTeardrop(g)) continue;
+    if (!['line', 'arc', 'circle', 'polygon', 'rectangle', 'text', 'dimension', 'image'].includes(g.type) || elementOf(doc, g) || isTeardrop(g)) continue;
     const parent = g.parent ? doc.nodes.get(g.parent) : undefined;
     if (parent?.type === 'net') continue;
+    if (g.type === 'dimension') {
+      const s = dimension(g);
+      if (s) (out.push(`  ${s}`), stats.graphics++);
+      continue;
+    }
+    if (g.type === 'image') {
+      const layer = String(get(g.uid, 'layer') ?? 'Dwgs.User');
+      const p = vec(get(g.uid, 'position'));
+      const d = pictureData(g);
+      if (!p || !d || !known(layer, 'a picture')) continue;
+      const scale = Number(g.props.scale ?? 1) || 1;
+      const lines = d.image.match(/.{1,76}/g) ?? [];
+      out.push(`  (image (at ${xy(p)}) (layer ${q(layer)})${scale !== 1 ? ` (scale ${n(scale)})` : ''}${g.props.locked ? ' (locked yes)' : ''}\n    (data ${lines.map((l) => q(l)).join('\n      ')})\n    (uuid ${q(uuidFor(g.uid))}))`);
+      stats.graphics++;
+      continue;
+    }
     if (g.type === 'text') {
       const layer = String(get(g.uid, 'layer') ?? '');
       const p = vec(get(g.uid, 'position'));

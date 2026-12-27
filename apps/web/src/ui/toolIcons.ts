@@ -39,6 +39,8 @@ export const TOOL_ICONS = {
   'cutout-circle': svg('<rect x="2.5" y="3.5" width="15" height="13" rx="1"/><circle cx="10" cy="10" r="3.4" stroke-dasharray="1.8 1.4"/>'),
   // A silkscreen line with bends.
   line: svg('<path d="M3 15 8 7l4 6 5-9"/>'),
+  // A dimension: two extension lines and the arrows between them.
+  dimension: svg('<path d="M3 4v12M17 4v12M3.5 10h13M6.5 7.5 3.5 10l3 2.5M13.5 7.5l3 2.5-3 2.5"/>'),
   // Text.
   text: svg('<path d="M4.5 5V3.5h11V5M10 3.5V16.5M7.5 16.5h5"/>'),
   // A mounting hole: a plated ring round the drill.
@@ -101,6 +103,7 @@ export const PALETTE_NAMES: Partial<Record<ToolIcon, string>> = {
   cutout: 'Cut-out in the board',
   'cutout-circle': 'Round cut-out',
   line: 'Silkscreen line',
+  dimension: 'Dimension',
   text: 'Text',
   hole: 'Mounting hole',
   fiducial: 'Fiducial',

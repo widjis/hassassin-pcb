@@ -14,3 +14,5 @@ export * from './findReplace.ts';
 export * from './partChecks.ts';
 export * from './partBench.ts';
 export * from './models.ts';
+export * from './dxf.ts';
+export * from './png.ts';

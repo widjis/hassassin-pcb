@@ -14,6 +14,7 @@
  * Replication: the placement and routing of one schematic block's parts applied to another block made of
  * the same parts (same footprint and value, paired by their place in the schematic).
  */
+import { dimensionAnchors, dimensionPoints } from './dimensions.ts';
 import type { Op } from './commands.ts';
 import { movablePoints, isBoardMovable, mapFills } from './boardSelect.ts';
 import { collectCopper, inArea } from './copper.ts';
@@ -86,7 +87,13 @@ export function copyBoardItems(doc: Doc, engine: StyleEngine, copper: string[], 
     if (n.type === 'element') items.push({ place: 'part', nodes: subtree(doc, n) });
     else if (parent?.type === 'net') items.push({ place: 'net', net: parent.name, nodes: subtree(doc, n) });
     else if (n.type === 'zone') items.push({ place: 'zones', nodes: subtree(doc, n) });
-    else items.push({ place: 'board', nodes: subtree(doc, n) });
+    else {
+      const nodes = subtree(doc, n);
+      // A dimension is copied where it is now, not where it was drawn.
+      const at = n.type === 'dimension' ? dimensionPoints(doc, engine, n) : undefined;
+      if (at) nodes[0]!.rules = nodes[0]!.rules.map((r) => (r.name === 'start' ? { ...r, value: { ...at.a } } : r.name === 'end' ? { ...r, value: { ...at.b } } : r));
+      items.push({ place: 'board', nodes });
+    }
   }
   return { kind: 'hassassin-board', items, anchor: { x: (x0 + x1) / 2, y: (y0 + y1) / 2 } };
 }
@@ -153,6 +160,9 @@ export function pasteBoardOps(doc: Doc, engine: StyleEngine, copper: string[], c
   const refs: [string, string][] = [];
   const matched: string[] = [];
   const uids: string[] = [];
+  /** Old uid → its copy; the dimensions among the copies follow copies only. */
+  const copies = new Map<string, string>();
+  const dims: DocNode[] = [];
   const partsC = clip.items.some((i) => i.place === 'part') ? container(doc, 'Components', ops) : '';
   // Parts first (their pads decide the nets of the copper).
   for (const it of clip.items.filter((i) => i.place === 'part')) {
@@ -171,6 +181,7 @@ export function pasteBoardOps(doc: Doc, engine: StyleEngine, copper: string[], c
     if (fromSchematic) matched.push(ref);
     const ids = new Map<string, string>([[root!.uid, newUid('el')]]);
     for (const k of kids) ids.set(k.uid, newUid(k.type === 'pad' ? 'pad' : 'n'));
+    for (const [a, b] of ids) copies.set(a, b);
     const nodes = it.nodes.map((n) => {
       const c = structuredClone(n);
       c.uid = ids.get(n.uid)!;
@@ -217,6 +228,8 @@ export function pasteBoardOps(doc: Doc, engine: StyleEngine, copper: string[], c
     } else parent = container(doc, it.place === 'zones' ? 'Keep-out zones' : 'Board', ops);
     const c = structuredClone(root!);
     c.uid = newUid(root!.type.slice(0, 2));
+    copies.set(root!.uid, c.uid);
+    if (c.type === 'dimension') dims.push(c);
     c.parent = parent;
     c.children = [];
     delete c.props.locked;
@@ -229,6 +242,11 @@ export function pasteBoardOps(doc: Doc, engine: StyleEngine, copper: string[], c
     if (c.type === 'fill' && c.data?.fills) c.data = { ...c.data, fills: mapFills(c.data.fills, f) };
     ops.push({ op: 'add', parent, index: 0, tree: { nodes: [c] } });
     uids.push(c.uid);
+  }
+  for (const c of dims) {
+    const an = Object.fromEntries(Object.entries(dimensionAnchors(c)).flatMap(([k, a]) => (copies.has(a.uid) ? [[k, { ...a, uid: copies.get(a.uid)! }]] : [])));
+    c.data = { ...c.data, anchors: an };
+    if (!Object.keys(an).length) delete c.data.anchors;
   }
   return { ops, uids, refs, matched, skipped };
 }

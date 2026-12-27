@@ -3,6 +3,7 @@
  * board on paper (docs/09-kicad-basics.md, K9) both draw from here, so they cannot disagree.
  */
 import type { CopperShape, PolyWithHoles } from './copper.ts';
+import { dimensionLayout } from './dimensions.ts';
 import { arcPoints } from './geom.ts';
 import { frameOf, toWorld } from './frames.ts';
 import type { Doc, Vec2 } from './model.ts';
@@ -61,13 +62,20 @@ export function graphicArt(doc: Doc, engine: StyleEngine, layer: string, default
       if (t && t.layer === layer) for (const pts of t.strokes) out.push({ k: 'stroke', pts, width: t.width });
       continue;
     }
+    if (n.type === 'dimension') {
+      const d = dimensionLayout(doc, engine, n);
+      if (d && d.layer === layer) for (const pts of [...d.lines, ...d.textLines]) out.push({ k: 'stroke', pts, width: d.width });
+      continue;
+    }
     if (!GRAPHICS.includes(n.type)) continue;
     if (engine.get(n.uid, 'layer')?.value !== layer) continue;
     if (engine.get(n.uid, 'visible')?.value === false) continue;
     const f = frameOf(doc, engine, n);
     const W = (p: Vec2) => toWorld(f, p);
-    const width = Number(engine.get(n.uid, 'strokeWidth')?.value ?? defaultWidth) || defaultWidth;
     const filled = engine.get(n.uid, 'filled')?.value === true;
+    const own = Number(engine.get(n.uid, 'strokeWidth')?.value ?? defaultWidth);
+    // A filled shape may have no line round it; an open one is always drawn.
+    const width = filled && own === 0 ? 0 : own || defaultWidth;
     if (n.type === 'line') {
       const a = vec(n.uid, 'start');
       const b = vec(n.uid, 'end');
@@ -85,12 +93,12 @@ export function graphicArt(doc: Doc, engine: StyleEngine, layer: string, default
       const k = Math.max(32, Math.ceil(r * 16));
       const ring = Array.from({ length: k }, (_, i) => ({ x: cw.x + Math.cos((i / k) * 2 * Math.PI) * r, y: cw.y + Math.sin((i / k) * 2 * Math.PI) * r }));
       if (filled) out.push({ k: 'region', rings: [ring] });
-      out.push({ k: 'stroke', pts: ring, width, closed: true });
+      if (width) out.push({ k: 'stroke', pts: ring, width, closed: true });
     } else {
       const pts = ((engine.get(n.uid, 'points')?.value as Vec2[]) ?? []).map(W);
       if (pts.length < 2) continue;
       if (filled && pts.length >= 3) out.push({ k: 'region', rings: [pts] });
-      out.push({ k: 'stroke', pts, width, closed: true });
+      if (width || pts.length < 3) out.push({ k: 'stroke', pts, width: width || defaultWidth, closed: true });
     }
   }
   return out;
@@ -100,7 +108,7 @@ export function graphicArt(doc: Doc, engine: StyleEngine, layer: string, default
 export function drawingsOnCopper(doc: Doc, engine: StyleEngine, copper: string[]): { layer: string; count: number }[] {
   const n = new Map<string, number>();
   for (const x of doc.nodes.values()) {
-    if (!(GRAPHICS.includes(x.type) || x.type === 'text') || x.props.teardrop === true) continue;
+    if (!(GRAPHICS.includes(x.type) || x.type === 'text' || x.type === 'dimension') || x.props.teardrop === true) continue;
     if (engine.get(x.uid, 'visible')?.value === false || engine.get(x.uid, 'enabled')?.value === false) continue;
     const l = String(engine.get(x.uid, 'layer')?.value ?? '');
     if (copper.includes(l)) n.set(l, (n.get(l) ?? 0) + 1);

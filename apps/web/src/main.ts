@@ -1,3 +1,4 @@
+import { isArtFile, openArtFile } from './ui/artImport.ts';
 import { layerCss } from './render/colors.ts';
 import { onTheme, setTheme, themeChoice, type ThemeChoice } from './theme/theme.ts';
 import { loadNativeClipperLibInstanceAsync, NativeClipperLibRequestedFormat } from 'js-angusj-clipper/web';
@@ -252,7 +253,17 @@ wrap.addEventListener('dragleave', () => wrap.classList.remove('dragging'));
 wrap.addEventListener('drop', async (e) => {
   e.preventDefault();
   wrap.classList.remove('dragging');
-  if (e.dataTransfer?.files?.length) await loadFiles(e.dataTransfer.files);
+  const files = [...(e.dataTransfer?.files ?? [])];
+  const art = files.find((f) => isArtFile(f.name));
+  if (art) return openArtFile(app, art, app.space === 'layout' ? app.toWorld(e.clientX - wrap.getBoundingClientRect().left, e.clientY - wrap.getBoundingClientRect().top) : undefined);
+  if (files.length) await loadFiles(files);
+});
+$('artBtn').addEventListener('click', () => (fileMenu.classList.add('hidden'), $<HTMLInputElement>('artInput').click()));
+$<HTMLInputElement>('artInput').addEventListener('change', async (e) => {
+  const input = e.target as HTMLInputElement;
+  const f = input.files?.[0];
+  input.value = '';
+  if (f) await openArtFile(app, f);
 });
 
 const params = new URLSearchParams(location.search);
@@ -1049,7 +1060,7 @@ for (const bar of [routeBar, drawBar]) {
 }
 const syncModeBars = () => {
   routeBar.hidden = app.mode !== 'route';
-  drawBar.hidden = app.mode !== 'draw' || ['text', 'hole', 'fiducial', 'outline-rect', 'cutout-circle'].includes(app.drawing.kind);
+  drawBar.hidden = app.mode !== 'draw' || ['dimension', 'text', 'hole', 'fiducial', 'outline-rect', 'cutout-circle'].includes(app.drawing.kind);
   for (const b of cornerSeg.querySelectorAll<HTMLButtonElement>('button')) b.classList.toggle('on', b.dataset.corner === app.route.corner);
   routeModeSel.value = app.route.mode;
   const w = app.route.widthChoice;

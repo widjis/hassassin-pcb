@@ -376,9 +376,26 @@ all of them pass.
   - *Not done*: VRML models (the STEP file of the same name is taken); a scale set for a model shows in the 3D
     view but not in the STEP file, which says so; vias, copper and legend are not in the STEP file; a model
     kept in the project has no path for a KiCad board file, which is reported.
-- [ ] **K14. Dimensions, pictures and DXF.** Dimension lines that follow what they measure, a picture turned
+- [x] **K14. Dimensions, pictures and DXF.** Dimension lines that follow what they measure, a picture turned
   into silkscreen, and a board outline from a DXF file; K3's list gets shorter. Acceptance: a dimension and
   a picture survive KiCad → Hassassin → KiCad; a DXF outline has the size of its drawing.
+  - *Built*: a dimension ties each end to a pad, a via, a corner or an end of a drawing, and shows the new
+    length when that moves; when it is deleted the end stays where it was. With a new board outline the
+    dimensions of the whole board go to its new sides. Drawn with three clicks (the third decides between
+    width, height and along the points); its line is dragged, its ends are dragged onto other objects, and
+    the inspector holds unit, digits, words and text. Kinds: aligned, horizontal, vertical, and from KiCad
+    or the tools also radial, leader and centre mark. Tools `add_dimension`, `set_dimension`,
+    `list_dimensions`.
+  - *File → Add DXF or picture…*, or a file dropped on the board, opens a dialog with a preview. A picture
+    becomes filled shapes with their holes on the silkscreen, the mask or a drawing layer (mirrored on the
+    bottom, refused on copper), or stays a picture to draw over (`add_picture`). A DXF becomes the outline
+    and its cut-outs, or a drawing on another layer (`import_dxf`); read again, it replaces its own cut-outs.
+    An outline with open ends is refused with the places.
+  - Dimensions and pictures are read from and written to KiCad files. Checked with KiCad 10: the lines of
+    our dimensions lie within 0.02 mm of those it draws (where a leader meets its text 0.3 mm, letters
+    differ in width).
+  - *Not done*: texts, hatches and dimensions of a DXF are counted, not read; kept pictures are not in
+    Gerbers, as in KiCad.
 - [ ] **K15. Groups and arrays.** Group objects so they move as one; repeat a selection in a grid or a circle.
   Acceptance: a grouped block keeps its shape on moving; a 5 × 4 array has the exact pitch.
 - [ ] **K16. Update from the library.** Show which placed parts differ from their library part, what changed,

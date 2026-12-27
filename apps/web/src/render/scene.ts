@@ -22,8 +22,7 @@ import {
   type Doc,
   type DocNode,
   type StyleEngine,
-  type Vec2,
-} from '@hassassin/core';
+  type Vec2, anchoredDimensions, dimensionLayout, pictureBox } from '@hassassin/core';
 import { circle, fillPolygon, polyline, ring, type Tris } from './geometry.ts';
 
 export const HOLES = 'Holes';
@@ -249,6 +248,30 @@ export function emitNode(doc: Doc, e: StyleEngine, node: DocNode, copper: string
       });
       return;
     }
+    case 'dimension': {
+      const d = dimensionLayout(doc, e, node);
+      if (!d) return;
+      const out = sink(d.layer);
+      const strokes = [...d.lines, ...d.textLines];
+      if (out) for (const s of strokes) polyline(out, s, d.width, false);
+      const box = emptyBox();
+      for (const s of strokes) for (const p of s) growBox(box, p.x, p.y, d.width / 2);
+      // The text is picked anywhere between its strokes.
+      const text = emptyBox();
+      for (const s of d.textLines) for (const p of s) growBox(text, p.x, p.y, 0);
+      reg([d.layer], 1, box, (p, tol) => (p.x >= text.minX && p.x <= text.maxX && p.y >= text.minY && p.y <= text.maxY) || strokes.some((s) => s.some((q, i) => i > 0 && distToSegment(p, s[i - 1]!, q) <= d.width / 2 + tol)));
+      return;
+    }
+    case 'image': {
+      // The picture itself is drawn by the overlay; here its edge, by which it is picked.
+      const box = pictureBox(e, node);
+      if (!box) return;
+      const layer = strOf(e, uid, 'layer', 'Dwgs.User');
+      const out = sink(layer);
+      if (out) polyline(out, box, 0.05, true);
+      regOutline(reg, [layer], box);
+      return;
+    }
     case 'text': {
       // Drawn with the project's stroke font (P13): the same strokes as in the legend Gerbers.
       const t = boardTextStrokes(doc, e, node);
@@ -329,6 +352,8 @@ export class SceneCache {
       n.children.forEach(visit);
     };
     for (const u of uids) visit(u);
+    // Dimensions follow what they are tied to.
+    for (const u of anchoredDimensions(this.doc)) visit(u);
     this.invalidate();
   }
 

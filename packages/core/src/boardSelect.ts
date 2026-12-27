@@ -5,6 +5,8 @@
  * layers.
  */
 import type { Op } from './commands.ts';
+import { dimensionLayout, turnDimensionOps } from './dimensions.ts';
+import { pictureBox } from './picture.ts';
 import { componentExtent } from './autoplace.ts';
 import { frameOf, padGeom, toWorld } from './frames.ts';
 import { arcPoints, place, pointInPolygon } from './geom.ts';
@@ -28,7 +30,7 @@ export interface BoxFilter {
   layer?: (layer: string) => boolean;
 }
 
-const GRAPHICS = new Set(['line', 'arc', 'circle', 'polygon', 'rectangle', 'text']);
+const GRAPHICS = new Set(['line', 'arc', 'circle', 'polygon', 'rectangle', 'text', 'dimension', 'image']);
 const vec = (v: unknown): Vec2 | undefined => (v && typeof v === 'object' && 'x' in v ? (v as Vec2) : undefined);
 
 /** The shape of one selectable item: closed or open polylines (world), and its layers. */
@@ -81,6 +83,14 @@ function shapeOf(doc: Doc, engine: StyleEngine, copper: string[], n: DocNode): S
     const pts = (engine.get(n.uid, 'points')?.value as Vec2[] | undefined) ?? [];
     if (pts.length < 3) return undefined;
     return { uid: n.uid, kind: 'pours', layers: expand(engine.get(n.uid, 'layers')?.value, copper), paths: [{ pts, closed: true, pad: 0, filled: true }] };
+  }
+  if (n.type === 'dimension') {
+    const d = dimensionLayout(doc, engine, n);
+    return d ? { uid: n.uid, kind: 'graphics', layers: [d.layer], paths: [...d.lines, ...d.textLines].map((pts) => ({ pts, closed: false, pad: d.width / 2 })) } : undefined;
+  }
+  if (n.type === 'image') {
+    const box = pictureBox(engine, n);
+    return box ? { uid: n.uid, kind: 'graphics', layers: [String(engine.get(n.uid, 'layer')?.value ?? 'Dwgs.User')], paths: [{ pts: box, closed: true, pad: 0, filled: true }] } : undefined;
   }
   if (GRAPHICS.has(n.type) && parent?.type !== 'element') {
     const f = frameOf(doc, engine, n);
@@ -183,7 +193,7 @@ export function boardItemsInRect(doc: Doc, engine: StyleEngine, copper: string[]
 /** Point rules of a board item that move with it (start / end / mid, position, center, points). */
 export function movablePoints(engine: StyleEngine, n: DocNode): Record<string, Vec2 | Vec2[]> {
   const out: Record<string, Vec2 | Vec2[]> = {};
-  const keys = n.type === 'trace' || n.type === 'line' || n.type === 'arc' ? ['start', 'end', 'mid'] : n.type === 'circle' ? ['center'] : ['position'];
+  const keys = n.type === 'trace' || n.type === 'line' || n.type === 'arc' || n.type === 'dimension' ? ['start', 'end', 'mid'] : n.type === 'circle' ? ['center'] : ['position'];
   for (const k of keys) {
     const v = vec(engine.get(n.uid, k)?.value);
     if (v) out[k] = { ...v };
@@ -236,6 +246,7 @@ export function rotateSelectionOps(doc: Doc, engine: StyleEngine, copper: string
       const cur = Number(engine.get(n.uid, 'rotation')?.value ?? 0);
       ops.push({ op: 'setRule', uid: n.uid, name: 'rotation', decl: { name: 'rotation', value: (((cur + deg) % 360) + 360) % 360 } });
     }
+    if (n.type === 'dimension') ops.push(...turnDimensionOps(n, deg));
     if (n.type === 'text') {
       const cur = Number(engine.get(n.uid, 'rotation')?.value ?? 0);
       ops.push({ op: 'setRule', uid: n.uid, name: 'rotation', decl: { name: 'rotation', value: (((cur + deg) % 360) + 360) % 360 } });

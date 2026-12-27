@@ -3,7 +3,34 @@
  * Every write goes through the project's History (so it is undoable and, when the
  * project is live, shared with collaborators).
  */
-import { unverifiedParts, verificationOps } from '@hassassin/core';
+import {
+  addNode,
+  anchorPoint,
+  arcPoints as curvePoints,
+  boardSideAnchor,
+  createDoc,
+  dimensionLayout,
+  dimensionAnchors,
+  dimensionNode,
+  dimensionProps,
+  fracturePolygon,
+  fromBase64,
+  heightThrough,
+  nodeCorners,
+  outlineMove,
+  pictureInfo,
+  pointInPolygon,
+  releaseAnchorsOps,
+  StyleEngine,
+  toBase64,
+  tracePicture,
+  unverifiedParts,
+  verificationOps,
+  type DimensionProps,
+  type DimensionSnap,
+} from '@hassassin/core';
+import { DXF_UNITS, joinEnds, parseDxf, shapesBox, type DxfShape } from './dxf.ts';
+import { decodePng } from './png.ts';
 import {
   unrouteOps,
   type UnrouteScope,
@@ -230,6 +257,8 @@ import { parseKicadFootprint, parseKicadSymbolLib } from '@hassassin/kicad-impor
 export interface ToolContext {
   writeFile?: (path: string, data: Uint8Array | string) => Promise<void> | void;
   readFile?: (path: string) => Promise<string>;
+  /** A file that is not text (a picture). */
+  readBytes?: (path: string) => Promise<Uint8Array>;
   /** Extra part/footprint sources (installed KiCad libraries, team library…). */
   library?: Library;
   /** Progress of a long tool (autoroute): one line now and then, e.g. "Routing: 27/32 connections, round 2 · 1 s". */
@@ -611,6 +640,118 @@ function layoutContainer(p: Project, name: string): { uid: string; index: number
   if (c) return { uid: c.uid, index: c.children.length, ops: [] };
   const uid = newUid('ct');
   return { uid, index: 0, ops: [{ op: 'add', parent: layout.uid, index: layout.children.length, tree: { nodes: [{ uid, type: 'container', name, props: {}, rules: [], parent: layout.uid, children: [] }] } }] };
+}
+
+/**
+ * A new board outline in place of the old one, as one undo step: cut-outs stay (all but those `dropCutout`
+ * names), dimensions of the board go with its sides, and filled pours are filled again. Returns the number of cut-outs kept.
+ */
+function replaceOutline(p: Project, label: string, board: DocNode, nodes: DocNode[], dropCutout?: (n: DocNode) => boolean): number {
+  const ops: Op[] = [];
+  const old = boardOutline(p.doc, p.engine);
+  const cuts = new Set(old.uids.slice(1).flat());
+  // Before there was an outline, the cut-outs are known by their mark only.
+  for (const n of p.doc.nodes.values()) if (n.props.cutout === true) cuts.add(n.uid);
+  const gone: string[] = [];
+  let kept = 0;
+  for (const n of p.doc.nodes.values()) {
+    if (!['line', 'arc', 'circle', 'polygon', 'rectangle'].includes(n.type)) continue;
+    if (p.engine.get(n.uid, 'layer')?.value !== 'Edge.Cuts') continue;
+    const parent = n.parent ? p.doc.nodes.get(n.parent) : undefined;
+    if (parent?.type === 'element') continue; // cut-outs belonging to parts stay
+    if (cuts.has(n.uid) && !dropCutout?.(n)) {
+      // Marked from now on: the new board may be the smaller loop.
+      if (n.props.cutout !== true) ops.push({ op: 'setProp', uid: n.uid, key: 'cutout', value: true });
+      kept++;
+      continue;
+    }
+    gone.push(n.uid);
+  }
+  ops.push(...releaseAnchorsOps(p.doc, p.engine, gone, outlineMove(old.loops[0] ?? [], nodeCorners(nodes.filter((n) => n.props.cutout !== true)))));
+  for (const uid of gone) ops.push({ op: 'remove', uid });
+  const at = board.children.filter((c) => !gone.includes(c)).length;
+  nodes.forEach((n, i) => ops.push({ op: 'add', parent: board.uid, index: at + i, tree: { nodes: [n] } }));
+  const key = newUid('edge');
+  apply(p, label, ops, key);
+  if (poursFilled(p)) apply(p, 'Refill pours', refillOps(p.doc, p.engine, p.copper).ops, key);
+  p.history.seal();
+  return kept;
+}
+
+const r5 = (q: Vec2): Vec2 => ({ x: Math.round(q.x * 1e5) / 1e5, y: Math.round(q.y * 1e5) / 1e5 });
+
+/** The drawing nodes of a DXF's shapes. */
+function shapeNodes(shapes: DxfShape[], move: (q: Vec2) => Vec2, parent: string, layer: string, width: number, props: DocNode['props'] = {}): DocNode[] {
+  const f = (q: Vec2) => r5(move(q));
+  const node = (type: DocNode['type'], rules: RuleDecl[]): DocNode => ({ uid: newUid('gr'), type, name: '', props: { ...props }, rules: [...rules, { name: 'layer', value: layer }, { name: 'strokeWidth', value: width }], parent, children: [] });
+  return shapes.flatMap((s): DocNode[] => {
+    if (s.k === 'line') return [node('line', [{ name: 'start', value: f(s.a) }, { name: 'end', value: f(s.b) }])];
+    if (s.k === 'arc') return [node('arc', [{ name: 'start', value: f(s.a) }, { name: 'mid', value: f(s.m) }, { name: 'end', value: f(s.b) }])];
+    if (s.k === 'circle') return [node('circle', [{ name: 'center', value: f(s.c) }, { name: 'radius', value: Math.round(s.r * 1e5) / 1e5 }])];
+    if (s.closed && s.pts.length > 2) return [node('polygon', [{ name: 'points', value: s.pts.map(f) }])];
+    return s.pts.slice(1).map((b, i) => node('line', [{ name: 'start', value: f(s.pts[i]!) }, { name: 'end', value: f(b) }]));
+  });
+}
+
+/** The layer for drawings that are not made: the drawing layer where the project has one, else the assembly drawing. */
+const notesLayer = (p: Project) => (p.layers.some((l) => l.name === 'Dwgs.User') ? 'Dwgs.User' : 'F.Fab');
+
+/** A point of a dimension from a tool argument. */
+function dimensionPoint(p: Project, v: unknown, name: string): DimensionSnap {
+  const t = str(v, name).trim();
+  const side = /^board[:.\s](left|right|top|bottom)$/i.exec(t);
+  if (side) {
+    const s = boardSideAnchor(p.doc, p.engine, side[1]!.toLowerCase() as 'left');
+    if (!s) throw new ToolError(`${name}: the board has no closed outline yet.`);
+    return s;
+  }
+  const xy = /^\(?\s*(-?[\d.]+)\s*[,\s]\s*(-?[\d.]+)\s*\)?$/.exec(t);
+  if (xy) return { at: { x: Number(xy[1]), y: Number(xy[2]) }, what: 'free' };
+  const end = /^(.+):(start|end|mid|center|\d+)$/.exec(t);
+  const n = resolveTargets(p, end && p.doc.nodes.has(end[1]!) ? end[1]! : t).find((x) => ['element', 'pad', 'via'].includes(x.type) || (end && x.uid === end[1]));
+  const anchor = n && (end && n.uid === end[1] ? (/^\d/.test(end[2]!) ? { uid: n.uid, i: Number(end[2]) } : { uid: n.uid, key: end[2]! }) : { uid: n.uid, ...(n.type === 'pad' && n.parent ? { ref: p.doc.nodes.get(n.parent)!.name, pad: String(n.props.number ?? n.name) } : {}) });
+  const at = anchor && anchorPoint(p.doc, p.engine, anchor);
+  if (!at) throw new ToolError(`${name}: "${t}" is not a point. Give a pad (U1.3), a part (H1), a via, board:left, board:right, board:top, board:bottom, a drawing's end (uid:start) or "x y" in mm.`);
+  return { at, what: 'centre', anchor };
+}
+
+const DIMENSION_LOOK = {
+  layer: { type: 'string' }, size: { type: 'number', description: 'Text height, mm' }, units: { type: 'string', enum: ['mm', 'in', 'mil'] }, precision: { type: 'number', description: 'Digits after the point, 0-5' },
+  prefix: { type: 'string' }, suffix: { type: 'string', description: 'e.g. " ±0.1"' }, text: { type: 'string', description: 'In place of the measured value; "" measures again' }, text_place: { type: 'string', enum: ['above', 'inline'] },
+};
+function dimensionLook(p: Project, a: Record<string, unknown>): { props: Partial<DimensionProps>; layer?: string; size?: number } {
+  const props: Partial<DimensionProps> = {};
+  if (a.units !== undefined) {
+    if (!['mm', 'in', 'mil'].includes(String(a.units))) throw new ToolError('units: mm, in or mil');
+    props.units = a.units as DimensionProps['units'];
+  }
+  const d = optNum(a.precision, 'precision');
+  if (d !== undefined) {
+    if (d < 0 || d > 5 || d % 1) throw new ToolError('precision: a whole number from 0 to 5');
+    props.precision = d;
+  }
+  if (typeof a.prefix === 'string') props.prefix = a.prefix;
+  if (typeof a.suffix === 'string') props.suffix = a.suffix;
+  if (typeof a.text === 'string') props.override = a.text;
+  if (a.text_place !== undefined) {
+    if (a.text_place !== 'above' && a.text_place !== 'inline') throw new ToolError('text_place: above or inline');
+    props.textMode = a.text_place;
+  }
+  const size = optNum(a.size, 'size');
+  if (size !== undefined && !(size > 0.1 && size <= 20)) throw new ToolError('size: a text height from 0.1 to 20 mm');
+  const layer = typeof a.layer === 'string' && a.layer ? a.layer : undefined;
+  if (layer && !p.layers.some((l) => l.name === layer)) throw new ToolError(`Unknown layer ${layer}. Layers: ${p.layers.map((l) => l.name).join(', ')}`);
+  return { props, ...(layer ? { layer } : {}), ...(size ? { size } : {}) };
+}
+function describeDimension(p: Project, uid: string) {
+  const n = p.doc.nodes.get(uid)!;
+  const d = dimensionLayout(p.doc, p.engine, n);
+  const an = dimensionAnchors(n);
+  const of = (k: 'start' | 'end') => {
+    const x = an[k] && p.doc.nodes.get(an[k]!.uid);
+    return x ? (x.type === 'pad' ? `${an[k]!.ref ?? ''}.${an[k]!.pad ?? x.name}` : x.type === 'element' ? x.name : p.engine.get(x.uid, 'layer')?.value === 'Edge.Cuts' ? 'board outline' : `${x.type} ${x.uid}`) : null;
+  };
+  return { uid, kind: dimensionProps(n).kind, layer: d?.layer, text: d?.text, mm: d && Math.round(d.length * 1e4) / 1e4, from: d?.a, to: d?.b, follows: [of('start'), of('end')] };
 }
 
 /** The next free reference with this prefix (H1, H2 …). */
@@ -1953,30 +2094,8 @@ export const TOOLS: ToolDef[] = [
         const y = optNum(a.y, 'y') ?? y0;
         pts = roundedRect(x, y, w, hgt, optNum(a.corner_radius, 'corner_radius') ?? 0);
       }
-      // Remove every board-level Edge.Cuts graphic but the cut-outs, then draw the new outline.
-      const ops: Op[] = [];
-      const cuts = new Set(boardOutline(p.doc, p.engine).uids.slice(1).flat());
-      // Before there was an outline, the cut-outs are known by their mark only.
-      for (const n of p.doc.nodes.values()) if (n.props.cutout === true) cuts.add(n.uid);
-      let cutoutsKept = 0;
-      for (const n of p.doc.nodes.values()) {
-        if (!['line', 'arc', 'circle', 'polygon', 'rectangle'].includes(n.type)) continue;
-        if (p.engine.get(n.uid, 'layer')?.value !== 'Edge.Cuts') continue;
-        const parent = n.parent ? p.doc.nodes.get(n.parent) : undefined;
-        if (parent?.type === 'element') continue; // cut-outs belonging to parts stay
-        if (cuts.has(n.uid)) {
-          // Marked from now on: the new board may be the smaller loop.
-          if (n.props.cutout !== true) ops.push({ op: 'setProp', uid: n.uid, key: 'cutout', value: true });
-          cutoutsKept++;
-          continue;
-        }
-        ops.push({ op: 'remove', uid: n.uid });
-      }
-      ops.push({ op: 'add', parent: board.uid, index: board.children.length, tree: { nodes: [{ uid: newUid('gr'), type: 'polygon', name: 'Board outline', props: {}, rules: [{ name: 'layer', value: 'Edge.Cuts' }, { name: 'points', value: pts }, { name: 'strokeWidth', value: 0.1 }], parent: board.uid, children: [] }] } });
-      const key = newUid('edge');
-      apply(p, 'Set board outline', ops, key);
-      if (poursFilled(p)) apply(p, 'Refill pours', refillOps(p.doc, p.engine, p.copper).ops, key);
-      p.history.seal();
+      const node: DocNode = { uid: newUid('gr'), type: 'polygon', name: 'Board outline', props: {}, rules: [{ name: 'layer', value: 'Edge.Cuts' }, { name: 'points', value: pts }, { name: 'strokeWidth', value: 0.1 }], parent: board.uid, children: [] };
+      const cutoutsKept = replaceOutline(p, 'Set board outline', board, [node]);
       const xs = pts.map((q) => q.x);
       const ys = pts.map((q) => q.y);
       const outside = [...p.doc.nodes.values()].filter((n) => n.type === 'element').filter((el) => {
@@ -2284,7 +2403,7 @@ export const TOOLS: ToolDef[] = [
     mutates: true,
     input: { type: 'object', properties: { target: TARGET, purge_disabled: { type: 'boolean' } } },
     run: (p, a) => {
-      const DELETABLE = new Set(['trace', 'via', 'wire', 'label', 'junction', 'noconnect', 'symbol', 'element', 'text', 'line', 'circle', 'arc', 'polygon', 'rectangle', 'fill', 'zone', 'group']);
+      const DELETABLE = new Set(['trace', 'via', 'wire', 'label', 'junction', 'noconnect', 'symbol', 'element', 'text', 'line', 'circle', 'arc', 'polygon', 'rectangle', 'dimension', 'image', 'fill', 'zone', 'group']);
       let hits: DocNode[] = [];
       if (typeof a.target === 'string' && a.target.trim()) hits.push(...resolveTargets(p, a.target));
       if (a.purge_disabled) for (const n of p.doc.nodes.values()) if (p.engine.get(n.uid, 'enabled')?.value === false) hits.push(n);
@@ -2302,7 +2421,7 @@ export const TOOLS: ToolDef[] = [
       for (const n of top) byType[n.type] = (byType[n.type] ?? 0) + 1;
       const edge = top.some((n) => p.engine.get(n.uid, 'layer')?.value === 'Edge.Cuts');
       const key = newUid('del');
-      apply(p, `Delete ${top.length} object(s)`, top.map((n) => ({ op: 'remove', uid: n.uid }) as Op), key);
+      apply(p, `Delete ${top.length} object(s)`, [...releaseAnchorsOps(p.doc, p.engine, top.map((n) => n.uid)), ...top.map((n) => ({ op: 'remove', uid: n.uid }) as Op)], key);
       // Without the cut-out (or outline) the pours have another shape (K6).
       if (edge && poursFilled(p)) apply(p, 'Refill pours', refillOps(p.doc, p.engine, p.copper).ops, key);
       p.history.seal();
@@ -2616,6 +2735,206 @@ export const TOOLS: ToolDef[] = [
       const layer = typeof a.layer === 'string' ? a.layer : 'F.SilkS';
       apply(p, 'Add line', [...board.ops, { op: 'add', parent: board.uid, index: board.index, tree: { nodes: [{ uid, type: 'line', name: '', props: {}, rules: [{ name: 'start', value: { x: num(a.x1, 'x1'), y: num(a.y1, 'y1') } }, { name: 'end', value: { x: num(a.x2, 'x2'), y: num(a.y2, 'y2') } }, { name: 'layer', value: layer }, { name: 'strokeWidth', value: optNum(a.width, 'width') ?? 0.15 }], parent: board.uid, children: [] }] } }]);
       return { uid, layer };
+    },
+  },
+  {
+    name: 'add_dimension',
+    description: 'Draw a dimension line with its measured length: from and to are each a pad ("U1.3"), a part ("H1"), board:left / board:right / board:top / board:bottom, a drawing\'s end ("uid:start") or "x y" in mm. Tied to pads, parts and the board outline it follows them and shows the new length. kind: aligned (along the line between the points, default), horizontal or vertical (only that part of the distance), radial (from = centre, to = a point on the circle), leader (an arrow at from, text at to), center (a cross). offset: distance of the dimension line from the first point in mm (positive: down or right for horizontal / vertical); without it the line goes outside the board. board: true instead of from and to gives the width and the height of the whole board. Goes on the drawing layer, not on the made board, unless layer says otherwise.',
+    mutates: true,
+    input: { type: 'object', properties: { from: { type: 'string' }, to: { type: 'string' }, board: { type: 'boolean' }, kind: { type: 'string', enum: ['aligned', 'horizontal', 'vertical', 'radial', 'leader', 'center'] }, offset: { type: 'number' }, ...DIMENSION_LOOK } },
+    run: (p, a) => {
+      const c = layoutContainer(p, 'Board');
+      const look = dimensionLook(p, a);
+      const layer = look.layer ?? notesLayer(p);
+      const loop = boardOutline(p.doc, p.engine).loops[0];
+      const gap = 4 + (look.size ?? 1) * 2;
+      const nodes: DocNode[] = [];
+      const add = (from: DimensionSnap, to: DimensionSnap, props: Partial<DimensionProps>) => nodes.push(dimensionNode(c.uid, from, to, { ...look.props, ...props }, { layer, ...(look.size ? { size: look.size, width: Math.round(look.size * 150) / 1000 } : {}) }));
+      if (a.board === true) {
+        if (!loop) throw new ToolError('The board has no closed outline yet.');
+        const s = (k: 'left' | 'right' | 'top' | 'bottom') => boardSideAnchor(p.doc, p.engine, k)!;
+        const top = Math.min(...loop.map((q) => q.y));
+        const left = Math.min(...loop.map((q) => q.x));
+        const off = optNum(a.offset, 'offset') ?? gap;
+        add(s('left'), s('right'), { kind: 'orthogonal', vertical: false, height: top - s('left').at.y - Math.abs(off) });
+        add(s('top'), s('bottom'), { kind: 'orthogonal', vertical: true, height: left - s('top').at.x - Math.abs(off) });
+      } else {
+        const from = dimensionPoint(p, a.from, 'from');
+        const to = dimensionPoint(p, a.to, 'to');
+        const kind = String(a.kind ?? 'aligned');
+        if (!['aligned', 'horizontal', 'vertical', 'radial', 'leader', 'center'].includes(kind)) throw new ToolError('kind: aligned, horizontal, vertical, radial, leader or center');
+        if (Math.hypot(from.at.x - to.at.x, from.at.y - to.at.y) < 1e-6) throw new ToolError('from and to are the same point.');
+        if (kind === 'leader' && !look.props.override) throw new ToolError('leader: give the text.');
+        const flat = kind === 'horizontal' || kind === 'vertical';
+        const vertical = kind === 'vertical';
+        let height = optNum(a.offset, 'offset');
+        if (height === undefined && loop && (flat || kind === 'aligned')) {
+          // To the side of the board that is nearest.
+          const lying = flat ? !vertical : Math.abs(to.at.x - from.at.x) >= Math.abs(to.at.y - from.at.y);
+          const k = lying ? 'y' : 'x';
+          const lo = Math.min(...loop.map((q) => q[k]));
+          const hi = Math.max(...loop.map((q) => q[k]));
+          const mid = (from.at[k] + to.at[k]) / 2;
+          const at = mid - lo <= hi - mid ? lo - gap : hi + gap;
+          height = heightThrough({ kind: flat ? 'orthogonal' : 'aligned', vertical }, from.at, to.at, lying ? { x: from.at.x, y: at } : { x: at, y: from.at.y });
+        }
+        add(from, to, { kind: flat ? 'orthogonal' : (kind as 'aligned'), ...(flat ? { vertical } : {}), height: height ?? -gap, ...(kind === 'radial' ? { textDx: 4 * Math.sign(to.at.x - from.at.x || 1), textDy: 0, textMode: 'manual' } : {}), ...(kind === 'leader' ? { textDx: +((String(look.props.override).length * 0.5 + 2) * (look.size ?? 1) * Math.sign(to.at.x - from.at.x || 1)).toFixed(2), textDy: 0, textMode: 'manual' } : {}) });
+      }
+      apply(p, nodes.length > 1 ? 'Dimension the board' : 'Add dimension', [...c.ops, ...nodes.map((n, i): Op => ({ op: 'add', parent: c.uid, index: c.index + i, tree: { nodes: [n] } }))]);
+      const done = nodes.map((n) => describeDimension(p, n.uid));
+      return done.length > 1 ? { dimensions: done } : done[0];
+    },
+  },
+  {
+    name: 'set_dimension',
+    description: 'Change a dimension (uid from list_dimensions): from / to (as in add_dimension; ties it to that object), offset of its line, units, precision, prefix, suffix, text (in place of the measured value; "" measures again), text_place, size, layer.',
+    mutates: true,
+    input: { type: 'object', properties: { uid: { type: 'string' }, from: { type: 'string' }, to: { type: 'string' }, offset: { type: 'number' }, ...DIMENSION_LOOK }, required: ['uid'] },
+    run: (p, a) => {
+      const n = p.doc.nodes.get(str(a.uid, 'uid'));
+      if (n?.type !== 'dimension') throw new ToolError(`${String(a.uid)} is not a dimension (list_dimensions names them).`);
+      const look = dimensionLook(p, a);
+      const ops: Op[] = [];
+      const set = (name: string, value: RuleDecl['value']) => ops.push({ op: 'setRule', uid: n.uid, name, decl: { name, value } });
+      for (const [k, v] of Object.entries(look.props)) ops.push({ op: 'setProp', uid: n.uid, key: k, value: v === '' ? null : (v as string | number) });
+      const off = optNum(a.offset, 'offset');
+      if (off !== undefined) ops.push({ op: 'setProp', uid: n.uid, key: 'height', value: off });
+      if (look.layer) set('layer', look.layer);
+      if (look.size) (set('fontSize', look.size), set('strokeWidth', Math.round(look.size * 150) / 1000));
+      const an = { ...dimensionAnchors(n) };
+      for (const [arg, k] of [['from', 'start'], ['to', 'end']] as const) {
+        if (a[arg] === undefined) continue;
+        const q = dimensionPoint(p, a[arg], arg);
+        set(k, q.at);
+        if (q.anchor) an[k] = q.anchor;
+        else delete an[k];
+      }
+      if (a.from !== undefined || a.to !== undefined) ops.push({ op: 'setData', uid: n.uid, key: 'anchors', value: Object.keys(an).length ? an : null });
+      if (!ops.length) throw new ToolError('Nothing to change was given.');
+      apply(p, 'Change dimension', ops);
+      return describeDimension(p, n.uid);
+    },
+  },
+  {
+    name: 'list_dimensions',
+    description: 'The dimensions drawn on the board: what each measures (mm), its text, and the objects it follows.',
+    mutates: false,
+    input: { type: 'object', properties: {} },
+    run: (p) => ({ dimensions: [...p.doc.nodes.values()].filter((n) => n.type === 'dimension').map((n) => describeDimension(p, n.uid)) }),
+  },
+  {
+    name: 'add_picture',
+    description: 'Put a picture on the board. as: "shapes" (default) turns its dark parts into filled silkscreen shapes, e.g. a logo; "reference" keeps the picture as it is on a drawing layer, to draw over (it is not made). file: a PNG file (for reference also JPEG), or data: the same as base64. x, y: its centre in mm (default the middle of the board); width in mm. For shapes: layer (default F.SilkS; on a B. layer it is mirrored), threshold 0-1 (how dark counts, default 0.5), invert (the light parts), min_feature in mm (smaller specks are left out, default 0.15). The shapes form one group.',
+    mutates: true,
+    input: { type: 'object', properties: { file: { type: 'string' }, data: { type: 'string' }, name: { type: 'string' }, as: { type: 'string', enum: ['shapes', 'reference'] }, x: { type: 'number' }, y: { type: 'number' }, width: { type: 'number' }, layer: { type: 'string' }, threshold: { type: 'number' }, invert: { type: 'boolean' }, min_feature: { type: 'number' } } },
+    run: async (p, a, ctx) => {
+      let bytes: Uint8Array;
+      if (typeof a.data === 'string' && a.data) bytes = fromBase64(a.data);
+      else {
+        if (!ctx.readBytes) throw new ToolError('This host cannot read files; pass the picture as base64 in `data`.');
+        bytes = await ctx.readBytes(str(a.file, 'file'));
+      }
+      const info = pictureInfo(bytes);
+      if (!info) throw new ToolError('This is not a PNG or JPEG picture.');
+      const c = layoutContainer(p, 'Board');
+      const loop = boardOutline(p.doc, p.engine).loops[0];
+      const mid = (k: 'x' | 'y') => (loop ? (Math.min(...loop.map((q) => q[k])) + Math.max(...loop.map((q) => q[k]))) / 2 : 100);
+      const at = { x: optNum(a.x, 'x') ?? mid('x'), y: optNum(a.y, 'y') ?? mid('y') };
+      const width = optNum(a.width, 'width');
+      if (width !== undefined && !(width >= 0.5 && width <= 1000)) throw new ToolError('width: from 0.5 to 1000 mm');
+      const name = typeof a.name === 'string' && a.name ? a.name : typeof a.file === 'string' ? a.file.split(/[\\/]/).pop()!.replace(/\.[^.]+$/, '') : 'Picture';
+      if (a.as === 'reference') {
+        const natural = (info.w / info.dpi) * 25.4;
+        const scale = width ? width / natural : 1;
+        const layer = typeof a.layer === 'string' && a.layer ? a.layer : notesLayer(p);
+        const uid = newUid('img');
+        apply(p, `Add picture ${name}`, [...c.ops, { op: 'add', parent: c.uid, index: c.index, tree: { nodes: [{ uid, type: 'image', name, props: scale === 1 ? {} : { scale: Math.round(scale * 1e6) / 1e6 }, rules: [{ name: 'position', value: at }, { name: 'layer', value: layer }], parent: c.uid, children: [], data: { image: toBase64(bytes), w: info.w, h: info.h, dpi: info.dpi } }] } }]);
+        return { uid, layer, width: +(natural * scale).toFixed(3), height: +((natural * scale * info.h) / info.w).toFixed(3), note: 'Kept as a picture to draw over; it is not part of the made board.' };
+      }
+      if (info.type !== 'png') throw new ToolError('A JPEG can only be kept as a reference here. Save it as PNG to turn it into shapes.');
+      const layer = typeof a.layer === 'string' && a.layer ? a.layer : 'F.SilkS';
+      if (!p.layers.some((l) => l.name === layer)) throw new ToolError(`Unknown layer ${layer}. Layers: ${p.layers.map((l) => l.name).join(', ')}`);
+      if (p.copper.includes(layer) || layer === 'Edge.Cuts') throw new ToolError(`A picture cannot go on ${layer}: drawings there are not made as such. Use a silkscreen, solder mask or drawing layer.`);
+      const threshold = optNum(a.threshold, 'threshold');
+      if (threshold !== undefined && !(threshold > 0 && threshold < 1)) throw new ToolError('threshold: between 0 and 1');
+      const px = await decodePng(bytes).catch((e: Error) => {
+        throw new ToolError(e.message);
+      });
+      const size = width ?? Math.min(20, loop ? (Math.max(...loop.map((q) => q.x)) - Math.min(...loop.map((q) => q.x))) / 3 : 20);
+      const t = tracePicture(px, { width: size, invert: a.invert === true, mirror: layer.startsWith('B.'), ...(threshold !== undefined ? { threshold } : {}), ...(optNum(a.min_feature, 'min_feature') !== undefined ? { minFeature: num(a.min_feature, 'min_feature') } : {}) });
+      if (!t.areas.length) throw new ToolError('Nothing in the picture is dark enough: raise the size, lower the threshold, or use invert for a light drawing on a dark ground.');
+      if (t.areas.length > 3000) throw new ToolError(`The picture falls into ${t.areas.length} pieces. Use a drawing with plain dark and light areas, or a larger min_feature.`);
+      const group = newUid('grp');
+      const nodes: DocNode[] = t.areas.map((area) => ({ uid: newUid('gr'), type: 'polygon', name: '', props: { group }, rules: [{ name: 'layer', value: layer }, { name: 'points', value: fracturePolygon(area).ring.map((q) => ({ x: Math.round((q.x + at.x) * 1e4) / 1e4, y: Math.round((q.y + at.y) * 1e4) / 1e4 })) }, { name: 'filled', value: true }, { name: 'strokeWidth', value: 0 }], parent: c.uid, children: [] }));
+      nodes.unshift({ uid: group, type: 'group', name, props: {}, rules: [], parent: c.uid, children: [] });
+      apply(p, `Add picture ${name}`, [...c.ops, ...nodes.map((n, i): Op => ({ op: 'add', parent: c.uid, index: c.index + i, tree: { nodes: [n] } }))]);
+      return { group, layer, shapes: t.areas.length, width: +t.width.toFixed(3), height: +t.height.toFixed(3), ...(t.dropped ? { leftOut: `${t.dropped} specks or holes under ${optNum(a.min_feature, 'min_feature') ?? 0.15} mm` } : {}) };
+    },
+  },
+  {
+    name: 'import_dxf',
+    description: 'Read a DXF drawing (file, or its text as dxf) onto a layer; on Edge.Cuts (default) it becomes the board outline in place of the old one, closed shapes inside it become cut-outs, and it keeps the size of the drawing. The file says its unit; units (mm, cm, m, in, mil) says it for a file that does not, or overrides it. layers: only these DXF layers (comma-separated; the result lists all). x, y: where the top-left corner of the drawing goes (default: where the board\'s is now); keep_origin: true keeps the drawing\'s own coordinates. join: ends closer than this are joined (mm, default 0.05). Read again after a change of the drawing, it replaces what it made before.',
+    mutates: true,
+    input: { type: 'object', properties: { file: { type: 'string' }, dxf: { type: 'string' }, layer: { type: 'string' }, units: { type: 'string', enum: Object.keys(DXF_UNITS) }, layers: { type: 'string' }, x: { type: 'number' }, y: { type: 'number' }, keep_origin: { type: 'boolean' }, join: { type: 'number' } } },
+    run: async (p, a, ctx) => {
+      let source = typeof a.dxf === 'string' ? a.dxf : '';
+      if (!source) {
+        if (!ctx.readFile) throw new ToolError('This host cannot read files; pass the text of the DXF as `dxf`.');
+        source = await ctx.readFile(str(a.file, 'file'));
+      }
+      const layer = typeof a.layer === 'string' && a.layer ? a.layer : 'Edge.Cuts';
+      if (!p.layers.some((l) => l.name === layer)) throw new ToolError(`Unknown layer ${layer}. Layers: ${p.layers.map((l) => l.name).join(', ')}`);
+      if (p.copper.includes(layer)) throw new ToolError('A DXF drawing cannot become copper. Use Edge.Cuts, a silkscreen or a drawing layer.');
+      let d: ReturnType<typeof parseDxf>;
+      try {
+        d = parseDxf(source, typeof a.units === 'string' && a.units ? { unit: a.units } : {});
+      } catch (e) {
+        throw new ToolError((e as Error).message);
+      }
+      const only = typeof a.layers === 'string' && a.layers.trim() ? a.layers.split(',').map((s) => s.trim()) : null;
+      const unknown = only?.filter((l) => !(l in d.layers));
+      const have = Object.entries(d.layers).map(([l, n]) => `${l} (${n})`).join(', ') || 'none';
+      if (unknown?.length) throw new ToolError(`The drawing has nothing on layer ${unknown.join(', ')}. Layers: ${have}`);
+      const picked = d.shapes.filter((s) => !only || only.includes(s.layer)).map((s) => s.shape);
+      const missed = Object.entries(d.skipped).map(([k, n]) => `${n} × ${k}`);
+      if (!picked.length) throw new ToolError(`No lines, arcs, circles or curves in the drawing${missed.length ? ` (not read: ${missed.join(', ')})` : ''}.`);
+      const tol = optNum(a.join, 'join') ?? 0.05;
+      if (!(tol >= 0.001 && tol <= 2)) throw new ToolError('join: from 0.001 to 2 mm');
+      const edge = layer === 'Edge.Cuts';
+      const joined = edge ? joinEnds(picked, tol) : { shapes: picked, open: [] };
+      const box = shapesBox(joined.shapes, curvePoints)!;
+      const old = boardOutline(p.doc, p.engine).loops[0];
+      const to = a.keep_origin === true ? { x: box.x, y: box.y } : { x: optNum(a.x, 'x') ?? (old ? Math.min(...old.map((q) => q.x)) : 100), y: optNum(a.y, 'y') ?? (old ? Math.min(...old.map((q) => q.y)) : 100) };
+      const move = (q: Vec2) => ({ x: q.x - box.x + to.x, y: q.y - box.y + to.y });
+      const size = { width: +box.width.toFixed(4), height: +box.height.toFixed(4), x: +to.x.toFixed(4), y: +to.y.toFixed(4) };
+      const info = { unit: d.unit ?? 'mm (the file names none)', dxfLayers: d.layers, ...(missed.length ? { notRead: missed } : {}) };
+      const c = layoutContainer(p, 'Board');
+      const props = { fromDxf: true };
+      if (!edge) {
+        const nodes = shapeNodes(joined.shapes, move, c.uid, layer, 0.15, props);
+        apply(p, 'Import DXF drawing', [...c.ops, ...nodes.map((n, i): Op => ({ op: 'add', parent: c.uid, index: c.index + i, tree: { nodes: [n] } }))]);
+        return { layer, shapes: nodes.length, ...size, ...info };
+      }
+      if (joined.open.length)
+        throw new ToolError(`The outline is not closed: ${joined.open.length} ends meet nothing, e.g. at ${joined.open.slice(0, 4).map((q) => `${+q.x.toFixed(3)}, ${+(-q.y).toFixed(3)}`).join(' and ')} mm in the drawing. Close them there, take only the outline's layer (layers: ${have}), or raise join (now ${tol} mm).`);
+      if (c.ops.length) apply(p, 'Add board', c.ops);
+      const nodes = shapeNodes(joined.shapes, move, c.uid, layer, 0.1, props);
+      // Which shapes are the board and which are cut-outs: worked out on a sheet with these alone.
+      const sheet = createDoc();
+      const l = addNode(sheet, sheet.rootId, { type: 'layout' });
+      for (const n of nodes) addNode(sheet, l.uid, { uid: n.uid, type: n.type, rules: n.rules });
+      const loops = boardOutline(sheet, new StyleEngine(sheet));
+      if (!loops.loops.length) throw new ToolError('The drawing has no closed outline.');
+      const inner = new Set(loops.uids.slice(1).flat());
+      for (const n of nodes) if (inner.has(n.uid)) n.props = { ...n.props, cutout: true };
+      const cutoutsKept = replaceOutline(p, 'Board outline from DXF', p.doc.nodes.get(c.uid)!, nodes, (n) => n.props.fromDxf === true);
+      const problems = cutoutProblems(p.doc, p.engine).map((x) => x.message);
+      const now = boardOutline(p.doc, p.engine).loops[0]!;
+      const outside = [...p.doc.nodes.values()].filter((n) => n.type === 'element').filter((el) => {
+        const q = vec(p.engine.get(el.uid, 'position')?.value);
+        return q && !pointInPolygon(q, now);
+      }).length;
+      return { outline: size, cutouts: loops.loops.length - 1, ...(cutoutsKept ? { cutoutsKept } : {}), partsOutside: outside, ...info, ...(problems.length ? { violations: problems } : {}) };
     },
   },
   {

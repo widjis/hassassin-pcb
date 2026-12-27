@@ -14,6 +14,13 @@ import {
   systemDefaults,
   type Doc,
   type DocNode,
+  DIMENSION_KINDS,
+  type DimensionKind,
+  type DimensionProps,
+  dimensionNode,
+  fromBase64,
+  layoutDimension,
+  pictureInfo,
   type NodeType,
   type PropValue,
   type RuleDecl,
@@ -297,6 +304,75 @@ export function importKicadPcb(text: string, fileName = 'board.kicad_pcb'): Impo
     stats.graphics!++;
   };
 
+  /** A dimension (K14): its points and its look; the lines and the text are worked out again. */
+  const readDimension = (g: SList): boolean => {
+    const kind = str(child(g, 'type')?.[1]) as DimensionKind;
+    const [a, b] = pts(child(g, 'pts'));
+    const layer = str(child(g, 'layer')?.[1]);
+    if (!DIMENSION_KINDS.includes(kind) || !a || !b || !layer) return false;
+    const format = child(g, 'format') ?? [];
+    const style = child(g, 'style') ?? [];
+    const text = child(g, 'gr_text');
+    const font = child(child(text ?? [], 'effects') ?? [], 'font') ?? [];
+    const f = (l: SList, k: string) => num(child(l, k)?.[1]);
+    const own = str(child(format, 'override_value')?.[1]);
+    // KiCad puts the unit after a text of one's own too.
+    const unit = ['in', 'mils', 'mm'][f(format, 'units') ?? 2] ?? 'mm';
+    const over = own ? own + (['', ` ${unit}`, ` (${unit})`][f(format, 'units_format') ?? 1] ?? '') : own;
+    const mode = kind === 'leader' || kind === 'radial' ? 2 : f(style, 'text_position_mode') ?? 0;
+    const props: DimensionProps = {
+      kind,
+      height: f(g, 'height') ?? 0,
+      ...(kind === 'orthogonal' ? { vertical: f(g, 'orientation') === 1 } : {}),
+      ...(kind === 'radial' ? { leader: f(g, 'leader_length') ?? 3 } : {}),
+      units: (['in', 'mil', 'mm', 'auto'] as const)[f(format, 'units') ?? 2] ?? 'mm',
+      unitText: (['none', 'plain', 'brackets'] as const)[f(format, 'units_format') ?? 1] ?? 'plain',
+      precision: f(format, 'precision') ?? 4,
+      trimZeros: flag(format, 'suppress_zeroes'),
+      ...(str(child(format, 'prefix')?.[1]) ? { prefix: str(child(format, 'prefix')?.[1])! } : {}),
+      ...(str(child(format, 'suffix')?.[1]) ? { suffix: str(child(format, 'suffix')?.[1])! } : {}),
+      ...(over ? { override: over } : {}),
+      arrow: f(style, 'arrow_length') ?? 1.27,
+      ...(str(child(style, 'arrow_direction')?.[1]) === 'inward' ? { arrowsIn: true } : {}),
+      extPast: f(style, 'extension_height') ?? 0,
+      extGap: f(style, 'extension_offset') ?? 0,
+      textMode: (['above', 'inline', 'manual'] as const)[mode] ?? 'above',
+      ...(kind === 'leader' ? { frame: (['none', 'rectangle', 'circle', 'rounded'] as const)[f(style, 'text_frame') ?? 0] ?? 'none' } : {}),
+    };
+    const size = f(font, 'size') ?? 1;
+    const width = f(style, 'thickness') ?? f(font, 'thickness') ?? 0.15;
+    const at = xy(child(text ?? [], 'at'));
+    if (at && !flag(style, 'keep_text_aligned')) props.textAngle = num(child(text!, 'at')?.[3]) ?? 0;
+    if (at && mode === 2) {
+      const d = layoutDimension({ props, a, b, layer, size, width });
+      const from = kind === 'leader' ? b : kind === 'radial' ? d.lb : { x: (d.la.x + d.lb.x) / 2, y: (d.la.y + d.lb.y) / 2 };
+      props.textDx = Math.round((at.x - from.x) * 1e6) / 1e6;
+      props.textDy = Math.round((at.y - from.y) * 1e6) / 1e6;
+    }
+    const { parent: _p, children: _c, ...node } = dimensionNode(board.uid, { at: a, what: 'free' }, { at: b, what: 'free' }, props, { layer, size, width, ...(uidOf(g) ? { uid: uidOf(g)! } : {}), locked: flag(g, 'locked') });
+    addNode(doc, board.uid, node);
+    return true;
+  };
+
+  /** A picture on the board (K14): kept with its file, as something to draw over. */
+  const readImage = (g: SList): boolean => {
+    const at = xy(child(g, 'at'));
+    const layer = str(child(g, 'layer')?.[1]) ?? 'Dwgs.User';
+    const image = (child(g, 'data') ?? []).slice(1).map((x) => str(x) ?? '').join('');
+    const info = at && pictureInfo(fromBase64(image));
+    if (!at || !info) return false;
+    const scale = num(child(g, 'scale')?.[1]);
+    addNode(doc, board.uid, {
+      ...(uidOf(g) ? { uid: uidOf(g)! } : {}),
+      type: 'image',
+      name: 'Picture',
+      props: { ...(scale && scale !== 1 ? { scale } : {}), ...(flag(g, 'locked') ? { locked: true } : {}) },
+      rules: [rule('position', at), rule('layer', layer)],
+      data: { image, w: info.w, h: info.h, dpi: info.dpi },
+    });
+    return true;
+  };
+
   const graphicKind: Record<string, string> = {
     fp_line: 'line', gr_line: 'line', fp_rect: 'rect', gr_rect: 'rect', fp_circle: 'circle', gr_circle: 'circle',
     fp_arc: 'arc', gr_arc: 'arc', fp_poly: 'poly', gr_poly: 'poly', fp_text: 'text', gr_text: 'text',
@@ -416,6 +492,13 @@ export function importKicadPcb(text: string, fileName = 'board.kicad_pcb'): Impo
     if (!isList(e)) continue;
     const h = head(e)!;
     if (h.startsWith('gr_') && graphicKind[h]) addGraphic(board.uid, e, graphicKind[h]!, (p) => p, 0);
+    else if (h === 'dimension') {
+      if (readDimension(e)) stats.graphics!++;
+      else left.item('dimension');
+    } else if (h === 'image') {
+      if (readImage(e)) stats.graphics!++;
+      else left.item('image');
+    }
   }
 
   // Tracks and vias.

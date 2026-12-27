@@ -12,6 +12,7 @@ import type { App } from '../app.ts';
 import { footprintFromElement, fpKey, genericFootprint, PART_MARKS, partDefOf, partMarks, placeUnitOps, renameRefOps, setPartMarkOps, setPartPropsOps, switchUnitOps, unitLetter, unitsOf, type FootprintSpec, type Op } from '@hassassin/core';
 import { library } from '../library.ts';
 import { clear, h } from './dom.ts';
+import { dimensionForm, pictureForm } from './dimensionForm.ts';
 import { partModelForm } from './partModel.ts';
 import { openSymbolEditor } from './symbolEditor.ts';
 import { openFootprintEditor } from './footprintEditor.ts';
@@ -21,7 +22,7 @@ const ORDER = [...RULE_DEFS.keys()];
 const label = (name: string) => RULE_DEFS.get(name)?.label ?? name;
 const TYPE_NAME: Partial<Record<DocNode['type'], string>> = {
   element: 'Component', pad: 'Pad', trace: 'Trace', via: 'Via', net: 'Net', fill: 'Copper pour', zone: 'Keep-out zone',
-  layout: 'Board', container: 'Folder', text: 'Text', line: 'Line', arc: 'Arc', circle: 'Circle', polygon: 'Polygon', rectangle: 'Rectangle', root: 'Project',
+  layout: 'Board', container: 'Folder', text: 'Text', line: 'Line', arc: 'Arc', circle: 'Circle', polygon: 'Polygon', rectangle: 'Rectangle', dimension: 'Dimension', image: 'Picture', root: 'Project',
 };
 
 /** "Add a rule" row shared by rulesets and objects. */
@@ -214,7 +215,9 @@ export function mountInspector(app: App, root: HTMLElement, helpRoot: HTMLElemen
     if (n.type === 'element') box.append(h('div', { class: 'part-form' }, h('span', { class: 'k' }, 'Footprint'), h('div', { class: 'unit-buttons' }, h('button', { title: 'Draw on the footprint: pads, slots, lines, texts', onclick: () => void editFootprint(String(n.props.Footprint ?? ''), n.name, n.uid) }, 'Edit footprint…'))));
     if (n.type === 'element') box.append(h('div', { class: 'part-form' }, h('span', { class: 'k' }, 'Production'), marksEl(n.name)), partModelForm(app, n));
     const MARKS = new Set<string>(isPart || n.type === 'element' ? PART_MARKS.map((m) => m.prop) : []);
-    const props = Object.entries(n.props).filter(([k, v]) => v !== '' && !MARKS.has(k) && !(isPart && EDITED.has(k)));
+    if (n.type === 'dimension') box.append(dimensionForm(app, n));
+    if (n.type === 'image') box.append(pictureForm(app, n));
+    const props = Object.entries(n.type === 'dimension' ? {} : n.props).filter(([k, v]) => v !== '' && !MARKS.has(k) && !(isPart && EDITED.has(k)));
     const kv = h('div', { class: 'kv' });
     if (n.type === 'net' && app.doc) {
       let pads = 0;
@@ -231,7 +234,7 @@ export function mountInspector(app: App, root: HTMLElement, helpRoot: HTMLElemen
     kv.append(h('div', { class: 'k' }, 'UID'), h('div', { class: 'v dim', style: 'font-size:11px' }, n.uid));
     box.append(kv);
     // Board items (P5): flip a part to the other side; lock or unlock.
-    if (['element', 'trace', 'via', 'fill'].includes(n.type) || (n.type === 'zone' && app.node(n.parent ?? '')?.type !== 'element')) {
+    if (['element', 'trace', 'via', 'fill', 'dimension', 'image'].includes(n.type) || (n.type === 'zone' && app.node(n.parent ?? '')?.type !== 'element')) {
       const side = String(engine.get(n.uid, 'side')?.value ?? 'top');
       box.append(
         h(

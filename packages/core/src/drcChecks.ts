@@ -6,6 +6,7 @@
  * the method is our own.
  */
 import { collectCopper, inArea, type CopperShape } from './copper.ts';
+import { dimensionLayout } from './dimensions.ts';
 import { frameOf, toWorld } from './frames.ts';
 import { arcPoints, distToSegment, emptyBox, growBox, pointInPolygon, segSegDist, segSegMid, type BBox } from './geom.ts';
 import { fromIPath, hasClipper, intersect, toIAreas } from './clip.ts';
@@ -209,6 +210,12 @@ export function silkItems(doc: Doc, engine: StyleEngine): SilkItem[] {
     const hw = num(engine, n.uid, 'strokeWidth', 0.15) / 2;
     let path: Vec2[] = [];
     let closed = false;
+    if (n.type === 'dimension') {
+      const d = dimensionLayout(doc, engine, n);
+      const edges = [...(d?.lines ?? []), ...(d?.textLines ?? [])].flatMap((st) => st.slice(1).map((q, k): [Vec2, Vec2, number] => [st[k]!, q, d!.width / 2]));
+      if (edges.length) out.push({ uid: n.uid, layer, edges, areas: [], box: boxOf(edges.flatMap(([a, b]) => [a, b]), d!.width / 2), what: 'dimension' });
+      continue;
+    }
     if (n.type === 'text') {
       // The strokes of the vector font, as in the legend Gerbers (P13).
       const t = boardTextStrokes(doc, engine, n);

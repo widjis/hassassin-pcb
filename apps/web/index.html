@@ -25,6 +25,8 @@
             <button id="newBtn" title="Start an empty project">New project</button>
             <button id="openBtn" title="Open a project (.hpcb), a KiCad board or a schematic">Open…</button>
             <input id="fileInput" type="file" accept=".kicad_pcb,.kicad_sch,.hpcb" multiple hidden />
+            <button id="artBtn" title="A DXF drawing as the board outline or on another layer; a picture as silkscreen shapes, or to draw over">Add DXF or picture…</button>
+            <input id="artInput" type="file" accept=".dxf,.png,.jpg,.jpeg,.svg,.webp,.gif,.bmp" hidden />
             <button id="saveAsBtn" title="Save under another name or in another folder (Shift+Cmd/Ctrl+S)">Save as…</button>
             <button id="downloadBtn" title="Download the project file only, without its versions and chats">Download a copy (.hpcb)</button>
             <button id="fabBtn" title="Download Gerbers, drill, BOM and placement as a ZIP">Export fab files</button>
@@ -93,6 +95,7 @@
             <button class="rail-btn" data-draw="cutout" title="Cut-out in the board: drag for a rectangle, or click the corners; Enter closes"></button>
             <button class="rail-btn" data-draw="cutout-circle" title="Round cut-out: click the centre, then a point on the circle"></button>
             <button class="rail-btn" data-draw="line" title="Silkscreen line (Ctrl+Shift+L): click the start, then each bend"></button>
+            <button class="rail-btn" data-draw="dimension" title="Dimension: click two points, then where the line goes"></button>
             <button class="rail-btn" data-draw="text" title="Text (T): click where it goes"></button>
             <button class="rail-btn" data-draw="hole" title="Mounting hole: click where it goes"></button>
             <button class="rail-btn" data-draw="fiducial" title="Fiducial: click where it goes"></button>

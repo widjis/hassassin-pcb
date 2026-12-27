@@ -15,12 +15,13 @@
  * the edge into an arc through the pointer; Delete with the pointer on a corner removes it.
  */
 import { col } from '../theme/theme.ts';
-import { arcPoints, BEND_PARTNER, BEND_STYLES, bendPath, dist, isBoardMovable, keepoutAreas, newUid, snapToGrid, type DocNode, type Op, type Vec2 } from '@hassassin/core';
+import { dimensionAnchors, dimensionAt, dimensionNode, dimensionPoints, dimensionSnap, layoutDimension, DIMENSION_DEFAULTS, type DimensionSnap,
+  arcPoints, BEND_PARTNER, BEND_STYLES, bendPath, dist, isBoardMovable, keepoutAreas, newUid, snapToGrid, type DocNode, type Op, type Vec2 } from '@hassassin/core';
 import { runTool, type Project } from '@hassassin/tools';
 import type { App } from '../app.ts';
 import { h } from '../ui/dom.ts';
 
-export type DrawKind = 'outline-rect' | 'outline-poly' | 'pour' | 'keepout' | 'cutout' | 'cutout-circle' | 'line' | 'text' | 'hole' | 'fiducial';
+export type DrawKind = 'outline-rect' | 'outline-poly' | 'pour' | 'keepout' | 'cutout' | 'cutout-circle' | 'line' | 'text' | 'hole' | 'fiducial' | 'dimension';
 
 /** Hotkeys of the draw tools (KiCad's where the browser allows them; see `SHORTCUTS`). */
 export const DRAW_KEYS: Partial<Record<DrawKind, string>> = { 'outline-poly': 'Ctrl+Shift+P', pour: 'Ctrl+Shift+F', keepout: 'Ctrl+Shift+K', line: 'Ctrl+Shift+L', text: 'T' };
@@ -33,13 +34,14 @@ export const DRAW_KINDS: { kind: DrawKind; label: string; hint: string }[] = [
   { kind: 'cutout', label: 'Cut-out in the board', hint: 'Drag for a rectangle, or click the corners · right button: bend style · Enter or double-click closes.' },
   { kind: 'cutout-circle', label: 'Round cut-out', hint: 'Click the centre, then a point on the circle (or drag); then the exact diameter.' },
   { kind: 'line', label: 'Silkscreen line', hint: 'Click the start, then each bend · right button: bend style · Esc stops.' },
+  { kind: 'dimension', label: 'Dimension', hint: 'Click the two points (pads, corners, edges); then click where the line goes: beside for the height, above or below for the width, in between along the points.' },
   { kind: 'text', label: 'Text', hint: 'Click where the text goes.' },
   { kind: 'hole', label: 'Mounting hole', hint: 'Click where the hole goes.' },
   { kind: 'fiducial', label: 'Fiducial', hint: 'Click where the fiducial goes.' },
 ];
 
 /** A tool-ready view of the editor's board whose edits all land in one undo step (keyed by `key`). */
-function toolProject(app: App, key: string): Project {
+export function toolProject(app: App, key: string): Project {
   const history = new Proxy(app.history!, {
     get(t, k) {
       if (k === 'apply') return (label: string, ops: Op[]) => t.apply(label, ops, key);
@@ -64,6 +66,9 @@ export class DrawTool {
   miter = 0;
   private rectFrom: Vec2 | null = null;
   private cursor: Vec2 | null = null;
+  /** The points of the dimension being drawn, and what the pointer would tie to. */
+  private dim: DimensionSnap[] = [];
+  private dimAt: DimensionSnap | null = null;
   private popup: HTMLElement | null = null;
   /** Corner drag (select mode): the item, which point, and the undo key. */
   private vertex: { uid: string; rule: string; index: number; key: string; mode: 'corner' | 'edge' | 'split' | 'bend'; orig: Vec2[]; from: Vec2 } | null = null;
@@ -74,7 +79,7 @@ export class DrawTool {
   }
 
   get busy(): boolean {
-    return this.pts.length > 0 || !!this.rectFrom || !!this.popup;
+    return this.pts.length > 0 || this.dim.length > 0 || !!this.rectFrom || !!this.popup;
   }
 
   hint(): string {
@@ -90,6 +95,8 @@ export class DrawTool {
   }
 
   cancel(): void {
+    this.dim = [];
+    this.dimAt = null;
     this.pts = [];
     this.clicks = [];
     this.rectFrom = null;
@@ -136,7 +143,41 @@ export class DrawTool {
     return this.kind === 'outline-poly' || this.kind === 'pour' || this.kind === 'keepout' || this.kind === 'cutout';
   }
 
+  /** What a dimension point at `p` ties to; free points lie on the grid. */
+  private tie(p: Vec2): DimensionSnap {
+    const app = this.app;
+    const s = dimensionSnap(app.doc!, app.engine!, app.copper, p, 9 / app.view.scale, (l) => app.visible.has(l));
+    return s.what === 'free' ? { at: snapToGrid(p, app.gridStep() / 2), what: 'free' } : s;
+  }
+
+  private dimensionClick(p: Vec2): void {
+    const app = this.app;
+    if (this.dim.length < 2) {
+      const s = this.tie(p);
+      if (this.dim[0] && dist(this.dim[0].at, s.at) < 1e-6) return;
+      this.dim.push(s);
+      app.say(this.dim.length === 1 ? 'Now the second point.' : 'Now click where the dimension line goes.');
+      return app.requestRender();
+    }
+    const [a, b] = this.dim as [DimensionSnap, DimensionSnap];
+    this.dim = [];
+    const board = [...app.doc!.nodes.values()].find((n) => n.type === 'container' && n.name === 'Board');
+    if (!board) return app.say('The project has no board yet.');
+    const layer = app.layers.some((l) => l.name === 'Dwgs.User') ? 'Dwgs.User' : 'F.Fab';
+    const node = dimensionNode(board.uid, a, b, dimensionAt(a.at, b.at, snapToGrid(p, app.gridStep() / 2)), { layer });
+    app.apply('Add dimension', [{ op: 'add', parent: board.uid, index: board.children.length, tree: { nodes: [node] } }]);
+    app.history?.seal();
+    app.setLayerVisible(layer, true);
+    app.select([node.uid]);
+    app.say(`Dimension on ${layer}. It follows ${a.anchor && b.anchor ? 'both points' : a.anchor || b.anchor ? 'the point on an object' : 'nothing: both points are free'}.`);
+  }
+
   hover(p: Vec2): void {
+    if (this.kind === 'dimension') {
+      this.dimAt = this.dim.length < 2 ? this.tie(p) : null;
+      this.cursor = this.dimAt?.at ?? snapToGrid(p, this.app.gridStep() / 2);
+      return this.app.requestRender();
+    }
     this.cursor = this.snap(p);
     this.app.requestRender();
   }
@@ -150,6 +191,7 @@ export class DrawTool {
   /** Pointer up: `dragged` when the pointer moved since down. */
   up(p: Vec2, dragged: boolean): void {
     if (this.popup) return;
+    if (this.kind === 'dimension') return this.dimensionClick(p);
     const q = this.snap(p);
     if (this.rectFrom && dragged && dist(this.rectFrom, q) > 1e-6) {
       const a = this.rectFrom;
@@ -210,6 +252,7 @@ export class DrawTool {
       return true;
     }
     if (e.key === 'Enter' && this.polygonKind() && this.clicks.length > 2) return this.close(), true;
+    if (e.key === 'Backspace' && this.dim.length) return this.dim.pop(), this.app.requestRender(), true;
     if (e.key === 'Backspace' && this.clicks.length) {
       // Back to the previous click (the whole bend that led to the last one goes).
       this.clicks.pop();
@@ -404,6 +447,12 @@ export class DrawTool {
     for (const uid of app.selection) {
       const n: DocNode | undefined = app.doc.nodes.get(uid);
       if (!n || !isBoardMovable(app.doc, n) || n.type === 'element' || n.type === 'via' || n.type === 'text' || n.props.locked) continue;
+      if (n.type === 'dimension') {
+        const d = dimensionPoints(app.doc, app.engine, n);
+        if (d) out.push({ uid, rule: 'start', index: -1, at: d.a }, { uid, rule: 'end', index: -1, at: d.b });
+        continue;
+      }
+      if (n.type === 'image') continue;
       const pts = app.engine.get(uid, 'points')?.value;
       if (Array.isArray(pts)) {
         const P = pts as Vec2[];
@@ -459,6 +508,16 @@ export class DrawTool {
     const v = this.vertex;
     const app = this.app;
     if (!v || !app.engine) return;
+    const dim = app.node(v.uid);
+    if (dim?.type === 'dimension') {
+      // The point ties to what it is dropped on.
+      const s = this.tie(world);
+      const an = { ...dimensionAnchors(dim) } as Record<string, unknown>;
+      if (s.anchor) an[v.rule] = s.anchor;
+      else delete an[v.rule];
+      app.apply('Move dimension point', [{ op: 'setRule', uid: v.uid, name: v.rule, decl: { name: v.rule, value: s.at } }, { op: 'setData', uid: v.uid, key: 'anchors', value: Object.keys(an).length ? an : null }], v.key);
+      return;
+    }
     const q = snapToGrid(world, app.gridStep() / 2);
     let value: Vec2 | Vec2[] | number;
     let label = 'Move corner';
@@ -565,6 +624,23 @@ export class DrawTool {
     ctx.fillStyle = color;
     ctx.lineWidth = 1.5;
     const from = this.rectFrom ?? (this.kind === 'outline-rect' ? this.pts[0] : undefined);
+    if (this.kind === 'dimension' && this.dim.length) {
+      const a = this.dim[0]!.at;
+      const b = this.dim[1]?.at ?? c;
+      const line = (pts: Vec2[]) => (ctx.beginPath(), pts.map(S).forEach((q, i) => (i ? ctx.lineTo(q.x, q.y) : ctx.moveTo(q.x, q.y))), ctx.stroke());
+      if (dist(a, b) > 1e-6) {
+        const how = this.dim[1] ? dimensionAt(a, b, c) : { kind: 'aligned' as const, height: 0 };
+        const d = layoutDimension({ props: { ...DIMENSION_DEFAULTS, ...how }, a, b, layer: '', size: 1, width: 0.15 });
+        [...d.lines, ...d.textLines].forEach(line);
+      }
+    }
+    // What the point would tie to: a ring round it.
+    if (this.kind === 'dimension' && this.dimAt && this.dimAt.what !== 'free') {
+      const q = S(this.dimAt.at);
+      ctx.beginPath();
+      ctx.arc(q.x, q.y, 7, 0, Math.PI * 2);
+      ctx.stroke();
+    }
     const centre = this.kind === 'cutout-circle' ? (this.rectFrom ?? this.pts[0]) : undefined;
     if (centre) {
       const a = S(centre);
@@ -610,7 +686,7 @@ export class DrawTool {
       }
     }
     // The bend style (and miter) next to the cursor.
-    if (this.kind !== 'text' && this.kind !== 'hole' && this.kind !== 'fiducial' && this.kind !== 'outline-rect' && this.kind !== 'cutout-circle') {
+    if (this.kind !== 'dimension' && this.kind !== 'text' && this.kind !== 'hole' && this.kind !== 'fiducial' && this.kind !== 'outline-rect' && this.kind !== 'cutout-circle') {
       const s0 = S(c);
       ctx.font = '11px ui-monospace, Menlo, monospace';
       ctx.textAlign = 'left';

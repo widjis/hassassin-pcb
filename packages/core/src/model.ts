@@ -23,6 +23,8 @@ export type NodeType =
   | 'arc'
   | 'polygon'
   | 'rectangle'
+  | 'dimension'
+  | 'image'
   // schematic
   | 'schematic'
   | 'sheet'
@@ -43,7 +45,7 @@ export type NodeType =
 
 export const NODE_TYPES: readonly NodeType[] = [
   'root', 'layout', 'container', 'group', 'element', 'footprint', 'pad', 'trace', 'via',
-  'fill', 'zone', 'net', 'text', 'line', 'circle', 'arc', 'polygon', 'rectangle',
+  'fill', 'zone', 'net', 'text', 'line', 'circle', 'arc', 'polygon', 'rectangle', 'dimension', 'image',
   'schematic', 'sheet', 'block', 'sheetPin', 'symbol', 'pin', 'wire', 'label', 'junction', 'noconnect', 'note', 'groupBox', 'bus', 'busEntry', 'comment',
 ];
 

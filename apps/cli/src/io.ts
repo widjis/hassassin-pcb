@@ -62,6 +62,6 @@ export function toolContext(): ToolContext {
   if (ctx) return ctx;
   const kicad = kicadSystemLibrary();
   // Progress of long tools goes to stderr, so stdout stays the JSON result.
-  ctx = { writeFile: writeAny, readFile: (p: string) => readFile(resolve(p), 'utf8'), library: new Library(kicad ? [kicad] : []), onProgress: (line: string) => process.stderr.write(`${line}\n`) };
+  ctx = { writeFile: writeAny, readFile: (p: string) => readFile(resolve(p), 'utf8'), readBytes: async (p: string) => new Uint8Array(await readFile(resolve(p))), library: new Library(kicad ? [kicad] : []), onProgress: (line: string) => process.stderr.write(`${line}\n`) };
   return ctx;
 }

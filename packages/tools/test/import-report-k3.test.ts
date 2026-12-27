@@ -59,7 +59,7 @@ describe('K3: the import says what it left out', () => {
       'pad with cut corners': 1, 'pad with its hole off centre': 1, 'custom pad of several shapes': 1, stackup: 1,
     });
     expect(r.items.filter((i) => i.made).map((i) => i.what).sort()).toEqual([
-      'Bézier curve', 'arc in the old form', 'custom pad of several shapes', 'image', 'copper area inside a footprint', 'knockout text',
+      'Bézier curve', 'arc in the old form', 'custom pad of several shapes', 'copper area inside a footprint', 'knockout text',
       'pad with cut corners', 'pad with its hole off centre', 'target', 'text aligned to its top or bottom', 'text box', 'text in a special font', 'value or field printed on the board',
     ].sort());
   });
@@ -90,7 +90,7 @@ describe('K3: the import says what it left out', () => {
     expect(importReportText(importReport(p.doc)!, { max: 2 })).toMatch(/^[^,]+, [^,]+ and \d+ more$/);
     const again = openProject([{ name: 't.hpcb', text: saveProject(p) }]);
     expect(importReport(again.doc)).toEqual(importReport(p.doc));
-    expect(((await runTool(again, 'project_status', {})) as { notTakenOver: string[] }).notTakenOver).toEqual(expect.arrayContaining(['2 dimensions', '1 image (changes the made board)']));
+    expect(((await runTool(again, 'project_status', {})) as { notTakenOver: string[] }).notTakenOver).toEqual(expect.arrayContaining(['2 dimensions', '1 image']));
   });
 
   it('a board with nothing unread gives no message', () => {

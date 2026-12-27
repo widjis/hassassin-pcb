@@ -20,6 +20,16 @@ import { type WaivedViolation,
   BOX_KINDS,
   isBoardMovable,
   mapFills,
+  dimensionLayout,
+  dimensionPoints,
+  dimensionProps,
+  type DimensionProps,
+  fromBase64,
+  heightThrough,
+  pictureBox,
+  pictureData,
+  pictureInfo,
+  releaseAnchorsOps,
   movablePoints,
   rotateSelectionOps,
   unrouteOps,
@@ -94,13 +104,16 @@ type Event = 'opened' | 'parts' | 'doc' | 'change' | 'selection' | 'layers' | 'r
 export type Space = 'layout' | 'schematic';
 
 const DEFAULT_HIDDEN = new Set(['paste', 'mask', 'adhesive', 'courtyard', 'fab', 'user']);
-const DELETABLE = new Set(['element', 'via', 'trace', 'line', 'arc', 'circle', 'polygon', 'rectangle', 'text', 'fill', 'zone']);
+const DELETABLE = new Set(['element', 'via', 'trace', 'line', 'arc', 'circle', 'polygon', 'rectangle', 'text', 'dimension', 'image', 'fill', 'zone']);
 
 interface MoveState {
   start: Vec2;
   key: string;
   last: Vec2;
   items: { uid: string; rules: Record<string, Vec2 | Vec2[]>; fills?: unknown }[];
+  /** A dimension dragged alone: its line or its text moves, not what it measures. */
+  dim?: string;
+  dim0?: DimensionProps;
   /** Traces that follow the moved parts and vias (P2). */
   rubber: RubberbandPlan;
   /** Uids whose copper is checked for shorts while dragging. */
@@ -808,6 +821,8 @@ export class App {
       if (Object.keys(rules).length) items.push({ uid, rules, ...(n.type === 'fill' && n.data?.fills ? { fills: structuredClone(n.data.fills) } : {}) });
     }
     if (!items.length) return;
+    const only = items.length === 1 && !key ? this.node(items[0]!.uid) : undefined;
+    const dim = only?.type === 'dimension' && dimensionProps(only).kind !== 'center' ? only.uid : undefined;
     // Rubber-banding (P2): traces on the pads of moved parts / on moved vias follow; traces in the
     // selection move with it.
     const moved = items.filter((it) => ['element', 'via'].includes(this.node(it.uid)!.type)).map((it) => it.uid);
@@ -815,7 +830,7 @@ export class App {
     const rubber = rubberbandPlan(this.doc, this.engine!, this.copper, moved, skip);
     const watch = new Set([...items.map((it) => it.uid), ...rubber.items.map((r) => r.uid)]);
     for (const it of items) for (const c of this.node(it.uid)!.children) watch.add(c);
-    this.move = { start: world, last: { x: 0, y: 0 }, key: key ?? newUid('mv'), items, rubber, watch, checked: 0 };
+    this.move = { ...(dim ? { dim, dim0: dimensionProps(only!) } : {}), start: world, last: { x: 0, y: 0 }, key: key ?? newUid('mv'), items, rubber, watch, checked: 0 };
     this.moveClash = false;
   }
 
@@ -830,6 +845,7 @@ export class App {
     if (snap) d = snapToGrid(d, this.gridStep());
     if (d.x === m.last.x && d.y === m.last.y) return;
     m.last = d;
+    if (m.dim) return this.dragDimension(m.dim, m.dim0!, world, d, m.key);
     const ops: Op[] = [];
     const by = (v: Vec2) => ({ x: v.x + d.x, y: v.y + d.y });
     for (const it of m.items) {
@@ -845,6 +861,48 @@ export class App {
       this.moveClash = runDrc(this.doc, this.engine, this.copper, { skipFills: true }).violations.some((v) => (v.kind === 'short' || v.kind === 'clearance') && v.uids.some((u) => m.watch.has(u)));
     }
     this.say(`Δ ${d.x.toFixed(3)}, ${d.y.toFixed(3)} mm`);
+  }
+
+  private dragDimension(uid: string, was: DimensionProps, world: Vec2, d: Vec2, key: string): void {
+    const n = this.node(uid);
+    const pts = n && dimensionPoints(this.doc!, this.engine!, n);
+    if (!pts) return;
+    const set = (k: string, value: number | string): Op => ({ op: 'setProp', uid, key: k, value });
+    if (was.kind === 'aligned' || was.kind === 'orthogonal') {
+      const at = snapToGrid(world, this.gridStep() / 2);
+      const height = heightThrough(was, pts.a, pts.b, at);
+      this.apply('Move dimension', [set('height', height)], key);
+      this.say(`${dimensionLayout(this.doc!, this.engine!, n)?.text ?? ''} · line ${Math.abs(height).toFixed(2)} mm away`);
+    } else this.apply('Move dimension', [set('textDx', (was.textDx ?? 0) + d.x), set('textDy', (was.textDy ?? 0) + d.y), set('textMode', 'manual')], key);
+  }
+
+  /** Kept pictures, decoded once. */
+  private pictures = new Map<string, { image: string; img: HTMLImageElement }>();
+
+  /** Kept pictures (K14) lie faintly under everything, to draw over. */
+  private drawPictures(ctx: CanvasRenderingContext2D, S: (p: Vec2) => Vec2): void {
+    if (!this.doc || !this.engine) return;
+    for (const n of this.doc.nodes.values()) {
+      if (n.type !== 'image' || !this.visible.has(String(this.engine.get(n.uid, 'layer')?.value ?? 'Dwgs.User'))) continue;
+      const box = pictureBox(this.engine, n);
+      const d = pictureData(n);
+      if (!box || !d) continue;
+      let p = this.pictures.get(n.uid);
+      if (p?.image !== d.image) {
+        p = { image: d.image, img: new Image() };
+        p.img.onload = () => this.requestRender();
+        p.img.src = `data:image/${pictureInfo(fromBase64(d.image))?.type ?? 'png'};base64,${d.image}`;
+        this.pictures.set(n.uid, p);
+      }
+      if (!p.img.complete || !p.img.naturalWidth) continue;
+      const [a, b, , e] = box.map(S) as [Vec2, Vec2, Vec2, Vec2];
+      ctx.save();
+      ctx.globalAlpha = 0.45;
+      const k = ctx.getTransform().a;
+      ctx.setTransform((k * (b.x - a.x)) / d.w, (k * (b.y - a.y)) / d.w, (k * (e.x - a.x)) / d.h, (k * (e.y - a.y)) / d.h, k * a.x, k * a.y);
+      ctx.drawImage(p.img, 0, 0, d.w, d.h);
+      ctx.restore();
+    }
   }
 
   endMove(): void {
@@ -1110,6 +1168,7 @@ export class App {
   }
 
   deleteSelection(): void {
+    if (!this.doc) return;
     const ops: Op[] = [];
     const sel = [...this.selection];
     const set = new Set(sel);
@@ -1125,11 +1184,13 @@ export class App {
       }
       if (!covered) ops.push({ op: 'remove', uid });
     }
-    if (!ops.length) return this.say('Nothing deletable is selected (pads and nets cannot be deleted here).');
+    ops.unshift(...releaseAnchorsOps(this.doc!, this.engine!, ops.flatMap((o) => (o.op === 'remove' ? [o.uid] : []))));
+    const count = ops.filter((o) => o.op === 'remove').length;
+    if (!count) return this.say('Nothing deletable is selected (pads and nets cannot be deleted here).');
     // Without an outline or cut-out the pours have another shape (K6): filled again in the same undo step.
     const edge = ops.some((o) => o.op === 'remove' && this.engine?.get(o.uid, 'layer')?.value === 'Edge.Cuts');
     const key = newUid('del');
-    if (this.apply(`Delete ${ops.length} item${ops.length > 1 ? 's' : ''}`, ops, key) && edge && this.poursFilled()) this.refillPours({ mergeKey: key, quiet: true });
+    if (this.apply(`Delete ${count} item${count > 1 ? 's' : ''}`, ops, key) && edge && this.poursFilled()) this.refillPours({ mergeKey: key, quiet: true });
     this.history?.seal();
     this.select([]);
   }
@@ -1413,6 +1474,7 @@ export class App {
     if (!this.scene) return;
     const S = (p: Vec2) => worldToScreen(this.view, w, h, p.x, p.y);
 
+    this.drawPictures(ctx, S);
     // Texts
     ctx.textAlign = 'center';
     ctx.textBaseline = 'middle';

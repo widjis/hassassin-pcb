@@ -492,6 +492,8 @@ details.step pre { margin: 2px 9px 6px 28px; max-height: 220px; overflow: auto; 
 .pt-foot { display: flex; justify-content: space-between; gap: 16px; font-size: 12px; flex-wrap: wrap; }
 
 /* Board on paper (K9). */
+.art-dialog { width: 420px; max-height: 94vh; box-sizing: border-box; overflow: auto; }
+.art-view { display: block; width: 100%; background: var(--bg); color: var(--text); --err: var(--danger); border: 1px solid var(--line); border-radius: 6px; margin-bottom: 8px; }
 .print-dialog { width: 1080px; max-width: 94vw; max-height: 92vh; box-sizing: border-box; overflow: auto; }
 .print-body { display: grid; grid-template-columns: 290px minmax(0, 1fr); gap: 14px; }
 .print-side label { display: flex; align-items: center; gap: 6px; }
