@@ -187,6 +187,10 @@ import {
   ratsnestHpwl,
   arrangeLabels,
   arrangeRows,
+  tidyRoutedRows,
+  type TidyRowsOptions,
+  type TidyRowsResult,
+  type TidyRowsStep,
   type AutorouteOptions,
   ROUTE_STAGES,
   stageName,
@@ -308,6 +312,8 @@ export interface ToolContext {
    * held so far. Gets the board as text; nothing is applied. Without it the route is worked out in place.
    */
   route?: (doc: string, copper: string[], opts: AutorouteOptions, onCheck: () => void) => Promise<CheckedRoute>;
+  /** The same for resistors into rows on a routed board; `onStep` puts a finished group on the board and throws to stop. */
+  tidy?: (doc: string, copper: string[], opts: Omit<TidyRowsOptions, 'onStep'> & { onStep: (s: TidyRowsStep) => void }) => Promise<TidyRowsResult>;
   /** False: whoever asks cannot take pictures; `view_board` answers with the measures instead. */
   pictures?: boolean;
   /** The text of each page of a datasheet the project keeps (A3), by its SHA-256; null when it is not kept. */
@@ -3210,12 +3216,33 @@ export const TOOLS: ToolDef[] = [
   },
   {
     name: 'arrange_rows',
-    description: 'Put resistors in order by what they are for: pull-ups of one supply, the halves of a divider and a gate resistor with its pull-down form a row, turned alike, at one pitch, on one line, near the pins they serve and off the way of power and switching traces; a single one lines up with a neighbour. Capacitors stay: they belong at their pin. Each row in the answer has its role, the pins it serves and the distance to them before and after. auto_place does this for the parts it places. Parts with traces stay unless routed=true. On a routed board take one group at a time: refs of the group, routed=true and stay=2, then unroute the nets it names (the signals, not the wide ones), autoroute, run_drc; undo when something stays open and try the next place (not: the at and upright of the rows tried).',
+    description: 'Put resistors in order by what they are for: pull-ups of one supply, the halves of a divider and a gate resistor with its pull-down form a row, turned alike, at one pitch, on one line, near the pins they serve and off the way of power and switching traces; a single one lines up with a neighbour. Capacitors stay: they belong at their pin. Each row in the answer has its role, the pins it serves and the distance to them before and after. auto_place does this for the parts it places. Parts with traces stay, unless reroute=true: then a group at a time is moved and routed again, and kept only when nothing more is open than before (without the pours too), DRC reports nothing new and wide traces are untouched; labels follow. That takes a minute or a few (time_limit, seconds, default 180); again goes on. routed=true only moves the parts and leaves the routing to you: take one group (refs), stay=2, unroute its signals, autoroute, run_drc.',
     mutates: true,
-    input: { type: 'object', properties: { refs: { type: 'array', items: { type: 'string' } }, routed: { type: 'boolean' }, longest: { type: 'number', description: 'Most parts in a row (default 4)' }, gap: { type: 'number', description: 'mm between two parts (default 0.15 between courtyards)' }, stay: { type: 'number', description: 'Price of each mm away from where the parts stand (default 0.05)' }, not: { type: 'array', items: { type: 'object', properties: { at: { type: 'object', properties: { x: { type: 'number' }, y: { type: 'number' } } }, upright: { type: 'boolean' } } } } } },
-    run: (p, a) => {
+    input: { type: 'object', properties: { refs: { type: 'array', items: { type: 'string' } }, reroute: { type: 'boolean', description: 'Also parts with traces, routed again group by group' }, time_limit: { type: 'number', description: 'Seconds for reroute (default 180)' }, routed: { type: 'boolean' }, longest: { type: 'number', description: 'Most parts in a row (default 4)' }, gap: { type: 'number', description: 'mm between two parts (default 0.15 between courtyards)' }, stay: { type: 'number', description: 'Price of each mm away from where the parts stand (default 0.05)' }, not: { type: 'array', items: { type: 'object', properties: { at: { type: 'object', properties: { x: { type: 'number' }, y: { type: 'number' } } }, upright: { type: 'boolean' } } } } } },
+    run: async (p, a, ctx) => {
       const refs = Array.isArray(a.refs) ? a.refs.map(String) : undefined;
       for (const r of refs ?? []) one(p, r, 'element');
+      if (a.reroute === true || a.reroute === 'true') {
+        const key = newUid('rows');
+        const free = arrangeRows(p.doc, p.engine, p.copper, refs ? { refs } : {});
+        if (free.ops.length) apply(p, 'Align resistors', free.ops, key);
+        // Others can edit a live board meanwhile: a step fits only the board it was worked out for.
+        const mark = () => JSON.stringify([...p.doc.nodes.values()]);
+        let mine = mark();
+        const t0 = Date.now();
+        const opts = {
+          ...(refs ? { refs } : {}),
+          timeLimitMs: Math.max(5, optNum(a.time_limit, 'time_limit') ?? 180) * 1000,
+          onProgress: (q: { refs: string[]; group: number; groups: number; moved: number }) => ctx.onProgress?.(`Aligning ${q.refs.join(' ')} (group ${q.group}/${q.groups}), ${q.moved} done · ${Math.round((Date.now() - t0) / 1000)} s`),
+          onStep: (s: TidyRowsStep) => {
+            if (mark() !== mine) throw new ToolError('The board was changed by someone else, so aligning stopped. The groups that were done stay.');
+            apply(p, 'Align resistors', s.ops, key);
+            mine = mark();
+          },
+        };
+        const { ops: _, ...r } = ctx.tidy ? await ctx.tidy(stringifyDoc(p.doc), p.copper, opts) : tidyRoutedRows(p.doc, p.engine, p.copper, opts);
+        return { ...(free.moved.length ? { withoutTraces: free.moved } : {}), ...r };
+      }
       const not = Array.isArray(a.not) ? (a.not as Record<string, unknown>[]).map((o) => ({ at: { x: num((o.at as Record<string, unknown> | undefined)?.x, 'not.at.x'), y: num((o.at as Record<string, unknown> | undefined)?.y, 'not.at.y') }, upright: o.upright === true })) : undefined;
       const pick = (k: 'longest' | 'gap' | 'stay') => (optNum(a[k], k) === undefined ? {} : { [k]: Math.max(k === 'longest' ? 1 : 0, optNum(a[k], k)!) });
       const { ops, ...r } = arrangeRows(p.doc, p.engine, p.copper, { ...(refs ? { refs } : {}), ...(not ? { not } : {}), routed: a.routed === true, ...pick('longest'), ...pick('gap'), ...pick('stay') });

@@ -5,7 +5,7 @@
 import { stageName } from '@hassassin/core';
 import { SyncClient, type User } from '@hassassin/sync';
 import { DEFAULT_LAYERS, refreshLayers, wrapProject, type Project, type ToolContext } from '@hassassin/tools';
-import { routeInThread } from './routeThread.ts';
+import { routeInThread, tidyInThread } from './routeThread.ts';
 import type { LayerInfo } from '@hassassin/kicad-import';
 
 export interface LiveLink {
@@ -64,8 +64,31 @@ export async function openLive(link: LiveLink, user?: Partial<User>): Promise<Li
 }
 
 /** Autorouting for a live project: worked out in a thread, while everyone who has the project open sees the routes held so far. */
-export function liveRouting(s: LiveSession, signal?: () => AbortSignal | undefined): Pick<ToolContext, 'route'> {
+export function liveRouting(s: LiveSession, signal?: () => AbortSignal | undefined): Pick<ToolContext, 'route' | 'tidy'> {
   return {
+    tidy: (doc, copper, opts) => {
+      let note = 'aligning resistors';
+      return tidyInThread(
+        doc,
+        copper,
+        {
+          ...opts,
+          onProgress: (q) => {
+            note = `aligning ${q.refs.join(' ')}, ${q.moved} done`;
+            opts.onProgress?.(q);
+          },
+          onSnapshot: (snap) => {
+            s.previewing = true;
+            s.client.sendPreview(snap, note);
+          },
+          onStep: (step) => {
+            opts.onStep(step);
+            s.client.sendPreview(null);
+          },
+        },
+        signal?.(),
+      );
+    },
     route: (doc, copper, opts, onCheck) => {
       let note = 'routing';
       const t0 = Date.now();

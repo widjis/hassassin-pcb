@@ -28,6 +28,8 @@ export interface PartRow {
   after: number;
   at: Vec2;
   upright: boolean;
+  /** Stands on traces that carry current or switch: those would have to give way. */
+  onPower: boolean;
 }
 export interface RowsOptions {
   refs?: string[];
@@ -55,6 +57,8 @@ export interface RowsResult {
   /** Resistors that found no better place and stay, and those that stay because they are routed. */
   kept: string[];
   routed: string[];
+  /** What belongs together, whether it moved or not. */
+  groups: string[][];
 }
 
 interface Part { el: DocNode; ref: string; at: Vec2; rot: number; back: boolean; box: BBox; pads: { net: string; name: string; at: Vec2 }[]; size: string }
@@ -81,7 +85,7 @@ const hits = (b: BBox, p: Vec2, q: Vec2): boolean => {
 };
 
 export function arrangeRows(doc: Doc, engine: StyleEngine, copper: string[], opts: RowsOptions = {}): RowsResult {
-  const out: RowsResult = { ops: [], rows: [], moved: [], nets: [], kept: [], routed: [] };
+  const out: RowsResult = { ops: [], rows: [], moved: [], nets: [], kept: [], routed: [], groups: [] };
   const [outline, ...loops] = boardOutline(doc, engine).loops;
   const cutouts = loops.map((l) => ({ l, minX: Math.min(...l.map((q) => q.x)), minY: Math.min(...l.map((q) => q.y)), maxX: Math.max(...l.map((q) => q.x)), maxY: Math.max(...l.map((q) => q.y)) }));
   if (!outline) return out;
@@ -183,6 +187,7 @@ export function arrangeRows(doc: Doc, engine: StyleEngine, copper: string[], opt
   };
 
   const groups = [...new Set(group.values())].sort((a, b) => b.length - a.length || a[0]!.ref.localeCompare(b[0]!.ref, 'en', { numeric: true }));
+  out.groups = groups.map((g) => g.map((p) => p.ref));
   const now = new Map<Part, { at: Vec2; rot: number }>(parts.map((p) => [p, { at: p.at, rot: p.rot }]));
   const waiting = new Set(free);
   const pinAt = (x: { p: Part; at: Vec2 }): Vec2 => {
@@ -269,7 +274,8 @@ export function arrangeRows(doc: Doc, engine: StyleEngine, copper: string[], opt
       continue;
     }
     for (const [p, w] of best.put) now.set(p, w), taken.set(p, w.box);
-    out.rows.push({ at: best.at, upright: best.upright, refs: [...best.put.keys()].map((p) => p.ref), role, net, serves: [...new Set(g.flatMap((p) => p.pads.filter((q) => !ground.has(q.net) && !supply.has(q.net)).flatMap((q) => pinsOf.get(q.net)!.filter((x) => x.p.pads.length > 2).map((x) => x.name))))], before: Math.round(before * 100) / 100, after: Math.round(reach(g, (p) => now.get(p)!) * 100) / 100 });
+    const onPower = [...best.put.values()].some((w) => laid.some(({ s, dear }) => dear && s.layer === side && !mine.has(String(s.net)) && meets(w.box, s.box, -0.1) && s.edges.some((e) => hits(w.box, e[0], e[1]))));
+    out.rows.push({ at: best.at, upright: best.upright, onPower, refs: [...best.put.keys()].map((p) => p.ref), role, net, serves: [...new Set(g.flatMap((p) => p.pads.filter((q) => !ground.has(q.net) && !supply.has(q.net)).flatMap((q) => pinsOf.get(q.net)!.filter((x) => x.p.pads.length > 2).map((x) => x.name))))], before: Math.round(before * 100) / 100, after: Math.round(reach(g, (p) => now.get(p)!) * 100) / 100 });
   }
   const r4 = (n: number) => Math.round(n * 1e4) / 1e4;
   const nets = new Set<string>();

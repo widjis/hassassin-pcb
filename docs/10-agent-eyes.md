@@ -366,7 +366,14 @@ all of them pass.
       one group at a time, each routed again and kept only when nothing was open, moved 11 resistors: 82 → 72 vias,
       709 → 680 mm of trace, power and switching traces untouched, 0 open, no DRC message. This was done by a script;
       the four pull-ups did not fit in one row there, R9, R10 and R11 stand alone.
-    - Not built: that one-group-at-a-time run as a button.
+    - *That run as one click, 2026-12-27*: `core/tidyRows.ts`, the same button **Align resistors** when there are traces,
+      and `arrange_rows` with `reroute`. A group moves on a copy, its traces and what it stands on are routed again; it is
+      kept only when nothing more is open (without the pours too), DRC says nothing new, and the vias did not grow by more
+      than two for each part. Wide and locked traces do not give way. A group that finds no place is tried two and two,
+      then one by one. Each finished group goes onto the board at once; Stop keeps those, and one undo takes all back.
+      Half-size board as it was before: 11 resistors in 2 minutes, 82 → 76 vias, 0 open, no new DRC message, R9 and
+      R10 kept. The larger board: 9 resistors in 78 s, 6 → 3 open, 46 → 53 vias. The solar sample: 1 of 4 moved in 2.5
+      minutes, the others found no place.
 
 ### Milestone EM3 — eyes that look
 

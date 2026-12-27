@@ -54,7 +54,9 @@ export interface BoardApi {
 export function mountBoard(app: App, root: HTMLElement, onRouting?: (running: boolean) => void): BoardApi {
   let calc = { layer: '', width: 0.25, gap: 0.15, target: 50, diff: false };
   // The autorouter runs in a Web Worker (P8g); the panel is redrawn on every change, so its state lives here.
-  let job: { worker: Worker; changed: boolean } | null = null;
+  let job: { worker: Worker; changed: boolean; tidy?: { moved: number } } | null = null;
+  /** True while a step of the job itself goes onto the board. */
+  let own = false;
   let routeMsg = '';
   /** The last stage Autoroute goes through (P8h). */
   let until: RouteStage = 'ground';
@@ -91,6 +93,7 @@ export function mountBoard(app: App, root: HTMLElement, onRouting?: (running: bo
       }
       const changed = job?.changed;
       stopJob();
+      if (m.type !== 'done' && m.type !== 'error') return;
       if (m.type === 'error') return void (setMsg(`Autoroute failed: ${m.message}`), render());
       if (changed) return void (setMsg('The board changed while routing, so nothing was applied. Run Autoroute again.'), render());
       const r = m.summary;
@@ -118,6 +121,53 @@ export function mountBoard(app: App, root: HTMLElement, onRouting?: (running: bo
     };
     const req: RouteRequest = { doc: stringifyDoc(doc), copper: app.copper, ...(until === 'ground' ? {} : { opts: { until } }) };
     worker.postMessage(req);
+    render();
+  };
+  const tidied = (n: number) => (n ? `${n} resistor(s) in order; what is done stays, undo takes it back in one step` : 'nothing changed');
+  const cancelJob = () => {
+    const t = job?.tidy;
+    stopJob();
+    setMsg(t ? `Stopped: ${tidied(t.moved)}.` : 'Autoroute cancelled; nothing changed.');
+    app.runDrcSoon(0);
+    render();
+  };
+  /** Resistors with traces: a group at a time, routed again, in the background. Each finished group goes onto the board. */
+  const startTidy = (key: string, before: string) => {
+    const doc = app.doc;
+    if (!doc || job) return;
+    const worker = new Worker(new URL('../routeWorker.ts', import.meta.url), { type: 'module' });
+    const tidy = { moved: 0 };
+    job = { worker, changed: false, tidy };
+    app.autorouting = true;
+    onRouting?.(true);
+    const t0 = performance.now();
+    const end = (msg: string) => (stopJob(), setMsg(msg), app.runDrcSoon(0), render());
+    setMsg('Aligning resistors…');
+    worker.onmessage = (e: MessageEvent<RouteMessage>) => {
+      const m = e.data;
+      if (!job) return;
+      if (job.changed) return void end(`The board was changed by hand, so aligning stopped: ${tidied(tidy.moved)}.`);
+      if (m.type === 'snapshot') return void app.setLivePreview(m.snap);
+      if (m.type === 'tidying') return setMsg(`Aligning ${m.refs.join(' ')} (group ${m.group} of ${m.groups}) and routing them again; ${m.moved} done · ${((performance.now() - t0) / 1000).toFixed(0)} s`);
+      if (m.type === 'step') {
+        app.setLivePreview(null);
+        own = true;
+        const ok = app.apply('Align resistors', m.step.ops, key);
+        own = false;
+        if (!ok) return void end(`Aligning stopped: ${tidied(tidy.moved)}.`);
+        tidy.moved += m.step.refs.length;
+        return;
+      }
+      if (m.type === 'error') return void end(`Aligning failed: ${m.message}. ${tidied(tidy.moved)}.`);
+      if (m.type !== 'tidied') return;
+      const r = m.result;
+      end(
+        `${before}${r.moved.length ? `${r.moved.length} routed resistor(s) in order: ${r.moved.join(', ')}; vias ${r.before.vias} → ${r.after.vias}, open ${r.before.open} → ${r.after.open}` : 'No routed resistor moved'}` +
+          `${r.kept.length ? `; no better place that leaves everything connected for ${r.kept.join(', ')}` : ''}${r.late ? '; the time ran out, again goes on' : ''} (${(r.ms / 1000).toFixed(0)} s).`,
+      );
+    };
+    worker.onerror = (e) => end(`Aligning failed: ${e.message}. ${tidied(tidy.moved)}.`);
+    worker.postMessage({ doc: stringifyDoc(doc), copper: app.copper, tidy: true } satisfies RouteRequest);
     render();
   };
 
@@ -159,11 +209,14 @@ export function mountBoard(app: App, root: HTMLElement, onRouting?: (running: bo
           },
         }, 'Auto-place'),
         h('button', {
-          title: 'Put resistors in rows by what they are for (pull-ups, dividers, gate resistors), near the pins they serve. Capacitors stay at their pin, and parts with traces stay too. Best before routing.',
+          title: 'Put resistors in rows by what they are for (pull-ups, dividers, gate resistors), near the pins they serve. Those with traces are done a group at a time and routed again, in the background; a group stays where it is unless everything is connected afterwards. Capacitors stay at their pin. One undo takes it all back.',
+          ...(job ? { disabled: true } : {}),
           onclick: () => {
             const r = arrangeRows(doc, engine, app.copper);
-            if (r.ops.length && !app.apply('Align resistors', r.ops)) return;
-            setMsg(`${r.moved.length} resistor(s) moved into ${r.rows.length} row(s)${r.routed.length ? `; ${r.routed.length} with traces stay: take their traces off first, or ask the agent to do it group by group` : ''}.`);
+            const key = newUid('rows');
+            if (r.ops.length && !app.apply('Align resistors', r.ops, key)) return;
+            if (r.routed.length) return startTidy(key, r.moved.length ? `${r.moved.length} resistor(s) without traces moved. ` : '');
+            setMsg(`${r.moved.length} resistor(s) moved into ${r.rows.length} row(s).`);
             app.runDrcSoon(0);
           },
         }, 'Align resistors'),
@@ -179,7 +232,7 @@ export function mountBoard(app: App, root: HTMLElement, onRouting?: (running: bo
         }, 'Arrange labels'),
         h('button', { title: 'Select the parts of a laid-out block (e.g. one channel), then lay out every other block of the schematic made of the same parts like it, with its routing', onclick: () => app.replicateSelection() }, 'Replicate layout'),
         job
-          ? h('button', { title: 'Stop routing; the board stays as it is', onclick: () => (stopJob(), setMsg('Autoroute cancelled; nothing changed.'), render()) }, 'Cancel')
+          ? h('button', { title: job.tidy ? 'Stop; the groups that are done stay' : 'Stop routing; the board stays as it is', onclick: cancelJob }, job.tidy ? 'Stop' : 'Cancel')
           : h('button', { title: 'Route the unrouted connections (45°, vias, clearances kept), checked with DRC before it is applied. Runs in the background; undo removes it in one step.', onclick: startRoute }, 'Autoroute'),
         upTo,
       ),
@@ -446,7 +499,7 @@ export function mountBoard(app: App, root: HTMLElement, onRouting?: (running: bo
     render();
   });
   app.on('change', () => {
-    if (job) job.changed = true;
+    if (job && !own) job.changed = true;
     later();
   });
   render();
@@ -454,10 +507,7 @@ export function mountBoard(app: App, root: HTMLElement, onRouting?: (running: bo
   return {
     autoroute: startRoute,
     cancel: () => {
-      if (!job) return;
-      stopJob();
-      setMsg('Autoroute cancelled; nothing changed.');
-      render();
+      if (job) cancelJob();
     },
     get routing() {
       return job !== null;
