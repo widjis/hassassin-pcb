@@ -224,7 +224,7 @@ all of them pass.
     before starting.
   - Acceptance: the figures are in this document. If the result is not better, the item stays open and the
     owner decides whether to change or drop it.
-  - *Prepared, no run made yet:* `apps/cli/bench/placement.ts`. A copy of the board is cleared (every part but the
+  - *Prepared, no valid run yet:* `apps/cli/bench/placement.ts`. A copy of the board is cleared (every part but the
     locked mounting holes below the board, copper off except ground pours, reasons off), the agent places it over MCP in one of three
     setups, then the same autorouter routes it and the program measures. `without`: no placement tools, and the measures
     taken out of every answer and description; `with`: E3, E3a and E4; `pictures`: `view_board` as well. Routing and the review of E7
@@ -234,6 +234,12 @@ all of them pass.
     That showed a fault in the autorouter, now mended: it took all pieces of one pour, on both layers, for one island and called pads on
     different pieces connected. On the lamp it reported 108 of 108 connections routed while 36 to ground were
     open; now none is. The twelve router fixtures give the same results as before.
+  - *First two runs, 2026-12-27, not valid:* solar, `without` and `pictures`, Codex 0.167.1 with gpt-6.3-astra at low effort.
+    Codex refused every tool that writes ("requires approval, but approval policy is never"), so no part was placed and the
+    runs say nothing about the eyes. They took 312,000 and 386,000 input tokens (278,000 and 350,000 of them cached), 840 and
+    1,761 output tokens. The benchmark now allows the Hassassin tools on the run's own copy, leaves out the owner's other
+    tool servers, account apps, shell and web, and marks a run with refused writes as not valid. Checked with a
+    local stand-in for the model, which moved a part.
 
 ### Milestone EM3 — eyes that look
 

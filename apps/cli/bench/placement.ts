@@ -130,14 +130,16 @@ export async function measure(p: Project) {
 
 // ---------------------------------------------------------------- the agents
 
-interface Work { steps: number; tools: Record<string, number>; tokens?: { input: number; cached: number; output: number }; seconds: number; ended: string; otherCommands: string[]; said: string }
+interface Work { steps: number; tools: Record<string, number>; tokens?: { input: number; cached: number; output: number }; seconds: number; ended: string; otherCommands: string[]; said: string; refused?: number; model?: string }
 
-function codex(setup: Setup, file: string, dir: string, log: string, minutes: number): Promise<Work> {
+function codex(setup: Setup, file: string, dir: string, log: string, minutes: number, model: string, effort: string): Promise<Work> {
   const t = JSON.stringify;
-  const server = `{command=${t(process.execPath)},args=[${[HERE, '--proxy', setup].map((x) => t(x)).join(',')}],env={HASSASSIN_PROJECT=${t(file)}},tool_timeout_sec=300}`;
-  const args = ['exec', '--json', '--skip-git-repo-check', '-c', 'sandbox_mode="read-only"', '-c', 'approval_policy="never"', '-c', `mcp_servers={hassassin=${server}}`, `You work through the "hassassin" tools only; they are bound to the project. Do not run shell commands and do not read files.\n\n${TASK}`];
+  const server = `{command=${t(process.execPath)},args=[${[HERE, '--proxy', setup].map((x) => t(x)).join(',')}],env={HASSASSIN_PROJECT=${t(file)}},tool_timeout_sec=300,default_tools_approval_mode="approve"}`;
+  // Without the owner's own settings: their other tool servers would be within reach, and `mcp_servers` only adds to them. No shell, account apps or web either.
+  // The tools of this one server may write, on the run's own copy; everything else stays refused.
+  const args = ['exec', '--json', '--skip-git-repo-check', '--ignore-user-config', '--ephemeral', ...['apps', 'plugins', 'shell_tool', 'unified_exec', 'multi_agent', 'goals'].flatMap((x) => ['--disable', x]), '-c', 'web_search="disabled"', '-m', model, '-c', `model_reasoning_effort=${t(effort)}`, ...(process.env.BENCH_CODEX_ARGS ? (JSON.parse(process.env.BENCH_CODEX_ARGS) as string[]) : []), '-c', 'sandbox_mode="read-only"', '-c', 'approval_policy="never"', '-c', `mcp_servers={hassassin=${server}}`, `You work through the "hassassin" tools only; they are bound to the project. Do not run shell commands and do not read files.\n\n${TASK}`];
   return new Promise((done) => {
-    const w: Work = { steps: 0, tools: {}, seconds: 0, ended: 'stopped without an answer', otherCommands: [], said: '' };
+    const w: Work = { steps: 0, tools: {}, seconds: 0, ended: 'stopped without an answer', otherCommands: [], said: '', model: `${model}, ${effort}` };
     const t0 = Date.now();
     const child = spawn(cliBin('codex'), args, { cwd: dir, stdio: ['ignore', 'pipe', 'pipe'], env: cliEnv(), detached: true });
     const timer = setTimeout(() => {
@@ -152,7 +154,8 @@ function codex(setup: Setup, file: string, dir: string, log: string, minutes: nu
       // Pictures are not kept in the log.
       void appendFile(log, `${l.replace(/"data":"[A-Za-z0-9+/=]{200,}"/g, '"data":"(picture)"')}\n`);
       const it = e.item;
-      if (e.type === 'item.completed' && it?.type === 'mcp_tool_call') (w.steps++, (w.tools[it.tool] = (w.tools[it.tool] ?? 0) + 1));
+      if (e.type === 'item.completed' && it?.type === 'mcp_tool_call' && it.server !== 'hassassin') w.otherCommands.push(`${it.server}: ${it.tool}`);
+      else if (e.type === 'item.completed' && it?.type === 'mcp_tool_call') (w.steps++, /requires approval/.test(String(it.error?.message)) && (w.refused = (w.refused ?? 0) + 1), (w.tools[it.tool] = (w.tools[it.tool] ?? 0) + 1));
       else if (e.type === 'item.completed' && it?.type === 'command_execution') w.otherCommands.push(String(it.command));
       else if (e.type === 'item.completed' && it?.type === 'agent_message') w.said = String(it.text);
       else if (e.type === 'turn.completed') (w.ended = 'done', (w.tokens = { input: e.usage?.input_tokens ?? 0, cached: e.usage?.cached_input_tokens ?? 0, output: e.usage?.output_tokens ?? 0 }));
@@ -200,7 +203,7 @@ async function main(): Promise<void> {
     if (args.includes('--json')) return console.log(JSON.stringify(rows, null, 1));
     console.log('| Board | Setup | Run | Ended | Over limit | Outside / on each other | Routed | Vias | Copper mm | DRC errors | Steps | Tokens in (cached) / out | Minutes |\n| --- | --- | --- | --- | --- | --- | --- | --- | --- | --- | --- | --- | --- |');
     for (const { board, setup, run, valid, work: w, figures: f } of rows)
-      console.log(`| ${board} | ${setup} | ${run} | ${w?.ended ?? '–'}${valid === false ? ', **changed the design**' : ''}${w?.otherCommands?.length ? ', **ran commands**' : ''} | ${f.overLimit} of ${f.judged} | ${f.outside} / ${f.overlaps} | ${f.connections - f.unroutedAfter}/${f.connections} | ${f.vias} | ${Math.round(f.length)} | ${f.drcErrors} | ${w?.steps ?? '–'} | ${w?.tokens ? `${w.tokens.input} (${w.tokens.cached}) / ${w.tokens.output}` : '–'} | ${w ? (w.seconds / 60).toFixed(1) : '–'} |`);
+      console.log(`| ${board} | ${setup} | ${run} | ${w?.ended ?? '–'}${valid === false ? (w?.refused ? ', **not valid: writes refused**' : ', **changed the design**') : ''}${w?.otherCommands?.length ? ', **ran commands**' : ''} | ${f.overLimit} of ${f.judged} | ${f.outside} / ${f.overlaps} | ${f.connections - f.unroutedAfter}/${f.connections} | ${f.vias} | ${Math.round(f.length)} | ${f.drcErrors} | ${w?.steps ?? '–'} | ${w?.tokens ? `${w.tokens.input} (${w.tokens.cached}) / ${w.tokens.output}` : '–'} | ${w ? (w.seconds / 60).toFixed(1) : '–'} |`);
     return;
   }
   const out = opt('out');
@@ -228,13 +231,13 @@ async function main(): Promise<void> {
     await writeFile(file, saveProject(project));
     const log = join(out, `${base}.log.jsonl`);
     await writeFile(log, '');
-    const work = agent === 'codex' ? await codex(setup, file, dir, log, Number(opt('minutes', '30'))) : await auto(setup, file);
+    const work = agent === 'codex' ? await codex(setup, file, dir, log, Number(opt('minutes', '30')), opt('model', 'gpt-6.3-astra')!, opt('effort', 'low')!) : await auto(setup, file);
     const placed = await load(file);
-    const valid = identity(placed) === was && places(placed, holes) === stood;
+    const valid = !work.refused && identity(placed) === was && places(placed, holes) === stood;
     const figures = await measure(placed);
     await writeFile(join(out, `${base}.routed.hpcb`), saveProject(placed));
     await writeFile(join(out, `${base}.result.json`), JSON.stringify({ board, setup, run, agent, valid, work, figures }, null, 1));
-    console.log(base, valid ? '' : 'CHANGED THE DESIGN', JSON.stringify({ work, figures: { ...figures, measures: undefined } }));
+    console.log(base, valid ? '' : 'NOT VALID', JSON.stringify({ work, figures: { ...figures, measures: undefined } }));
   }
 }
 if (process.argv[1] && resolve(process.argv[1]) === HERE) await main();
