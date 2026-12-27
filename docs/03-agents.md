@@ -175,6 +175,14 @@ the server runs the chosen CLI on your machine with the Hassassin MCP server bou
 project: Claude Code's built-in tools are turned off, Codex runs in a read-only sandbox in an empty
 folder, and *Ask* mode only gets read tools. Edits show up live like any other collaborator's.
 
+Codex keeps your own setup out of the project: of `~/.codex/config.toml` only the model, its effort
+(`model_reasoning_effort`), its speed (`service_tier`) and where the sign-in is stored are used. Your
+other MCP servers, plugins, ChatGPT account apps, the shell and subagents are off for the agent. There
+is nobody to answer Codex's approval questions, so the Hassassin tools are approved in *Agent* mode and
+the plugins that are on in both modes; what may be done is still decided by Hassassin (the mode, the
+stage gates and the project's settings). In *Ask* mode Codex may only call the read tools, the checklist
+and the questions.
+
 Notes:
 - The subscription backends are for a server on your own machine only (requests from other machines
   are refused): a subscription is personal. A server shared with other people should use the API.
@@ -267,7 +275,7 @@ links to the manufacturer's datasheet, try again with other words, and report th
   datasheet and PDF links first; a PDF: size, SHA-256 and approximate page count), `source_trust` (the trust
   level of an address without opening it) and `web_search` (through a Brave Search API key, optional).
 - While it is on, the backend's own web search is switched on too: Claude Code's `WebSearch` tool, Codex's
-  `--search`, the Claude API's web search tool (at most `WEB_MAX_SEARCHES` per message). Pages and documents
+  live web search (`web_search="live"`), the Claude API's web search tool (at most `WEB_MAX_SEARCHES` per message). Pages and documents
   are opened with `fetch_document`, so their trust level is known. Searches show as `web.search` in the
   Agent tab and the plugin log.
 - **Source trust:** every result carries a level: `manufacturer` (the maker's own site), `distributor`,

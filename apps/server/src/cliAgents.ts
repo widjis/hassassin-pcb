@@ -3,16 +3,18 @@
  * Codex), so it runs on the user's own subscription instead of API credits.
  *
  * The CLI is started for each message with the Hassassin MCP server bound to the shared
- * project (HASSASSIN_PROJECT = an edit or view link), built-in tools off (Claude) or a
- * read-only sandbox in an empty folder (Codex). Its JSON event stream is translated into
- * the same AgentEvents the Agent tab already shows.
+ * project (HASSASSIN_PROJECT = an edit or view link) and without the user's own tools: built-in
+ * tools off (Claude); the user's config left out, no shell or account apps, and a read-only sandbox
+ * in an empty folder (Codex). Its JSON event stream is translated into the same AgentEvents the
+ * Agent tab already shows.
  *
  * Meant for a server on the user's own machine: a subscription is personal, so a server
  * shared with other people should use the API backend instead.
  */
 import { spawn, type ChildProcess } from 'node:child_process';
-import { existsSync } from 'node:fs';
+import { existsSync, readFileSync } from 'node:fs';
 import { mkdir } from 'node:fs/promises';
+import { homedir } from 'node:os';
 import { dirname, join } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { AGENT_SYSTEM, parseQuestions, type AgentEvent, type AgentMode, type AgentTask } from '@hassassin/tools';
@@ -122,6 +124,36 @@ export class LoginJob {
   }
 }
 
+/**
+ * What is kept of the user's own Codex config, which is otherwise left out (see `args`): the model they
+ * chose, its effort and speed, and where their sign-in is stored (without it a sign-in in the system's
+ * keychain is not found).
+ */
+const CODEX_KEPT = ['model', 'model_reasoning_effort', 'service_tier', 'cli_auth_credentials_store'];
+
+/** The kept settings of a config.toml as `-c` values: plain strings at its top level, before the first table. */
+export function codexKept(toml: string): string[] {
+  const kept = new Map<string, string>();
+  // Multi-line strings (instructions …) may hold lines that look like settings or tables.
+  for (const line of toml.replace(/"""[\s\S]*?"""|'''[\s\S]*?'''/g, '""').split(/\r?\n/)) {
+    if (/^\s*\[/.test(line)) break;
+    const m = /^\s*(\w+)\s*=\s*("(?:[^"\\]|\\.)*"|'[^']*')\s*(?:#.*)?$/.exec(line);
+    if (m && CODEX_KEPT.includes(m[1]!)) kept.set(m[1]!, `${m[1]}=${m[2]}`);
+  }
+  return [...kept.values()];
+}
+
+function codexUserSettings(): string[] {
+  try {
+    return codexKept(readFileSync(join(process.env.CODEX_HOME || join(homedir(), '.codex'), 'config.toml'), 'utf8'));
+  } catch {
+    return []; // no config: Codex's defaults
+  }
+}
+
+/** Codex's own tools that reach outside the project (or look at this machine's files), off for the agent. */
+const CODEX_OFF = ['apps', 'plugins', 'shell_tool', 'unified_exec', 'view_image', 'image_generation', 'computer_use', 'browser_use', 'goals'];
+
 const READ_ONLY_HINT = 'This conversation is in Ask mode: you can read the project but not change it. If the user asks for a change, describe it and tell them to switch the Agent tab to Agent mode.';
 
 function systemPrompt(mode: AgentMode, note = ''): string {
@@ -199,20 +231,41 @@ export class CliAgentSession {
     }
     const toml = (s: string) => JSON.stringify(s);
     const envOf = (e: Record<string, string>) => `{${Object.entries(e).map(([k, v]) => `${k}=${toml(v)}`).join(',')}}`;
-    const server = (command: string, args: string[], e: Record<string, string>) => `{command=${toml(command)},args=[${args.map(toml).join(',')}],env=${envOf(e)}}`;
-    // Replace the user's own MCP servers for this run: Hassassin and this project's plugins only.
-    const plugins = this.plugins.map((p) => `${JSON.stringify(p.manifest.id)}=${server(p.command, p.args, p.env)}`);
-    const servers = `mcp_servers={hassassin=${server(process.execPath, [MCP_BIN, 'mcp'], env)}${plugins.map((x) => `,${x}`).join('')}}`;
-    // Sandbox through a config override: `codex exec resume` has no -s / --sandbox flag.
-    const common = ['--json', '--skip-git-repo-check', '-c', 'sandbox_mode="read-only"', '-c', 'approval_policy="never"', '-c', servers];
+    const server = (command: string, args: string[], e: Record<string, string>, approval: string) => `{command=${toml(command)},args=[${args.map(toml).join(',')}],env=${envOf(e)},${approval}}`;
+    // Nobody can answer Codex's approval question here, so with approval_policy "never" it refuses every
+    // tool not marked read-only, unless its server is approved. What may be done is decided by Hassassin:
+    // - Agent mode: approved; the MCP server and the project's own gates still judge every call.
+    // - Ask mode: not approved, on top of the MCP server's own read-only mode. Only the checklist and the
+    //   questions, which change nothing in the project, are let through by name.
+    // - Plugins: approved. The owner installed them and the project switched them on, they never get a link
+    //   to the project, and Ask mode is only given those with permission `read` (PluginHost.active). Most
+    //   do not mark their tools, so Codex would refuse them all.
+    const approve = 'default_tools_approval_mode="approve"';
+    const own = this.mode === 'agent' ? approve : 'tools={update_tasks={approval_mode="approve"},ask_user={approval_mode="approve"}}';
+    const plugins = this.plugins.map((p) => `${JSON.stringify(p.manifest.id)}=${server(p.command, p.args, p.env, approve)}`);
+    // Required: Codex waits for it; otherwise a slow start leaves the agent without the Hassassin tools.
+    const servers = `mcp_servers={hassassin=${server(process.execPath, [MCP_BIN, 'mcp'], env, `required=true,${own}`)}${plugins.map((x) => `,${x}`).join('')}}`;
+    const common = [
+      '--json', '--skip-git-repo-check',
+      // `mcp_servers` adds to the user's own servers instead of replacing them, so their config is left out
+      // and only their model and sign-in settings are handed back.
+      '--ignore-user-config', ...codexUserSettings().flatMap((x) => ['-c', x]),
+      // As settings, not --disable: a Codex that does not know one of them ignores it instead of stopping.
+      ...CODEX_OFF.flatMap((f) => ['-c', `features.${f}=false`]),
+      // No subagents (newer models get them whatever features.multi_agent says).
+      '-c', 'agents.enabled=false',
+      // Web search only while a plugin asks for it. As a setting: `codex --search exec` takes the flag but
+      // ignores it (0.167), which leaves the search on cached pages.
+      '-c', `web_search="${this.webSearch ? 'live' : 'disabled'}"`,
+      // Sandbox through a config override: `codex exec resume` has no -s / --sandbox flag.
+      '-c', 'sandbox_mode="read-only"', '-c', 'approval_policy="never"', '-c', servers,
+    ];
     // Codex has no separate system prompt flag here: the instructions lead the first message,
     // and the mode is restated on each later one.
     // The plugins may change between messages, so their note goes with every message.
     const note = this.pluginNote ? `<context>\n${this.pluginNote}\n</context>\n\n` : '';
     const text = this.sessionId ? `${this.mode === 'ask' ? `(${READ_ONLY_HINT})\n\n` : '(Agent mode: you may change the project.)\n\n'}${note}${prompt}` : `<instructions>\n${systemPrompt(this.mode)}\n</instructions>\n\n${note}${prompt}`;
-    // Codex's live web search is a flag before the subcommand.
-    const search = this.webSearch ? ['--search'] : [];
-    return this.sessionId ? [...search, 'exec', 'resume', ...common, this.sessionId, text] : [...search, 'exec', ...common, text];
+    return this.sessionId ? ['exec', 'resume', ...common, this.sessionId, text] : ['exec', ...common, text];
   }
 
   async send(prompt: string, emit: (e: AgentEvent) => void, signal?: AbortSignal): Promise<void> {

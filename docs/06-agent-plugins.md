@@ -158,7 +158,7 @@ can be checked; an item is done only when all of them pass.
       networks refused); size and time limits per document. Its MCP `instructions` (how to research, which
       sources count) reach the agent with the plugin note.
     - **The backend's own web search** while `web` is on (manifest `backendWebSearch`): Claude Code
-      `--tools WebSearch`, Codex `--search`, the Claude API's `web_search_20260318` tool with `max_uses`;
+      `--tools WebSearch`, Codex `web_search="live"` (`codex --search exec` ignores the flag), the Claude API's `web_search_20260318` tool with `max_uses`;
       their searches show and are logged as `web.search`. Pages are opened with `fetch_document`, so their
       trust is known.
     - **Limits per message:** searches, documents, total download, time (plugin settings); the API backend

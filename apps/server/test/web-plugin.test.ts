@@ -167,7 +167,7 @@ describe('the bundled web plugin (A2)', () => {
 });
 
 describe('the backend\'s own web search while the web plugin is on (A2)', () => {
-  it('Claude Code gets its WebSearch tool, Codex --search; nothing without the plugin', async () => {
+  it('Claude Code gets its WebSearch tool, Codex live web search; nothing without the plugin', async () => {
     const { plugin, client } = await webPlugin();
     client.close();
     const mk = (cli: 'claude' | 'codex') => new CliAgentSession({ cli, editLink: 'http://x/?p=a&t=e', viewLink: 'http://x/?p=a&t=v', workDir: mkdtempSync(join(tmpdir(), 'hcli-')), agentName: 'AI' });
@@ -179,9 +179,10 @@ describe('the backend\'s own web search while the web plugin is on (A2)', () => 
     expect(a[a.indexOf('--tools') + 1]).toBe('WebSearch');
     expect(a[a.indexOf('--allowedTools') + 1]).toBe('mcp__hassassin,mcp__web,WebSearch');
     const codex = mk('codex');
-    expect(argsOf(codex)[0]).toBe('exec');
+    expect(argsOf(codex)).toContain('web_search="disabled"');
     codex.plugins = [plugin];
-    expect(argsOf(codex).slice(0, 2)).toEqual(['--search', 'exec']);
+    expect(argsOf(codex)).toContain('web_search="live"');
+    expect(argsOf(codex)).not.toContain('web_search="disabled"');
   });
 
   it('the API agent gets the web search server tool with the search limit, its searches shown as web.search', async () => {
