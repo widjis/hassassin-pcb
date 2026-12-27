@@ -224,7 +224,7 @@ all of them pass.
     before starting.
   - Acceptance: the figures are in this document. If the result is not better, the item stays open and the
     owner decides whether to change or drop it.
-  - *Prepared, no valid run yet:* `apps/cli/bench/placement.ts`. A copy of the board is cleared (every part but the
+  - *Prepared, two valid runs so far:* `apps/cli/bench/placement.ts`. A copy of the board is cleared (every part but the
     locked mounting holes below the board, copper off except ground pours, reasons off), the agent places it over MCP in one of three
     setups, then the same autorouter routes it and the program measures. `without`: no placement tools, and the measures
     taken out of every answer and description; `with`: E3, E3a and E4; `pictures`: `view_board` as well. Routing and the review of E7
@@ -240,6 +240,17 @@ all of them pass.
     1,761 output tokens. The benchmark now allows the Hassassin tools on the run's own copy, leaves out the owner's other
     tool servers, account apps, shell and web, and marks a run with refused writes as not valid. Checked with a
     local stand-in for the model, which moved a part.
+  - *First two valid runs, 2026-12-27:* solar, same model and effort, one run per setup.
+
+    | Setup | Over limit (E3) | Connections routed | Vias | Copper mm | DRC errors | Steps | Tokens in (cached) / out | Minutes |
+    | --- | --- | --- | --- | --- | --- | --- | --- | --- |
+    | board as it came | 3 of 32 | 72 of 76 | 34 | 490 | 0 | – | – | – |
+    | `without` | 9 of 32 | 72 of 76 | 31 | 452 | 0 | 158 | 419,616 (393,977) / 3,104 | 2.2 |
+    | `pictures` | 0 of 32 | 70 of 76 | 34 | 420 | 0 | 145 | 418,600 (392,652) / 2,923 | 2.0 |
+
+    With the eyes every limit is met (expected, see above). The independent figures are mixed: less copper, but two
+    connections fewer routed and three vias more. The `pictures` run never called `view_board`, so it says nothing about
+    pictures. One run per setup proves nothing yet; the item stays open.
 
 ### Milestone EM3 — eyes that look
 
