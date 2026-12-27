@@ -1014,7 +1014,7 @@ P9 and P10 (shoving and pair routing while routing by hand) move to PM1 next to 
     |---|---|---|---|
     | Fixtures | same | same | one falls back to all together |
     | E5, full size | 3 | 2 | vias in power traces 7 → 2 |
-    | Solar, 4 variants | 1 / 1 / 28 / 32 | 1 / 1 / 29 / 32 | on the first: vias in power traces 5 → 2, in signals 35 → 43 |
+    | Solar, 4 variants | 1 / 1 / 28 / 32 | 1 / 1 / 29 / 32 | on the first: vias in power traces 5 → 2, in signals 35 → 40 |
 
     Stopping between stages fixes what is laid: the next run goes round it and does not move it. On the `mcu` fixture
     stopping after power leaves 3 connections open that one run closes.
