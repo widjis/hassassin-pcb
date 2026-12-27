@@ -396,8 +396,16 @@ all of them pass.
     differ in width).
   - *Not done*: texts, hatches and dimensions of a DXF are counted, not read; kept pictures are not in
     Gerbers, as in KiCad.
-- [ ] **K15. Groups and arrays.** Group objects so they move as one; repeat a selection in a grid or a circle.
+- [x] **K15. Groups and arrays.** Group objects so they move as one; repeat a selection in a grid or a circle.
   Acceptance: a grouped block keeps its shape on moving; a 5 × 4 array has the exact pitch.
+  *Built (2026-12-27): Ctrl+G and Ctrl+Shift+G (also in "Align, group…"). A click selects a whole group, a
+  double-click one item of it; the inspector shows the group's name and what it holds. Groups can lie in
+  groups, and are read from and written to KiCad boards. A locked item keeps its whole group in place;
+  aligning and the autoplacer leave groups alone, and parts of a group are not flipped one by one. An array
+  form (grid or circle) draws the copies faintly before they are made; copies of a group are groups of their
+  own, copied parts take unplaced schematic parts first, else free references. Tools `group`, `ungroup`,
+  `list_groups`, `move_items`, `array`. Fixed on the way: a drag that began with the inspector closed jumped
+  sideways, because the panel opened under the pointer.*
 - [ ] **K16. Update from the library.** Show which placed parts differ from their library part, what changed,
   and update the chosen ones. Acceptance: a changed pad size reaches the chosen parts only, traces are
   kept, and the change is one undo step.

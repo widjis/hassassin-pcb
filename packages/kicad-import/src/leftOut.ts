@@ -10,7 +10,7 @@ const set = (s: string) => new Set(s.split(/\s+/));
 const DRAWN = 'line rect circle arc poly text'.split(' ');
 const READ = {
   board: set(`version host generator generator_version general paper page title_block layers setup net footprint module
-    segment arc via zone dimension image embedded_fonts ${DRAWN.map((k) => `gr_${k}`).join(' ')}`),
+    segment arc via zone dimension image group embedded_fonts ${DRAWN.map((k) => `gr_${k}`).join(' ')}`),
   part: set(`version generator generator_version at attr descr tags layer uuid tstamp tedit path property sheetname sheetfile units
     embedded_fonts pad duplicate_pad_numbers_are_jumpers placed autoplace_cost90 autoplace_cost180 private_layers locked
     net_tie_pad_groups model zone solder_mask_margin solder_paste_margin solder_paste_ratio solder_paste_margin_ratio clearance zone_connect

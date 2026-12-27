@@ -53,7 +53,7 @@ describe('K3: the import says what it left out', () => {
   it('counts every kind of item of a board', () => {
     const r = importReport(pcb(board(FULL, SETUP)).doc)!;
     expect(items(r)).toEqual({
-      dimension: 2, image: 1, group: 1, target: 1, 'Bézier curve': 2, 'text box': 2, table: 1, 'title block': 1,
+      dimension: 2, image: 1, target: 1, 'Bézier curve': 2, 'text box': 2, table: 1, 'title block': 1,
       'length-tuning pattern': 1, 'arc in the old form': 1, 'knockout text': 1, 'text in a special font': 1, 'text aligned to its top or bottom': 1,
       '“gizmo” item': 1, 'lock mark': 2, 'net tie': 1, 'copper area inside a footprint': 1, 'value or field printed on the board': 1,
       'pad with cut corners': 1, 'pad with its hole off centre': 1, 'custom pad of several shapes': 1, stackup: 1,

@@ -14,6 +14,7 @@
  * Replication: the placement and routing of one schematic block's parts applied to another block made of
  * the same parts (same footprint and value, paired by their place in the schematic).
  */
+import { groupMembers, groupOf } from './groups.ts';
 import { dimensionAnchors, dimensionPoints } from './dimensions.ts';
 import type { Op } from './commands.ts';
 import { movablePoints, isBoardMovable, mapFills } from './boardSelect.ts';
@@ -27,6 +28,8 @@ export interface BoardClip {
   kind: 'hassassin-board';
   /** Subtrees (root first), each with where it belongs: a part, a net's copper, board graphics, keep-outs. */
   items: { place: 'part' | 'net' | 'board' | 'zones'; net?: string; nodes: DocNode[] }[];
+  /** Groups that were copied whole. */
+  groups?: DocNode[];
   /** Centre of the copied items (pasted at the cursor). */
   anchor: Vec2;
 }
@@ -95,7 +98,11 @@ export function copyBoardItems(doc: Doc, engine: StyleEngine, copper: string[], 
       items.push({ place: 'board', nodes });
     }
   }
-  return { kind: 'hassassin-board', items, anchor: { x: (x0 + x1) / 2, y: (y0 + y1) / 2 } };
+  const kept = new Set([...keep].map((n) => n.uid));
+  const groups = new Map<string, DocNode>();
+  for (const n of keep)
+    for (let g = groupOf(doc, n); g && !groups.has(g.uid) && groupMembers(doc, g.uid).every((u) => kept.has(u)); g = groupOf(doc, g)) groups.set(g.uid, structuredClone(g));
+  return { kind: 'hassassin-board', items, ...(groups.size ? { groups: [...groups.values()] } : {}), anchor: { x: (x0 + x1) / 2, y: (y0 + y1) / 2 } };
 }
 
 /** Where board items go: a layout container by name, created when missing. */
@@ -163,6 +170,22 @@ export function pasteBoardOps(doc: Doc, engine: StyleEngine, copper: string[], c
   /** Old uid → its copy; the dimensions among the copies follow copies only. */
   const copies = new Map<string, string>();
   const dims: DocNode[] = [];
+  // The copies form groups of their own.
+  const groups = new Map((clip.groups ?? []).map((g) => [g.uid, newUid('grp')]));
+  const regroup = (n: DocNode) => {
+    const g = typeof n.props.group === 'string' ? groups.get(n.props.group) : undefined;
+    n.props = { ...n.props };
+    if (g) n.props.group = g;
+    else delete n.props.group;
+  };
+  if (groups.size) {
+    const parent = container(doc, 'Board', ops);
+    for (const g of clip.groups!) {
+      const c: DocNode = { ...structuredClone(g), uid: groups.get(g.uid)!, parent, children: [] };
+      regroup(c);
+      ops.push({ op: 'add', parent, index: doc.nodes.get(parent)?.children.length ?? 0, tree: { nodes: [c] } });
+    }
+  }
   const partsC = clip.items.some((i) => i.place === 'part') ? container(doc, 'Components', ops) : '';
   // Parts first (their pads decide the nets of the copper).
   for (const it of clip.items.filter((i) => i.place === 'part')) {
@@ -191,6 +214,7 @@ export function pasteBoardOps(doc: Doc, engine: StyleEngine, copper: string[], c
         c.name = ref!;
         c.props = { ...c.props };
         delete c.props.locked;
+        regroup(c);
         const pos = vec(c.rules.find((r) => r.name === 'position')?.value);
         if (pos) c.rules = c.rules.map((r) => (r.name === 'position' ? { name: 'position', value: f(pos) } : r));
         if (opts.transform) {
@@ -233,6 +257,13 @@ export function pasteBoardOps(doc: Doc, engine: StyleEngine, copper: string[], c
     c.parent = parent;
     c.children = [];
     delete c.props.locked;
+    regroup(c);
+    if (opts.transform && c.type === 'text') {
+      const [o, e] = [f({ x: 0, y: 0 }), f({ x: 1, y: 0 })];
+      const turn = (Math.atan2(-(e.y - o.y), e.x - o.x) * 180) / Math.PI;
+      const r0 = Number(c.rules.find((r) => r.name === 'rotation')?.value ?? 0);
+      if (Math.abs(turn) > 1e-3) c.rules = [...c.rules.filter((r) => r.name !== 'rotation'), { name: 'rotation', value: Math.round(((((r0 + turn) % 360) + 360) % 360) * 1e3) / 1e3 }];
+    }
     // The copy's own point rules move (the copy may come from another board, so read them from the copy).
     for (const r of c.rules) {
       if (!POINT_RULES.has(r.name)) continue;

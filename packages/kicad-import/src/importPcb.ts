@@ -584,6 +584,17 @@ export function importKicadPcb(text: string, fileName = 'board.kicad_pcb'): Impo
     });
   }
 
+  // Groups last: their members are known now. Members that were not read are left out, and groups of nothing else.
+  const groups = root.filter((e): e is SList => isList(e) && head(e) === 'group');
+  const groupIds = new Set(groups.map((g) => uidOf(g)).filter((u): u is string => !!u && !doc.nodes.has(u)));
+  const membersOf = (g: SList) => (child(g, 'members') ?? []).slice(1).map((m) => str(m) ?? '');
+  for (const g of groups) {
+    const id = uidOf(g);
+    if (id && groupIds.has(id) && membersOf(g).some((m) => doc.nodes.has(m) || groupIds.has(m))) addNode(doc, board.uid, { uid: id, type: 'group', name: str(g[1]) ?? '' });
+    else left.item('group');
+  }
+  for (const g of groups) for (const m of membersOf(g)) if (doc.nodes.get(uidOf(g)!)?.type === 'group' && doc.nodes.has(m) && m !== uidOf(g)) doc.nodes.get(m)!.props.group = uidOf(g)!;
+
   left.save(doc);
   if (teardropZones) warnings.push({ message: `Left out ${teardropZones} teardrop zone${teardropZones === 1 ? '' : 's'}; set the teardrops rule (Board panel, set_teardrops) to make teardrops again.` });
   const partial = nonThroughVias(doc, new StyleEngine(doc), copper);

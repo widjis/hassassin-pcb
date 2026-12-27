@@ -4,6 +4,7 @@
  */
 import type { Op } from './commands.ts';
 import type { AlignMode } from './arrange.ts';
+import { groupOf } from './groups.ts';
 import { componentExtent } from './autoplace.ts';
 import type { Doc, DocNode, RuleDecl, RuleValue, Vec2 } from './model.ts';
 import type { StyleEngine } from './style.ts';
@@ -101,7 +102,7 @@ export function setLayoutGridOp(doc: Doc, mm: number): Op {
  * the schematic's Align (S8): to the left / right / top / bottom edge, the centre line, or evenly spread.
  */
 export function alignPartsMoves(doc: Doc, engine: StyleEngine, copper: string[], uids: string[], mode: AlignMode): { uid: string; to: Vec2 }[] {
-  const parts = uids.map((u) => doc.nodes.get(u)).filter((n): n is DocNode => n?.type === 'element' && !n.props.locked);
+  const parts = uids.map((u) => doc.nodes.get(u)).filter((n): n is DocNode => n?.type === 'element' && !n.props.locked && !groupOf(doc, n));
   if (parts.length < 2) return [];
   const info = parts.map((n) => {
     const pos = vec(engine.get(n.uid, 'position')?.value) ?? { x: 0, y: 0 };

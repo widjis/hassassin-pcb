@@ -546,6 +546,12 @@ export function kicadPcb(doc: Doc, engine: StyleEngine, opts: KicadPcbOptions = 
       '  )',
     );
   }
+  // Groups, with the ids of their members as they are written above.
+  for (const g of doc.nodes.values()) {
+    if (g.type !== 'group') continue;
+    const members = [...doc.nodes.values()].filter((m) => m.props.group === g.uid).map((m) => q(uuidFor(m.uid)));
+    if (members.length) out.push(`  (group ${q(g.name)} (uuid ${q(uuidFor(g.uid))}) (members ${members.join(' ')}))`);
+  }
   if (dropped) warn(`${dropped} hole${dropped === 1 ? '' : 's'} of the pours could not be joined to their outline and were left out; refill the zones in KiCad (B).`);
   out.push(')', '');
 

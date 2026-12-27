@@ -142,8 +142,8 @@
             <button id="unpourBtn" title="Unfill the copper pours, keeping their outlines: the selected pours, or all (Ctrl+B)">Unpour</button>
             <button id="pickBtn" title="What a selection box picks: kinds of item, and the active layer only or every layer">Pick ▾</button>
             <select id="layoutGridSelect" title="Layout grid: where parts, traces and drawings snap"></select>
-            <select id="layoutAlignSelect" title="Align or spread the selected parts (traces follow)">
-              <option value="">Align…</option>
+            <select id="layoutAlignSelect" title="Align or spread the selected parts (traces follow); group items or repeat them">
+              <option value="">Align, group…</option>
               <option value="left">Align left</option>
               <option value="right">Align right</option>
               <option value="top">Align top</option>
@@ -152,6 +152,11 @@
               <option value="centerY">Align centres (row)</option>
               <option value="distributeX">Spread evenly ↔</option>
               <option value="distributeY">Spread evenly ↕</option>
+              <optgroup label="Group and repeat">
+                <option value="group">Group (Ctrl+G)</option>
+                <option value="ungroup">Ungroup (Ctrl+Shift+G)</option>
+                <option value="array">Array: grid or circle…</option>
+              </optgroup>
             </select>
           </div>
           <div class="sch-tools" id="schTools">

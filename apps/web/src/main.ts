@@ -1,3 +1,5 @@
+import { topGroup } from '@hassassin/core';
+import { openArray } from './ui/arrayForm.ts';
 import { isArtFile, openArtFile } from './ui/artImport.ts';
 import { layerCss } from './render/colors.ts';
 import { onTheme, setTheme, themeChoice, type ThemeChoice } from './theme/theme.ts';
@@ -1084,10 +1086,12 @@ const syncLayoutGrid = () => {
   layoutGridSelect.value = [...layoutGridSelect.options].find((o) => Math.abs(Number(o.value) - g) < 1e-9)!.value;
 };
 for (const ev of ['change', 'doc'] as const) app.on(ev, syncLayoutGrid);
+const layoutAct: Record<string, () => void> = { group: () => app.groupSelection(), ungroup: () => app.ungroupSelection(), array: () => openArray(app) };
 const layoutAlignSelect = $<HTMLSelectElement>('layoutAlignSelect');
 layoutAlignSelect.addEventListener('change', () => {
   const mode = layoutAlignSelect.value as AlignMode;
   layoutAlignSelect.value = '';
+  if (layoutAct[mode as string]) return layoutAct[mode as string]!();
   if (mode) app.alignSelection(mode);
 });
 
@@ -1171,13 +1175,16 @@ canvas.addEventListener('pointerdown', (e) => {
     const uid = app.pickAt(sx, sy, e.metaKey || e.ctrlKey);
     // One straight trace (P4): drag that segment sideways, its neighbours following.
     const alone = uid && !e.shiftKey && (!app.selection.size || (app.selection.size === 1 && app.selection.has(uid)));
-    if (uid && alone && app.node(uid)?.type === 'trace' && app.route.beginDrag(uid, app.toWorld(sx, sy))) {
+    if (uid && alone && app.node(uid)?.type === 'trace' && (app.selection.size || !topGroup(app.doc!, uid)) && app.route.beginDrag(uid, app.toWorld(sx, sy))) {
       if (!app.selection.has(uid)) app.select([uid]);
       kind = 'segment';
     } else if (uid && app.movable(uid)) {
-      if (!app.selection.has(uid)) app.select([uid], e.shiftKey);
+      // The point under the pointer now: selecting may open the inspector, which moves the canvas.
+      const at = app.toWorld(sx, sy);
+      if (!app.selection.has(uid)) app.selectItem(uid, e.shiftKey);
       kind = 'move';
-      app.beginMove(app.toWorld(sx, sy));
+      app.holdView();
+      app.beginMove(at);
     } else if (uid) kind = 'pan';
   }
   drag = { x: e.clientX, y: e.clientY, moved: false, kind, sx, sy };
@@ -1261,7 +1268,7 @@ canvas.addEventListener('pointerup', (e) => {
     else {
       const uid = app.pickAt(sx, sy, e.metaKey || e.ctrlKey);
       if (uid) {
-        if (!(app.selection.has(uid) && !e.shiftKey && app.selection.size === 1)) app.select([uid], e.shiftKey);
+        if (!(app.selection.has(uid) && !e.shiftKey && app.selection.size === 1)) app.selectItem(uid, e.shiftKey);
       } else if (!e.shiftKey) app.select([]);
     }
   }
@@ -1274,7 +1281,13 @@ canvas.addEventListener('contextmenu', (e) => {
   // Routing: the right button steps through the corner modes (EAGLE's ROUTE changes the wire bend); Esc stops.
   if (app.mode === 'route') return app.route.cycleCorner(e.shiftKey);
 });
-canvas.addEventListener('dblclick', () => {
+canvas.addEventListener('dblclick', (e) => {
+  // A double-click picks one item of a group.
+  if (app.mode === 'select' && app.doc) {
+    const { sx, sy } = local(e);
+    const uid = app.pickAt(sx, sy, false);
+    if (uid && topGroup(app.doc, uid)) (app.select([uid]), app.say('One item of the group: it moves alone now.'));
+  }
   if (app.mode === 'draw') app.drawing.dblclick();
   if (app.mode === 'route' && app.route.active) app.route.cancel();
 });
@@ -1339,6 +1352,7 @@ window.addEventListener('keydown', (e) => {
     if (k === 'c') return void (e.preventDefault(), app.copyBoard());
     if (k === 'v') return void (e.preventDefault(), app.pasteBoard());
     if (k === 'd') return void (e.preventDefault(), app.duplicateBoard());
+    if (k === 'g') return void (e.preventDefault(), e.shiftKey ? app.ungroupSelection() : app.groupSelection());
   }
   if (mod && app.space === 'schematic') {
     const k = e.key.toLowerCase();

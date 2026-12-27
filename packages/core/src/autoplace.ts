@@ -9,6 +9,7 @@
  * its capacitors), and puts connectors with the
  * part property `placeAtEdge` against the board edge, facing out. Locked parts stay.
  */
+import { groupOf } from './groups.ts';
 import type { Op } from './commands.ts';
 import type { Doc, DocNode, Vec2 } from './model.ts';
 import type { StyleEngine } from './style.ts';
@@ -227,7 +228,7 @@ export function planAutoplace(doc: Doc, engine: StyleEngine, copper: string[], o
   };
   const onBoard = (el: DocNode) => inside(boxAt(el, posOf(el)));
   const wanted = new Set(opts.refs ?? []);
-  const toPlace = elements.filter((e) => !e.props.locked && (opts.refs ? wanted.has(e.name) : opts.all || !onBoard(e)));
+  const toPlace = elements.filter((e) => !e.props.locked && !groupOf(doc, e) && (opts.refs ? wanted.has(e.name) : opts.all || !onBoard(e)));
   const fixed = elements.filter((e) => !toPlace.includes(e));
   const placedBoxes: Box[] = fixed.map((e) => boxAt(e, posOf(e)));
   const placedAreas: Vec2[][] = fixed.flatMap((e) => areasAt(e, posOf(e)));

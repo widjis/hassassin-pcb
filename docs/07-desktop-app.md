@@ -172,6 +172,13 @@ criteria that can be checked; an item is done only when all of them pass.
   - **Unsigned builds for now** (no Apple Developer account yet): the release notes say how to open them
     (right-click → Open, or System Settings → Privacy & Security → Open Anyway). Signing and notarisation
     are added when an account exists, as a change to this document.
+  - **3D models without KiCad** (asked by the owner on 2026-12-27; details to be agreed before D8 starts):
+    models of the standard packages (chip resistors and capacitors, SOIC, QFN, BGA, pin headers) are made by
+    Hassassin itself from their sizes and come with the installer. The search order is the project's own
+    model, an installed KiCad, our own, one downloaded, a plain box. Other shapes are offered one by one from
+    KiCad's public repository (gitlab.com/kicad/libraries/kicad-packages3D), asked first and kept on the
+    computer. KiCad's library is not in the installer: it is large, and passing it on needs its CC-BY-SA 4.0
+    licence and attribution (designs made with it are free).
   - Acceptance: the macOS builds install and open the solar sample on the owner's Mac (Apple silicon) and on
     an Intel Mac or under Rosetta; the Windows and Linux checks are part of the 1.0.0 release.
 

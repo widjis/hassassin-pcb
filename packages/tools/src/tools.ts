@@ -4,6 +4,21 @@
  * project is live, shared with collaborators).
  */
 import {
+  arrayTransforms,
+  mapFills,
+  movablePoints,
+  rotationAbout,
+  selectionCentre,
+  emptiedGroupsOps,
+  groupMembers,
+  groupOf,
+  groupOps,
+  isBoardMovable,
+  rotateSelectionOps,
+  topGroup,
+  ungroupOps,
+  withGroups,
+  type ArraySpec,
   addNode,
   anchorPoint,
   arcPoints as curvePoints,
@@ -692,6 +707,23 @@ function shapeNodes(shapes: DxfShape[], move: (q: Vec2) => Vec2, parent: string,
     return s.pts.slice(1).map((b, i) => node('line', [{ name: 'start', value: f(s.pts[i]!) }, { name: 'end', value: f(b) }]));
   });
 }
+
+/** Board items by targets (uids, references, selectors), each with the rest of its group. */
+function boardItems(p: Project, v: unknown): string[] {
+  const list = (Array.isArray(v) ? v : [v]).map((t) => str(t, 'targets'));
+  const byName = (t: string) => [...p.doc.nodes.values()].filter((n) => n.type === 'group' && n.name && n.name === t);
+  const hits = list.flatMap((t) => {
+    const g = byName(t);
+    const h = g.length ? g : resolveTargets(p, t);
+    if (!h.length) throw new ToolError(`Nothing on the board matches "${t}".`);
+    return h;
+  });
+  const out = withGroups(p.doc, hits.map((n) => n.uid)).filter((u) => isBoardMovable(p.doc, p.doc.nodes.get(u)!));
+  if (!out.length) throw new ToolError('No parts, traces, vias, pours or drawings of the board among the targets.');
+  return out;
+}
+
+const nameItem = (n: DocNode) => (n.type === 'element' ? n.name : `${n.type} ${n.uid}`);
 
 /** The layer for drawings that are not made: the drawing layer where the project has one, else the assembly drawing. */
 const notesLayer = (p: Project) => (p.layers.some((l) => l.name === 'Dwgs.User') ? 'Dwgs.User' : 'F.Fab');
@@ -1893,7 +1925,8 @@ export const TOOLS: ToolDef[] = [
         ops.push(...rubberbandOps(plan, partTransform(p0, r0, p1, r1), { fix45: true, doc: p.doc }));
       }
       apply(p, 'Move part', ops);
-      return { ...summarize(p, el), tracesFollowed: followed };
+      const g = topGroup(p.doc, el.uid);
+      return { ...summarize(p, el), tracesFollowed: followed, ...(g ? { note: `${el.name} is in group ${g.name || g.uid}; only the part moved. move_items moves the whole group.` } : {}) };
     },
   },
   {
@@ -2421,7 +2454,7 @@ export const TOOLS: ToolDef[] = [
       for (const n of top) byType[n.type] = (byType[n.type] ?? 0) + 1;
       const edge = top.some((n) => p.engine.get(n.uid, 'layer')?.value === 'Edge.Cuts');
       const key = newUid('del');
-      apply(p, `Delete ${top.length} object(s)`, [...releaseAnchorsOps(p.doc, p.engine, top.map((n) => n.uid)), ...top.map((n) => ({ op: 'remove', uid: n.uid }) as Op)], key);
+      apply(p, `Delete ${top.length} object(s)`, [...releaseAnchorsOps(p.doc, p.engine, top.map((n) => n.uid)), ...emptiedGroupsOps(p.doc, top.map((n) => n.uid)), ...top.map((n) => ({ op: 'remove', uid: n.uid }) as Op)], key);
       // Without the cut-out (or outline) the pours have another shape (K6).
       if (edge && poursFilled(p)) apply(p, 'Refill pours', refillOps(p.doc, p.engine, p.copper).ops, key);
       p.history.seal();
@@ -2735,6 +2768,119 @@ export const TOOLS: ToolDef[] = [
       const layer = typeof a.layer === 'string' ? a.layer : 'F.SilkS';
       apply(p, 'Add line', [...board.ops, { op: 'add', parent: board.uid, index: board.index, tree: { nodes: [{ uid, type: 'line', name: '', props: {}, rules: [{ name: 'start', value: { x: num(a.x1, 'x1'), y: num(a.y1, 'y1') } }, { name: 'end', value: { x: num(a.x2, 'x2'), y: num(a.y2, 'y2') } }, { name: 'layer', value: layer }, { name: 'strokeWidth', value: optNum(a.width, 'width') ?? 0.15 }], parent: board.uid, children: [] }] } }]);
       return { uid, layer };
+    },
+  },
+  {
+    name: 'group',
+    description: 'Group board items (references, uids or selectors) so that they are selected, moved, turned and copied as one; the autoplacer leaves them where they are. Groups among them stay whole inside the new one.',
+    mutates: true,
+    input: { type: 'object', properties: { targets: { type: 'array', items: { type: 'string' } }, name: { type: 'string' } }, required: ['targets'] },
+    run: (p, a) => {
+      const c = layoutContainer(p, 'Board');
+      const uids = boardItems(p, a.targets);
+      const units = new Set(uids.map((u) => topGroup(p.doc, u)?.uid ?? u));
+      if (units.size < 2) throw new ToolError(topGroup(p.doc, uids[0]!) ? 'These items are one group already.' : 'A group needs at least two items.');
+      const g = groupOps(p.doc, c.uid, uids, typeof a.name === 'string' ? a.name : '');
+      apply(p, 'Group', [...c.ops, ...g.ops]);
+      return { group: g.uid, items: uids.length };
+    },
+  },
+  {
+    name: 'ungroup',
+    description: 'Take groups apart (by group name or uid, or any item in them); the items stay where they are, and groups inside a group stay groups.',
+    mutates: true,
+    input: { type: 'object', properties: { targets: { type: 'array', items: { type: 'string' } } }, required: ['targets'] },
+    run: (p, a) => {
+      const r = ungroupOps(p.doc, boardItems(p, a.targets));
+      if (!r.groups) throw new ToolError('None of these items is in a group.');
+      apply(p, 'Ungroup', r.ops);
+      return { ungrouped: r.groups };
+    },
+  },
+  {
+    name: 'list_groups',
+    description: 'The groups of the board with what is in them.',
+    mutates: false,
+    input: { type: 'object', properties: {} },
+    run: (p) => ({
+      groups: [...p.doc.nodes.values()].filter((n) => n.type === 'group').map((g) => {
+        const all = groupMembers(p.doc, g.uid).map((u) => p.doc.nodes.get(u)!);
+        return { uid: g.uid, name: g.name, items: all.length, parts: all.filter((n) => n.type === 'element').map((n) => n.name), ...(groupOf(p.doc, g) ? { inGroup: groupOf(p.doc, g)!.name || groupOf(p.doc, g)!.uid } : {}) };
+      }),
+    }),
+  },
+  {
+    name: 'move_items',
+    description: 'Move and / or turn board items (references, uids, selectors, group names) as one: dx, dy in mm (Y down), rotation in degrees counter-clockwise about their middle. Items in a group bring the whole group. Traces outside that end on the moved pads and vias follow.',
+    mutates: true,
+    input: { type: 'object', properties: { targets: { type: 'array', items: { type: 'string' } }, dx: { type: 'number' }, dy: { type: 'number' }, rotation: { type: 'number' } }, required: ['targets'] },
+    run: (p, a) => {
+      const uids = boardItems(p, a.targets);
+      const locked = uids.filter((u) => p.doc.nodes.get(u)!.props.locked);
+      if (locked.length) throw new ToolError(`Locked: ${locked.slice(0, 5).map((u) => nameItem(p.doc.nodes.get(u)!)).join(', ')}. Unlock them first (lock with locked: false).`);
+      const d = { x: optNum(a.dx, 'dx') ?? 0, y: optNum(a.dy, 'dy') ?? 0 };
+      const deg = optNum(a.rotation, 'rotation') ?? 0;
+      if (!d.x && !d.y && !deg) throw new ToolError('Give dx, dy or rotation.');
+      const key = newUid('mvi');
+      const nodes = uids.map((u) => p.doc.nodes.get(u)!);
+      const carry = (f: (q: Vec2) => Vec2, own: Op[]) => {
+        const plan = rubberbandPlan(p.doc, p.engine, p.copper, nodes.filter((n) => n.type === 'element' || n.type === 'via').map((n) => n.uid), new Set(nodes.filter((n) => n.type === 'trace').map((n) => n.uid)));
+        apply(p, 'Move items', [...own, ...rubberbandOps(plan, f, { fix45: true, doc: p.doc })], key);
+      };
+      if (deg) {
+        const c = selectionCentre(p.doc, p.engine, p.copper, uids);
+        if (c) carry(rotationAbout(c, deg), rotateSelectionOps(p.doc, p.engine, p.copper, uids, deg));
+      }
+      if (d.x || d.y) {
+        const by = (q: Vec2) => ({ x: Math.round((q.x + d.x) * 1e6) / 1e6, y: Math.round((q.y + d.y) * 1e6) / 1e6 });
+        carry(by, nodes.flatMap((n) => [
+          ...Object.entries(movablePoints(p.engine, n)).map(([k, v]): Op => ({ op: 'setRule', uid: n.uid, name: k, decl: { name: k, value: Array.isArray(v) ? v.map(by) : by(v) } })),
+          ...(n.type === 'fill' && n.data?.fills ? [{ op: 'setData', uid: n.uid, key: 'fills', value: mapFills(n.data.fills, by) } as Op] : []),
+        ]));
+      }
+      if (poursFilled(p)) apply(p, 'Refill pours', refillOps(p.doc, p.engine, p.copper).ops, key);
+      p.history.seal();
+      return { moved: uids.length };
+    },
+  },
+  {
+    name: 'array',
+    description: 'Repeat board items (references, uids, selectors, group names) in a grid (columns × rows, dx and dy = exact distance from one to the next in mm, may be negative) or round a circle (count with the original, center_x, center_y, angle = whole angle in degrees counter-clockwise, default 360; turn: false keeps the copies upright). Copied parts take the schematic parts of the same footprint and value that are not on the board yet, else the next free references without nets. One undo step.',
+    mutates: true,
+    input: { type: 'object', properties: { targets: { type: 'array', items: { type: 'string' } }, columns: { type: 'number' }, rows: { type: 'number' }, dx: { type: 'number' }, dy: { type: 'number' }, count: { type: 'number' }, center_x: { type: 'number' }, center_y: { type: 'number' }, angle: { type: 'number' }, turn: { type: 'boolean' } }, required: ['targets'] },
+    run: (p, a) => {
+      const uids = boardItems(p, a.targets);
+      const whole = (v: unknown, name: string) => {
+        const n = num(v, name);
+        if (n % 1 || n < 1) throw new ToolError(`${name}: a whole number from 1`);
+        return n;
+      };
+      let spec: ArraySpec;
+      if (a.count !== undefined) spec = { kind: 'circle', count: whole(a.count, 'count'), center: { x: num(a.center_x, 'center_x'), y: num(a.center_y, 'center_y') }, angle: optNum(a.angle, 'angle') ?? 360, turn: a.turn !== false };
+      else {
+        spec = { kind: 'grid', columns: whole(a.columns ?? 1, 'columns'), rows: whole(a.rows ?? 1, 'rows'), dx: optNum(a.dx, 'dx') ?? 0, dy: optNum(a.dy, 'dy') ?? 0 };
+        if ((spec.columns > 1 && !spec.dx) || (spec.rows > 1 && !spec.dy)) throw new ToolError('Give dx for more than one column and dy for more than one row.');
+      }
+      if (spec.kind === 'circle' && !spec.angle) throw new ToolError('angle: not 0');
+      const total = spec.kind === 'grid' ? spec.columns * spec.rows : spec.count;
+      if (total < 2) throw new ToolError('An array has at least two items: give columns and rows, or count.');
+      if (total * uids.length > 5000) throw new ToolError(`That would be ${total * uids.length} items; at most 5000.`);
+      const clip = copyBoardItems(p.doc, p.engine, p.copper, uids, { allTraces: true })!;
+      const key = newUid('arr');
+      const refs: string[] = [];
+      const made: string[] = [];
+      let skipped = 0;
+      for (const transform of arrayTransforms(spec, clip.anchor)) {
+        // One after the other: each copy takes the references the last one left free.
+        const r = pasteBoardOps(p.doc, p.engine, p.copper, clip, clip.anchor, { transform });
+        apply(p, 'Array', r.ops, key);
+        refs.push(...r.refs.map((x) => x[1]));
+        made.push(...r.uids);
+        skipped += r.skipped;
+      }
+      if (poursFilled(p)) apply(p, 'Refill pours', refillOps(p.doc, p.engine, p.copper).ops, key);
+      p.history.seal();
+      return { copies: total - 1, items: made.length, uids: made, ...(refs.length ? { parts: refs } : {}), ...(skipped ? { leftOut: `${skipped} copper items whose copied parts have no nets` } : {}) };
     },
   },
   {

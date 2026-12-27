@@ -128,6 +128,9 @@ between blocks.
 | export_board | writes a file | The board on paper: chosen layers as vector PDF, SVG or a ZIP of SVGs; a page each or combined, 1:1 or fitted, mirrored for the bottom, colour or black, with a drill map and title block |
 | export_step | writes a file | The board with its parts as a STEP file for mechanical CAD: 3D models from KiCad's library or the project, else plain boxes (`boxes: false` leaves those out) |
 | set_part_model | yes | The 3D model of a part: a KiCad library file, `project:<name>`, `none` or `auto`; offset (mm) and turn (°) |
+| group / ungroup / list_groups | yes / yes / no | Items that are selected, moved, turned and copied as one; by reference, uid, selector or group name |
+| move_items | yes | Move (`dx`, `dy`) and turn items as one; an item of a group brings the group, traces outside follow |
+| array | yes | Repeat items in a grid (`columns`, `rows`, `dx`, `dy`) or round a circle (`count`, `center_x`, `center_y`, `angle`, `turn`); one undo step |
 | add_dimension / set_dimension / list_dimensions | yes / yes / no | Dimension lines tied to pads, parts, vias or the board outline (`board: true`: its width and height); unit, digits, text |
 | add_picture | yes | A PNG as filled silkscreen shapes (width, threshold, invert), or a picture kept to draw over |
 | import_dxf | yes | A DXF drawing as the board outline with its cut-outs, or as a drawing on another layer; refuses an open outline and says where |

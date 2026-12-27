@@ -20,6 +20,13 @@ import { type WaivedViolation,
   BOX_KINDS,
   isBoardMovable,
   mapFills,
+  emptiedGroupsOps,
+  freeToMove,
+  groupMembers,
+  groupOps,
+  topGroup,
+  ungroupOps,
+  withGroups,
   dimensionLayout,
   dimensionPoints,
   dimensionProps,
@@ -202,7 +209,7 @@ export class App {
    * that selects a thin line opens the inspector, the board moves from under the pointer, and the release of
    * the button lands on nothing.
    */
-  private holdView(): void {
+  holdView(): void {
     const b = this.glCanvas.getBoundingClientRect();
     if (!b.width || !b.height) return; // hidden: the schematic or 3D is in front
     const now = { left: b.left, top: b.top, w: b.width, h: b.height };
@@ -814,13 +821,16 @@ export class App {
   beginMove(world: Vec2, key?: string): void {
     if (!this.doc) return;
     const items: MoveState['items'] = [];
-    for (const uid of this.selection) {
+    for (const uid of freeToMove(this.doc, [...this.selection])) {
       const n = this.doc.nodes.get(uid);
-      if (!n || !isBoardMovable(this.doc, n) || n.props.locked) continue;
+      if (!n || !isBoardMovable(this.doc, n)) continue;
       const rules = movablePoints(this.engine!, n);
       if (Object.keys(rules).length) items.push({ uid, rules, ...(n.type === 'fill' && n.data?.fills ? { fills: structuredClone(n.data.fills) } : {}) });
     }
-    if (!items.length) return;
+    if (!items.length) {
+      if ([...this.selection].some((u) => topGroup(this.doc!, u) && this.movable(u))) this.say('Something in this group is locked, so the group stays (K unlocks).');
+      return;
+    }
     const only = items.length === 1 && !key ? this.node(items[0]!.uid) : undefined;
     const dim = only?.type === 'dimension' && dimensionProps(only).kind !== 'center' ? only.uid : undefined;
     // Rubber-banding (P2): traces on the pads of moved parts / on moved vias follow; traces in the
@@ -1096,6 +1106,7 @@ export class App {
     const parts = [...this.selection].filter((u) => this.node(u)?.type === 'element');
     if (!parts.length) return false;
     const key = newUid('flip');
+    if (this.selection.size > 1 && parts.some((u) => topGroup(this.doc!, u))) return this.say('Flipping its parts one by one would take the group apart. Ungroup it first (Ctrl+Shift+G).'), false;
     const locked = parts.filter((u) => this.node(u)!.props.locked);
     for (const u of parts.filter((x) => !locked.includes(x))) {
       const at = this.engine.get(u, 'position')?.value as Vec2;
@@ -1125,7 +1136,7 @@ export class App {
   alignSelection(mode: AlignMode): void {
     if (!this.doc || !this.engine) return;
     const moves = alignPartsMoves(this.doc, this.engine, this.copper, [...this.selection], mode);
-    if (!moves.length) return this.say(mode.startsWith('distribute') ? 'Select three or more unlocked parts to spread them.' : 'Select two or more unlocked parts to align them.');
+    if (!moves.length) return this.say(mode.startsWith('distribute') ? 'Select three or more unlocked parts to spread them.' : 'Select two or more unlocked parts to align them (parts in a group stay).');
     const key = newUid('align');
     for (const m of moves) {
       const from = this.engine.get(m.uid, 'position')?.value as Vec2;
@@ -1162,8 +1173,9 @@ export class App {
       return l === this.activeLayer || (!l.endsWith('.Cu') && l.startsWith(`${pre}.`));
     };
     const picked = boardItemsInRect(this.doc, this.engine, this.copper, r, mode, { kinds: [...f.kinds], layer: (l) => this.visible.has(l) && side(l) });
-    if (additive) this.select(picked.filter((u) => !this.selection.has(u)), true);
-    else this.select(picked);
+    const whole = withGroups(this.doc, picked);
+    if (additive) this.select(whole.filter((u) => !this.selection.has(u)), true);
+    else this.select(whole);
     this.say(picked.length ? `${picked.length} item${picked.length > 1 ? 's' : ''} selected · drag to move · R rotate · Del delete` : 'Nothing in the box.');
   }
 
@@ -1185,6 +1197,7 @@ export class App {
       if (!covered) ops.push({ op: 'remove', uid });
     }
     ops.unshift(...releaseAnchorsOps(this.doc!, this.engine!, ops.flatMap((o) => (o.op === 'remove' ? [o.uid] : []))));
+    ops.unshift(...emptiedGroupsOps(this.doc!, ops.flatMap((o) => (o.op === 'remove' ? [o.uid] : []))));
     const count = ops.filter((o) => o.op === 'remove').length;
     if (!count) return this.say('Nothing deletable is selected (pads and nets cannot be deleted here).');
     // Without an outline or cut-out the pours have another shape (K6): filled again in the same undo step.
@@ -1349,6 +1362,45 @@ export class App {
     this.emit('selection');
     this.emit('inspect');
   }
+
+  /** A click on an item: an item of a group selects the whole group (K15). */
+  selectItem(uid: string, additive = false): void {
+    const g = this.doc && this.movable(uid) ? topGroup(this.doc, uid) : undefined;
+    if (!g) return this.select([uid], additive);
+    this.select(groupMembers(this.doc!, g.uid), additive);
+    if (additive) return;
+    this.inspected = { kind: 'node', uid: g.uid };
+    this.emit('inspect');
+  }
+
+  /** Ctrl+G: the selected items become one group. */
+  groupSelection(): void {
+    const board = this.doc && [...this.doc.nodes.values()].find((n) => n.type === 'container' && n.name === 'Board');
+    if (!board) return;
+    const uids = [...this.selection].filter((u) => this.movable(u));
+    const units = new Set(uids.map((u) => topGroup(this.doc!, u)?.uid ?? u));
+    if (units.size < 2) return this.say(uids.length > 1 ? 'This is a group already.' : 'Select two or more items to group them.');
+    const g = groupOps(this.doc!, board.uid, uids);
+    this.apply('Group', g.ops);
+    this.history?.seal();
+    this.selectItem(uids[0]!);
+    this.say(`Grouped ${g.members} items. A click selects them all; a double-click picks one.`);
+  }
+
+  /** Ctrl+Shift+G: take the selected groups apart. */
+  ungroupSelection(): void {
+    if (!this.doc) return;
+    const r = ungroupOps(this.doc, this.selection);
+    if (!r.groups) return this.say('Nothing selected is in a group.');
+    const sel = [...this.selection];
+    this.apply('Ungroup', r.ops);
+    this.history?.seal();
+    this.select(sel);
+    this.say(`Took ${r.groups === 1 ? 'the group' : `${r.groups} groups`} apart.`);
+  }
+
+  /** Outlines drawn faintly on the board: where the copies of an array will be. */
+  ghosts: Vec2[][] = [];
 
   inspectRuleset(id: string): void {
     this.inspected = { kind: 'ruleset', id };
@@ -1570,6 +1622,29 @@ export class App {
       }
     }
 
+    if (this.ghosts.length) {
+      ctx.save();
+      ctx.strokeStyle = col.boxTouch;
+      ctx.lineWidth = 1;
+      ctx.beginPath();
+      for (const g of this.ghosts) (g.map(S).forEach((q, i) => (i ? ctx.lineTo(q.x, q.y) : ctx.moveTo(q.x, q.y))), ctx.closePath());
+      ctx.stroke();
+      ctx.restore();
+    }
+    // A frame round each selected group.
+    for (const g of new Set([...this.selection].map((u) => topGroup(this.doc!, u)?.uid))) {
+      const m = g ? groupMembers(this.doc!, g) : [];
+      if (!g || !m.every((u) => this.selection.has(u))) continue;
+      const bs = m.map((u) => this.boxFor(u)).filter((b) => !!b);
+      if (!bs.length) continue;
+      const a = S({ x: Math.min(...bs.map((b) => b.minX)), y: Math.min(...bs.map((b) => b.minY)) });
+      const c = S({ x: Math.max(...bs.map((b) => b.maxX)), y: Math.max(...bs.map((b) => b.maxY)) });
+      ctx.save();
+      ctx.strokeStyle = col.boxInside;
+      ctx.setLineDash([7, 4]);
+      ctx.strokeRect(Math.min(a.x, c.x) - 5, Math.min(a.y, c.y) - 5, Math.abs(c.x - a.x) + 10, Math.abs(c.y - a.y) + 10);
+      ctx.restore();
+    }
     // Routing cursor
     this.route.drawOverlay(ctx, S);
     this.drawing.drawOverlay(ctx, S);

@@ -6,6 +6,7 @@
  */
 import type { Op } from './commands.ts';
 import { dimensionLayout, turnDimensionOps } from './dimensions.ts';
+import { freeToMove } from './groups.ts';
 import { pictureBox } from './picture.ts';
 import { componentExtent } from './autoplace.ts';
 import { frameOf, padGeom, toWorld } from './frames.ts';
@@ -228,7 +229,7 @@ export function selectionCentre(doc: Doc, engine: StyleEngine, copper: string[],
 }
 
 export function rotateSelectionOps(doc: Doc, engine: StyleEngine, copper: string[], uids: string[], deg: number): Op[] {
-  const items = uids.map((u) => doc.nodes.get(u)).filter((n): n is DocNode => !!n && isBoardMovable(doc, n) && !n.props.locked);
+  const items = freeToMove(doc, uids).map((u) => doc.nodes.get(u)).filter((n): n is DocNode => !!n && isBoardMovable(doc, n));
   if (!items.length) return [];
   const c = selectionCentre(doc, engine, copper, uids);
   if (!c) return [];
