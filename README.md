@@ -45,7 +45,7 @@ Part of the [Hassassin Mechatronics](https://github.com/widjis/hassassin-mechatr
 - [docs/06-agent-plugins.md](docs/06-agent-plugins.md) — work agreement (approved, after PM3): agent plugins, component selection from trusted sources, and checked datasheet reading.
 - [docs/07-desktop-app.md](docs/07-desktop-app.md) — work agreement (approved, after 06): desktop app, local-first projects with their agent chats on disk.
 - [docs/08-agent-learning.md](docs/08-agent-learning.md) — work agreement (draft, after 07): an agent that learns from its work: the Custom library of approved parts, lessons from corrections, and a benchmark gate.
-- [docs/09-kicad-basics.md](docs/09-kicad-basics.md) — work agreement (approved, before the rest of 07): the basics a KiCad user expects, starting with three faults in the fabrication files and the KiCad import.
+- [docs/09-kicad-basics.md](docs/09-kicad-basics.md) — work agreement (approved, before the rest of 07 and before 10): the basics a KiCad user expects, starting with three faults in the fabrication files and the KiCad import.
 - [docs/10-agent-eyes.md](docs/10-agent-eyes.md) — work agreement (draft): comments on objects that the agent acts on, placement measures, a rulebook per kind of component and reasons, pictures of the board, and a review before export.
 
 ## Running it

@@ -3,8 +3,8 @@
 | | |
 |---|---|
 | Document | `docs/09-kicad-basics.md` |
-| Version | 0.2 |
-| Status | **Approved on 2026-12-26 (0.2).** Order: KM1–KM3 before D3 of [07-desktop-app.md](07-desktop-app.md), KM4 after 07 |
+| Version | 0.3 |
+| Status | **Approved on 2026-12-26 (0.2).** Order since 0.3: KM1–KM4 without a break, before D3 of [07-desktop-app.md](07-desktop-app.md) |
 | Owner | Repository owner (widjis) |
 | Implementer | AI coding agent working in this repository |
 | Based on | Hassassin PCB at `6b33aa5` (after D2) |
@@ -299,7 +299,7 @@ all of them pass.
   - Acceptance: a net renamed across three sheets keeps the same pins; a replacement that would join two
     nets says so first.
 
-### Milestone KM4 — after the desktop app (07)
+### Milestone KM4 — the rest
 
 - [ ] **K12. Mask and paste openings.** Margins for the board, a part or a pad; vias covered or open; read
   from and written to KiCad. Acceptance: openings match `kicad-cli`'s Gerbers on a board with margins; DRC
@@ -366,7 +366,7 @@ that completes it, and adds the commit id after the item name.
 
 ### Owner's answers to the open questions (2026-12-26)
 
-1. Order: KM1–KM3 before the desktop work goes on (D3), KM4 after it.
+1. Order: KM1–KM3 before the desktop work goes on (D3), KM4 after it. (Changed on 2026-12-27: KM4 before it as well.)
 2. Theme: the app starts by following the system, and the board canvas turns light too (K7).
 3. Blind vias: the fabrication export is refused until they are converted (K2).
 
@@ -376,6 +376,7 @@ that completes it, and adds the commit id after the item name.
 |---|---|---|---|
 | 0.1 | 2026-12-26 | First draft, from the review of KiCad's basic features; light and dark theme added by the owner. | Order by the owner in chat ("Tulis rencana dulu"); scope not yet approved |
 | 0.2 | 2026-12-26 | Approved with the three proposals as they were (order, theme, blind vias). | Owner (widjis), in chat: "Setuju, mulai K1" |
+| 0.3 | 2026-12-27 | KM4 follows KM3 at once instead of waiting for 07. | Owner (widjis), in chat: "selesaikan dulu doc 9 sampai selesai" |
 
 ## Approval
 

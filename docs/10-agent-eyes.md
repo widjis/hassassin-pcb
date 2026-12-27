@@ -3,8 +3,8 @@
 | | |
 |---|---|
 | Document | `docs/10-agent-eyes.md` |
-| Version | 0.2 |
-| Status | **Draft, waiting for the owner's approval** |
+| Version | 0.3 |
+| Status | **Draft, waiting for the owner's approval; to start after every item of [09-kicad-basics.md](09-kicad-basics.md) is done (owner, 2026-12-27)** |
 | Owner | Repository owner (widjis) |
 | Implementer | AI coding agent working in this repository |
 | Based on | Hassassin PCB at `13e4d82` (after K8) |
@@ -223,9 +223,9 @@ that completes it, and adds the commit id after the item name.
 
 ### Open questions for the owner
 
-1. **Order.** Proposed: EM1 and EM2 after KM3 (K9–K11) and before the rest of
-   [07-desktop-app.md](07-desktop-app.md); EM3 after 07; all of it before 08, which learns from it. The other
-   way is to start EM1 now, before K9.
+1. **Order.** Decided on 2026-12-27: all of 09 comes first, KM4 included. Still open: whether EM1 and EM2 then
+   come before the rest of [07-desktop-app.md](07-desktop-app.md) (proposed, with EM3 after 07) or after it.
+   All of it comes before 08, which learns from it.
 2. **Who may put the agent to work with a comment.** Proposed: people with the edit role only.
 3. **The third board for E5.** Proposed: the owner's Battery Monitoring carrier, read from a copy and never
    committed. Its figures would be published in this document only if the owner agrees.
@@ -236,6 +236,7 @@ that completes it, and adds the commit id after the item name.
 |---|---|---|---|
 | 0.1 | 2026-12-27 | First draft: comments on objects, placement measures, reasons, pictures, review. | Order by the owner in chat ("Tulis docs 10"); scope not yet approved |
 | 0.2 | 2026-12-27 | E3a, the placement rulebook: the agent has the rules for each kind of component, with sources. | Asked for by the owner in chat ("AI punya knowledge terkait kaidah2 pembuatan dan penempatan tiap komponen"); scope not yet approved |
+| 0.3 | 2026-12-27 | Starts after all of 09. | Owner (widjis), in chat: "dokumentasikan dulu usulan di doc 10, selesaikan dulu doc 9 sampai selesai" |
 
 ## Approval
 
