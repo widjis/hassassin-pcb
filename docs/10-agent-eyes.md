@@ -98,7 +98,7 @@ all of them pass.
 
 ### Milestone EM2 — eyes that measure
 
-- [ ] **E3. Placement measures.**
+- [x] **E3. Placement measures.**
   - One module in `packages/core` measures a placement. Every measure has a name, a definition written in this
     document when it is built, a value, and the objects it was taken from. First set:
 
@@ -120,7 +120,38 @@ all of them pass.
   - The Board panel shows the same list; a click goes to the objects.
   - Acceptance: every measure tested on a made-up layout whose value is worked out by hand; moving a part
     reports exactly the measures it changes; the report for the RGB lamp takes under 0.5 s.
-- [ ] **E3a. The placement rulebook.** (Added in 0.2, asked for by the owner.)
+  - *Built (2026-12-27)*: `packages/core/src/placement.ts` with the measures below; tool `placement_report`;
+    `move_part`, `move_items`, `flip_part` and `auto_place` return the measures they changed, a broken limit first;
+    *Placement* in the Board panel. The lamp takes 6 ms, the solar board 5 ms (18 ms the first time). Copper to
+    copper is measured pad edge to pad edge as seen from the top, and a value over both sides says so. The
+    limits come from E3a. Not measured: how hot a part gets, which end of a radio module holds the antenna, and
+    whether a connector is meant to be at the edge. The loss of a part is its property `PowerLoss` (W), the way
+    a connector opens its property `Faces` (degrees), where its outline does not show it.
+
+    | Measure | Unit | Better | Definition |
+    |---|---|---|---|
+    | Decoupling distance | mm | lower | For an integrated circuit and one of its supply nets: from each supply pin to the nearest pad on that net of a ceramic capacitor to ground, edge to edge; the largest of its pins. Capacitors up to 1 µF count first; larger ones when there is none, and always for regulators and chargers. |
+    | Bootstrap distance | mm | lower | From the bootstrap pin of a converter to its bootstrap capacitor, edge to edge. |
+    | Switching loop | mm² | lower | Area of the smallest convex outline round the pads of the loop whose current is switched: the supply and ground pads of the converter and of its capacitor, and of the diode where one does the switching. The capacitor that gives the smallest area counts. |
+    | Crystal distance | mm | lower | From each pad of a crystal to the oscillator pin on the same net, edge to edge; the larger one. |
+    | Load capacitor distance | mm | lower | From a load capacitor to the crystal pad on the same net, edge to edge. |
+    | Feedback distance | mm | lower | From the feedback pin of a regulator to the farthest resistor pad on its feedback net, edge to edge. |
+    | Sensitive net to switching | mm | higher | From the pads of a feedback, sensitive, clock-input or analog net to the nearest pad of a switching net or the body of an inductor on one, edge to edge. Pads of one part are not compared with each other. |
+    | Heat to sensitive part | mm | higher | From a part with a stated loss (property PowerLoss, in watt) to a sensor or an electrolytic capacitor, body to body. |
+    | Connector to board edge | mm | lower | From the body of a connector to the nearest point of the board outline; 0 when it reaches or passes it. |
+    | Connector facing | ° | lower | Angle between the way a connector opens and the way out to its nearest board edge. The opening is the side its body reaches past its pads, or its property Faces (degrees, counter-clockwise from the right, before the part is turned). Not measured for connectors that open upwards. |
+    | Length of a critical net | mm | lower | Shortest tree of straight lines through the pad centres of a differential pair, clock, high-speed, switching or high-current net. |
+    | Pair mismatch | mm | lower | Difference between those lengths of the two nets of a differential pair. |
+    | Room round a fine-pitch part | mm | higher | For a part with pads 0.65 mm apart or closer (centre to centre): from its body to the nearest other body on the same side. |
+    | Gap between blocks | mm | higher | Between two blocks of the schematic (group boxes, or sheets): the smallest distance between a body of the one and a body of the other on the same side. |
+    | Protection to connector | mm | lower | From an ESD or surge protection part to the nearest connector pad on a net it protects, edge to edge; also through a fuse, a bead or a resistor in between. |
+    | Protection: connector against chip | % | lower | That distance as a share of the distance from the protection part to the nearest chip pad on the same net. Over 100 % the chip is nearer to the protection part than the connector is. |
+    | Gate driver to transistor | mm | lower | From the output of a gate driver to the gate it drives, edge to edge, directly or through one resistor in between. |
+    | Shunt to its amplifier | mm | lower | From a current shunt to the nearest sense pin of a chip, edge to edge, directly or through one resistor in between. |
+    | Ceramic capacitor to edge or hole | mm | higher | From the body of a ceramic capacitor to the nearest board edge or mounting hole, where the board bends most. |
+    | Radio module to board edge | mm | lower | From the body of an antenna or radio module to the nearest point of the board outline; 0 when it reaches or passes it. Which end holds the antenna is not known to the program. |
+    | Board fill | % | lower | Area of the bodies on one side as a share of the board area. |
+- [x] **E3a. The placement rulebook.** (Added in 0.2, asked for by the owner.)
   - The knowledge of how each kind of component is placed and connected, written down as data in the
     repository: decoupling capacitors, linear and switching regulators, crystals, microcontrollers, USB and
     other connectors, ESD protection, antennas and radio modules, analog front ends and sensors, current
@@ -140,6 +171,27 @@ all of them pass.
   - Acceptance: every rule has a source that was opened and checked; each measurable one has a layout that
     passes and one that fails; the kinds are right for every part of the RGB lamp and the solar MPPT board; a
     datasheet rule wins over a general one; with the rulebook the agent names the rule it followed.
+  - *Built (2026-12-27)*: `packages/core/src/placementRules.ts` with 29 rules, 20 of them tied to a measure and
+    8 with a limit. Every source was opened and the page checked; where it says "as close as possible" and no
+    number, the value is shown without a verdict. Tool `placement_rules` (parts or a kind); `set_placement_limit`
+    keeps a limit from the datasheet of one part, only with its page. In the app: *Rules for the parts here* in the
+    Board panel, where a rule is switched off or its limit changed for the project, and *Kind* in the inspector.
+    The order is datasheet of the part, project, kind, general; the limits that lost are named beside the value.
+    Kinds checked by hand on every part of the lamp and the solar board. Not yet tried with a real model.
+
+    | Limit | For | Source |
+    |---|---|---|
+    | Decoupling distance ≤ 5 mm | every part | TI SLVA959B, Best Practices for Board Layout of Motor Drivers, page 20 |
+    | Ceramic capacitor to edge or hole ≥ 5 mm | decoupling-capacitor, bulk-capacitor, capacitor, bootstrap-capacitor, load-capacitor | Vishay 49088, technical paper on flexure of multilayer ceramic capacitors, page 2; Murata, Strain Crack Mechanism and Preventive Measures for Multilayer Ceramic Capacitors, section 5 |
+    | Crystal distance ≤ 12 mm | crystal | Microchip dsPIC33A online documentation, External Oscillator Layout Guidance, section 2.6; ST AN2867 Rev 25, Guidelines for oscillator design, page 45 |
+    | Protection: connector against chip ≤ 100 % | esd | TI SLVA680A, ESD Protection Layout Guide, pages 4 and 9 |
+    | Pair mismatch ≤ 3.8 mm | usb-connector | TI SPRABT8A, AM335x and AM43xx USB Layout Guidelines, page 3 |
+    | Radio module to board edge ≤ 0.5 mm | radio-module, antenna | Espressif, ESP-WROOM-02 PCB Design and Module Placement Guide, pages 2, 4 and 5 |
+    | Heat to sensitive part ≥ 7.6 mm | sensor | TI SNOAA01, Ambient Temperature Measurement Layout Considerations, page 1, table 1; TI SNOA967A, Temperature sensors: PCB guidelines for surface mount devices, page 13 |
+    | Decoupling distance ≤ 1 mm | gate-driver | TI UCC27624 datasheet (Rev. E), page 24 |
+
+    Two of these are our reading of words, and say so: *Protection ≤ 100 %* ("much further" gives no number) and
+    *Radio module ≤ 0.5 mm* ("at the edge").
 - [ ] **E4. A reason for a position.**
   - A part can carry reasons: the measure or rule, its limit, the source (datasheet page, project rule, rule
     of thumb, the owner's comment) and who set it. The agent sets them when it places a part on purpose.

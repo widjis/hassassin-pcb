@@ -103,6 +103,9 @@ between blocks.
 | back_annotate | write | Board → schematic: renamed references, pin swaps and gate swaps written back (preview with `apply: false`) |
 | swap_pads / swap_gates | write | On the board, swap the nets of two pads within the part's swap groups (`swapGroups`), or of two identical units |
 | move_part / route / refill_pours | write | Board editing |
+| placement_report | read | How good the placement is, measured: decoupling, switching loops, crystals, feedback, protection, connectors, critical nets, room; with limits and their sources where there are any (board, parts or a block) |
+| placement_rules | read | The placement rulebook for parts or a kind: what, why, how checked, source |
+| set_placement_limit | write | A limit from the datasheet of one part, with its page |
 | search_parts / get_part | read | Find parts (project, generic, team library, KiCad libraries); `get_part` also takes a placed component's reference (U1) |
 | search_footprints | read | Find footprints (generic, project, KiCad) |
 | bom | read | BOM and price for N boards; parts without MPN, price or stock |

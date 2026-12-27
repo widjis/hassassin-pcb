@@ -80,3 +80,6 @@ export * from './partMarks.ts';
 export * from './viaSpan.ts';
 export * from './importReport.ts';
 export * from './comments.ts';
+export * from './partKind.ts';
+export * from './placement.ts';
+export * from './placementRules.ts';

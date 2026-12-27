@@ -34,6 +34,7 @@ import {
 } from '@hassassin/core';
 import type { App } from '../app.ts';
 import { clear, h } from './dom.ts';
+import { placementSection } from './placementPanel.ts';
 import type { RouteMessage, RouteRequest } from '../routeWorker.ts';
 
 /** What the toolbar needs of the autorouter, which lives in this panel. */
@@ -144,6 +145,8 @@ export function mountBoard(app: App, root: HTMLElement, onRouting?: (running: bo
       ),
       status,
     );
+
+    root.append(placementSection(app));
 
     // ---- teardrops and via stitching (P14)
     {

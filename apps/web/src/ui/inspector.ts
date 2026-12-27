@@ -17,6 +17,7 @@ import { openLibraryUpdate } from './libraryUpdate.ts';
 import { groupForm } from './arrayForm.ts';
 import { dimensionForm, pictureForm } from './dimensionForm.ts';
 import { partModelForm } from './partModel.ts';
+import { kindForm } from './placementPanel.ts';
 import { openSymbolEditor } from './symbolEditor.ts';
 import { openFootprintEditor } from './footprintEditor.ts';
 import { openFootprintGenerator } from './footprintGen.ts';
@@ -218,10 +219,11 @@ export function mountInspector(app: App, root: HTMLElement, helpRoot: HTMLElemen
 
     const isPart = n.type === 'symbol' && !n.props.power;
     if (isPart) box.append(partForm(n));
-    const EDITED = new Set(['ref', 'Value', 'MPN', 'Manufacturer', 'Footprint', 'Datasheet', 'MechanicalPads']);
+    const EDITED = new Set(['ref', 'Value', 'MPN', 'Manufacturer', 'Footprint', 'Datasheet', 'MechanicalPads', 'PartKind']);
     // The marks of K1 have their own boxes, on the symbol and on the board component.
     if (n.type === 'element') box.append(h('div', { class: 'part-form' }, h('span', { class: 'k' }, 'Footprint'), h('div', { class: 'unit-buttons' }, h('button', { title: 'Draw on the footprint: pads, slots, lines, texts', onclick: () => void editFootprint(String(n.props.Footprint ?? ''), n.name, n.uid) }, 'Edit footprint…'), h('button', { title: 'What differs from the library part, and taking it over', onclick: () => void openLibraryUpdate(app, [n.name]) }, 'Compare…'))));
     if (n.type === 'element') box.append(h('div', { class: 'part-form' }, h('span', { class: 'k' }, 'Production'), marksEl(n.name)), partModelForm(app, n));
+    if (isPart || n.type === 'element') box.append(kindForm(app, n) ?? '');
     const MARKS = new Set<string>(isPart || n.type === 'element' ? PART_MARKS.map((m) => m.prop) : []);
     if (n.type === 'dimension') box.append(dimensionForm(app, n));
     if (n.type === 'group') box.append(groupForm(app, n));

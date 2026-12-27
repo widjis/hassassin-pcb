@@ -62,6 +62,33 @@ interface Box {
 
 const vec = (v: unknown): Vec2 | undefined => (v && typeof v === 'object' && 'x' in v ? (v as Vec2) : undefined);
 
+/** The schematic block each part belongs to ("name#uid"): its group box, or its sheet when there are several. */
+export function schematicBlocks(doc: Doc, engine: StyleEngine, refs: Iterable<string>): Map<string, string> {
+  const symOf = new Map<string, DocNode>();
+  for (const n of doc.nodes.values()) if (n.type === 'symbol' && !n.props.power) symOf.set(String(n.props.ref ?? n.name), n);
+  const sheetOf = (n: DocNode) => {
+    for (let p: DocNode | undefined = n; p; p = p.parent ? doc.nodes.get(p.parent) : undefined) if (p.type === 'sheet') return p;
+    return undefined;
+  };
+  const boxes = [...doc.nodes.values()].filter((n) => n.type === 'groupBox');
+  const out = new Map<string, string>();
+  const sheetsUsed = new Set<string>();
+  for (const ref of refs) {
+    const sym = symOf.get(ref);
+    if (!sym) continue;
+    const at = vec(engine.get(sym.uid, 'position')?.value);
+    const sh = sheetOf(sym);
+    const gb = at && boxes.find((b) => b.parent === sh?.uid && (() => {
+      const r = vec(engine.get(b.uid, 'position')?.value), z = vec(engine.get(b.uid, 'size')?.value);
+      return !!r && !!z && at.x >= r.x && at.x <= r.x + z.x && at.y >= r.y && at.y <= r.y + z.y;
+    })());
+    if (gb) out.set(ref, `${gb.name || 'group'}#${gb.uid}`);
+    else if (sh) (out.set(ref, `sheet ${sh.name}#${sh.uid}`), sheetsUsed.add(sh.uid));
+  }
+  if (sheetsUsed.size < 2) for (const [k, v] of out) if (v.startsWith('sheet ')) out.delete(k);
+  return out;
+}
+
 /** Extent of a component relative to its origin (pads + courtyard), in board orientation. */
 export function componentExtent(doc: Doc, engine: StyleEngine, el: DocNode, copper: string[]): Box {
   const pos = vec(engine.get(el.uid, 'position')?.value) ?? { x: 0, y: 0 };
@@ -492,26 +519,9 @@ function improvePlacement(
   // ---- schematic blocks: group boxes, or sheets when the design has several
   const symOf = new Map<string, DocNode>();
   for (const n of doc.nodes.values()) if (n.type === 'symbol' && !n.props.power) symOf.set(String(n.props.ref ?? n.name), n);
-  const sheetOf = (n: DocNode) => {
-    for (let p: DocNode | undefined = n; p; p = p.parent ? doc.nodes.get(p.parent) : undefined) if (p.type === 'sheet') return p;
-    return undefined;
-  };
-  const boxes = [...doc.nodes.values()].filter((n) => n.type === 'groupBox');
+  const blockOfRef = schematicBlocks(doc, engine, parts.map((q) => q.el.name));
   const blockOf = new Map<number, string>();
-  const sheetsUsed = new Set<string>();
-  for (const q of parts) {
-    const sym = symOf.get(q.el.name);
-    if (!sym) continue;
-    const at = vec(engine.get(sym.uid, 'position')?.value);
-    const sh = sheetOf(sym);
-    const gb = at && boxes.find((b) => b.parent === sh?.uid && (() => {
-      const r = vec(engine.get(b.uid, 'position')?.value), z = vec(engine.get(b.uid, 'size')?.value);
-      return !!r && !!z && at.x >= r.x && at.x <= r.x + z.x && at.y >= r.y && at.y <= r.y + z.y;
-    })());
-    if (gb) blockOf.set(q.i, `${gb.name || 'group'}#${gb.uid}`);
-    else if (sh) (blockOf.set(q.i, `sheet ${sh.name}#${sh.uid}`), sheetsUsed.add(sh.uid));
-  }
-  if (sheetsUsed.size < 2) for (const [k, v] of blockOf) if (v.startsWith('sheet ')) blockOf.delete(k);
+  for (const q of parts) if (blockOfRef.has(q.el.name)) blockOf.set(q.i, blockOfRef.get(q.el.name)!);
   const clusterMap = new Map<string, number[]>();
   for (const [k, v] of blockOf) if (parts[k]!.lead === undefined) (clusterMap.get(v) ?? clusterMap.set(v, []).get(v)!).push(k);
   for (const [k, v] of clusterMap) if (v.length < 2) clusterMap.delete(k);

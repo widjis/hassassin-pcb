@@ -23,6 +23,8 @@ const POSITIONAL: Record<string, string[]> = {
   inspect: ['target'],
   netlist: ['filter'],
   list_comments: ['state', 'target'],
+  placement_rules: ['kind'],
+  set_placement_limit: ['ref', 'measure', 'limit', 'source'],
   reply_comment: ['id', 'text'],
   add_comment: ['text'],
   set_rule: ['target', 'rule', 'value'],

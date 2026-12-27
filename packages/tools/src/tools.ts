@@ -257,7 +257,7 @@ import {
   sheetBlocks,
 } from '@hassassin/core';
 import { buildFab, FabRefused, fabZip, LEAD_KINDS, MODEL_COLOURS, partModelStep, zip, type PartModelResult, type PartModelSpec } from '@hassassin/fab';
-import { agentOpsAllowed, canComment, commentsContainerOps, commentThreads, CommentView, newThreadOps, replyOps, type CommentPlace } from '@hassassin/core';
+import { agentOpsAllowed, MEASURES, type ComponentKind, type MeasureId, schematicBlocks, canComment, commentsContainerOps, commentThreads, CommentView, newThreadOps, replyOps, type CommentPlace } from '@hassassin/core';
 import { KICAD_MODELS, modelsOf, projectModels, type Vec3 } from '@hassassin/core';
 import { boardStepFile, readModel, storeModelOps } from './models.ts';
 import { computeGates, SPEC_FIELDS, type Spec } from './gates.ts';
@@ -265,6 +265,7 @@ import { aiFlowOf, limitsOf, nextStage, STAGE_TITLES, type AiFlow } from './aiFl
 import { choiceKey, chooseOps, limitBreaks, type ChoiceCandidate, type ChoiceOffer, type PartChoice } from './partChoice.ts';
 import { checkPartData } from './partChecks.ts';
 import { automaticFor } from './partBench.ts';
+import { datasheetLimitOp, KIND_IDS, placementList, rulesList, watchPlacement } from './placementTools.ts';
 import { commentCounts, describeThread, isWaiting } from './comments.ts';
 import { choicesOf } from './partChoice.ts';
 import { editsByHeader, footprintsIn, partEditOps, partTable, readCsv, writeCells, type PartEdit } from './partTable.ts';
@@ -2004,6 +2005,62 @@ export const TOOLS: ToolDef[] = [
     },
   },
   {
+    name: 'placement_report',
+    description: 'How good the placement is, measured: distance of decoupling capacitors to the supply pins they serve, area of switching loops, crystals, feedback parts, distance of sensitive nets to switching ones, heat, connectors and the board edge, lengths of critical nets, room round fine-pitch parts and between blocks. Every value comes with its definition and the objects it was taken from; a verdict only where there is a target, which names its source. Without a target the value has no verdict: do not invent one. Read it before and after placing parts.',
+    mutates: false,
+    input: {
+      type: 'object',
+      properties: {
+        refs: { type: 'array', items: { type: 'string' }, description: 'Only measures that involve these parts' },
+        block: { type: 'string', description: 'Only parts of this schematic block (name of a group box or sheet)' },
+        measures: { type: 'array', items: { type: 'string', enum: Object.keys(MEASURES) }, description: 'Only these measures' },
+        definitions: { type: 'boolean', description: 'Also the definition of each measure in the list' },
+      },
+    },
+    run: (p, a) => {
+      let refs = Array.isArray(a.refs) ? a.refs.map((r) => one(p, String(r), 'element').name) : undefined;
+      if (a.block !== undefined) {
+        const want = str(a.block, 'block').toLowerCase();
+        const all = schematicBlocks(p.doc, p.engine, [...p.doc.nodes.values()].filter((n) => n.type === 'element').map((n) => n.name));
+        const names = [...new Set([...all.values()].map((v) => v.split('#')[0]!))];
+        const inBlock = [...all].filter(([, v]) => [want, `sheet ${want}`].includes(v.split('#')[0]!.toLowerCase())).map(([r]) => r);
+        if (!inBlock.length) throw new ToolError(names.length ? `No block "${a.block}". Blocks: ${names.join(', ')}.` : 'This design has no blocks: group boxes, or more than one sheet.');
+        refs = refs ? refs.filter((r) => inBlock.includes(r)) : inBlock;
+      }
+      return placementList(p, { ...(refs ? { refs } : {}), ...(Array.isArray(a.measures) ? { measures: a.measures.map(String) } : {}), definitions: a.definitions === true });
+    },
+  },
+  {
+    name: 'placement_rules',
+    description: 'The rulebook of placement: what to do with each kind of part and why, how it is checked, how strict it is, and the source. Read the rules of the parts at hand (refs) before you place them, not the whole book; without arguments: which kinds are in the design. The first rule in a list goes before the later ones (datasheet of the part, then this project, then its kind, then general). Name the rule you followed; where two disagree, say so.',
+    mutates: false,
+    input: { type: 'object', properties: { refs: { type: 'array', items: { type: 'string' }, description: 'Parts, e.g. ["U1", "C3"]' }, kind: { type: 'string', enum: KIND_IDS } } },
+    run: (p, a) => {
+      if (a.kind !== undefined && !KIND_IDS.includes(String(a.kind))) throw new ToolError(`No kind "${a.kind}". Kinds: ${KIND_IDS.join(', ')}.`);
+      return rulesList(p, { ...(Array.isArray(a.refs) ? { refs: a.refs.map((r) => one(p, String(r), 'element').name) } : {}), ...(a.kind !== undefined ? { kind: a.kind as ComponentKind } : {}) });
+    },
+  },
+  {
+    name: 'set_placement_limit',
+    description: 'Record a placement limit that the datasheet of one part states ("C_IN within 3 mm of VIN"), so that placement_report judges the part by it. Only with the document and page it stands on; it goes before every other rule. Switching a rule off or changing its limit for the project is up to the user (Board panel, Placement rules).',
+    mutates: true,
+    input: { type: 'object', properties: { ref: { type: 'string' }, measure: { type: 'string', enum: Object.keys(MEASURES) }, limit: { type: 'number', description: 'In the unit of the measure (mm, mm², %, °)' }, source: { type: 'string', description: 'Datasheet and page, e.g. "TPS54331 datasheet, page 24"' }, remove: { type: 'boolean', description: 'Take the limit away again' } }, required: ['ref', 'measure'] },
+    run: (p, a) => {
+      const el = one(p, str(a.ref, 'ref'), 'element');
+      const measure = str(a.measure, 'measure') as MeasureId;
+      if (!Object.hasOwn(MEASURES, measure)) throw new ToolError(`No measure "${measure}". Measures: ${Object.keys(MEASURES).join(', ')}.`);
+      if (a.remove === true) apply(p, `Placement limit of ${el.name}`, [datasheetLimitOp(p, el.uid, measure, null, '')]);
+      else {
+        const limit = num(a.limit, 'limit');
+        if (limit < 0) throw new ToolError('A limit is 0 or more.');
+        const source = a.source === undefined ? '' : str(a.source, 'source').trim();
+        if (!/\b(p\.?|page|pages|section|table|figure|fig\.?)\s*\d/i.test(source)) throw new ToolError('Give the document and the page the limit stands on, e.g. "TPS54331 datasheet, page 24". A limit without a source is not recorded.');
+        apply(p, `Placement limit of ${el.name}`, [datasheetLimitOp(p, el.uid, measure, limit, source)]);
+      }
+      return placementList(p, { refs: [el.name], measures: [measure] });
+    },
+  },
+  {
     name: 'move_part',
     description: 'Place a board part: position in mm (board coordinates, Y down) and optional rotation in degrees (counter-clockwise). Traces that end on its pads follow it, laid again at 45° from their other end (keep_traces: false leaves them where they are).',
     mutates: true,
@@ -2024,9 +2081,10 @@ export const TOOLS: ToolDef[] = [
         followed = plan.items.length;
         ops.push(...rubberbandOps(plan, partTransform(p0, r0, p1, r1), { fix45: true, doc: p.doc }));
       }
+      const placed = watchPlacement(p);
       apply(p, 'Move part', ops);
       const g = topGroup(p.doc, el.uid);
-      return { ...summarize(p, el), tracesFollowed: followed, ...(g ? { note: `${el.name} is in group ${g.name || g.uid}; only the part moved. move_items moves the whole group.` } : {}) };
+      return { ...summarize(p, el), tracesFollowed: followed, ...placed(), ...(g ? { note: `${el.name} is in group ${g.name || g.uid}; only the part moved. move_items moves the whole group.` } : {}) };
     },
   },
   {
@@ -2299,8 +2357,9 @@ export const TOOLS: ToolDef[] = [
         ...(a.iterations !== undefined ? { iterations: num(a.iterations, 'iterations') } : {}),
         ...(a.restarts !== undefined ? { restarts: num(a.restarts, 'restarts') } : {}),
       });
+      const placed = watchPlacement(p);
       apply(p, 'Auto-place parts', ops);
-      return report;
+      return { ...report, ...placed() };
     },
   },
   {
@@ -2657,6 +2716,7 @@ export const TOOLS: ToolDef[] = [
     input: { type: 'object', properties: { refs: { type: 'array', items: { type: 'string' } } }, required: ['refs'] },
     run: (p, a) => {
       const refs = (Array.isArray(a.refs) ? a.refs : []).map(String);
+      const placed = watchPlacement(p);
       const out: Record<string, string> = {};
       for (const r of refs) {
         const el = one(p, r, 'element');
@@ -2666,7 +2726,7 @@ export const TOOLS: ToolDef[] = [
         apply(p, `Flip ${el.name}`, [...flipPartOps(p.doc, p.engine, el.uid), ...rubberbandOps(plan, (q) => ({ x: 2 * at.x - q.x, y: q.y }), { fix45: true, doc: p.doc })]);
         out[el.name] = String(p.engine.get(el.uid, 'side')?.value ?? 'top');
       }
-      return { side: out };
+      return { side: out, ...placed() };
     },
   },
   {
@@ -2921,6 +2981,7 @@ export const TOOLS: ToolDef[] = [
       const d = { x: optNum(a.dx, 'dx') ?? 0, y: optNum(a.dy, 'dy') ?? 0 };
       const deg = optNum(a.rotation, 'rotation') ?? 0;
       if (!d.x && !d.y && !deg) throw new ToolError('Give dx, dy or rotation.');
+      const placed = watchPlacement(p);
       const key = newUid('mvi');
       const nodes = uids.map((u) => p.doc.nodes.get(u)!);
       const carry = (f: (q: Vec2) => Vec2, own: Op[]) => {
@@ -2940,7 +3001,7 @@ export const TOOLS: ToolDef[] = [
       }
       if (poursFilled(p)) apply(p, 'Refill pours', refillOps(p.doc, p.engine, p.copper).ops, key);
       p.history.seal();
-      return { moved: uids.length };
+      return { moved: uids.length, ...placed() };
     },
   },
   {

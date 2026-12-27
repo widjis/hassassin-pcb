@@ -56,12 +56,13 @@ describe('comment tools', () => {
   it('no tool resolves, changes or removes what a person wrote', async () => {
     const p = await project();
     const t = write(p, 'edit', 'Why here?');
-    const before = JSON.stringify(toFile(p.doc));
+    const state = () => JSON.stringify({ ...toFile(p.doc), savedAt: null });
+    const before = state();
     for (const [name, args] of [['set_property', { target: t, key: 'resolved', value: true }], ['set_property', { target: t, key: 'text', value: 'x' }], ['delete', { targets: [t] }], ['delete', { target: t }], ['apply_ops', { ops: [{ op: 'setProp', uid: t, key: 'resolved', value: true }] }]] as const) {
       const r = await runTool(p, name, args as Record<string, unknown>).catch((e: Error) => e);
       expect(r instanceof Error || (r as { deleted?: number }).deleted === 0, name).toBe(true);
     }
-    expect(JSON.stringify(toFile(p.doc))).toBe(before);
+    expect(state()).toBe(before);
   });
 
   it('the note for the agent: requests only from editors, or taken up by one', async () => {
