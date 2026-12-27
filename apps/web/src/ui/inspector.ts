@@ -12,6 +12,7 @@ import type { App } from '../app.ts';
 import { footprintFromElement, fpKey, genericFootprint, PART_MARKS, partDefOf, partMarks, placeUnitOps, renameRefOps, setPartMarkOps, setPartPropsOps, switchUnitOps, unitLetter, unitsOf, type FootprintSpec, type Op } from '@hassassin/core';
 import { library } from '../library.ts';
 import { clear, h } from './dom.ts';
+import { openLibraryUpdate } from './libraryUpdate.ts';
 import { groupForm } from './arrayForm.ts';
 import { dimensionForm, pictureForm } from './dimensionForm.ts';
 import { partModelForm } from './partModel.ts';
@@ -213,7 +214,7 @@ export function mountInspector(app: App, root: HTMLElement, helpRoot: HTMLElemen
     if (isPart) box.append(partForm(n));
     const EDITED = new Set(['ref', 'Value', 'MPN', 'Manufacturer', 'Footprint', 'Datasheet', 'MechanicalPads']);
     // The marks of K1 have their own boxes, on the symbol and on the board component.
-    if (n.type === 'element') box.append(h('div', { class: 'part-form' }, h('span', { class: 'k' }, 'Footprint'), h('div', { class: 'unit-buttons' }, h('button', { title: 'Draw on the footprint: pads, slots, lines, texts', onclick: () => void editFootprint(String(n.props.Footprint ?? ''), n.name, n.uid) }, 'Edit footprint…'))));
+    if (n.type === 'element') box.append(h('div', { class: 'part-form' }, h('span', { class: 'k' }, 'Footprint'), h('div', { class: 'unit-buttons' }, h('button', { title: 'Draw on the footprint: pads, slots, lines, texts', onclick: () => void editFootprint(String(n.props.Footprint ?? ''), n.name, n.uid) }, 'Edit footprint…'), h('button', { title: 'What differs from the library part, and taking it over', onclick: () => void openLibraryUpdate(app, [n.name]) }, 'Compare…'))));
     if (n.type === 'element') box.append(h('div', { class: 'part-form' }, h('span', { class: 'k' }, 'Production'), marksEl(n.name)), partModelForm(app, n));
     const MARKS = new Set<string>(isPart || n.type === 'element' ? PART_MARKS.map((m) => m.prop) : []);
     if (n.type === 'dimension') box.append(dimensionForm(app, n));

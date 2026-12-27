@@ -198,7 +198,8 @@ describe('K8: placing, exporting, saving', () => {
 
     const sizes = (r: string) => kids(p, r).map((n) => [n.props.number, (rule(n, 'position') as Vec2).x, (rule(n, 'size') as Vec2).x]);
     expect(sizes('R1')).toEqual([['1', -1, 1.4], ['2', 1, 1], ['3', 3, 1]]);
-    expect(sizes('R2')).toEqual([['1', 1, 1.4], ['2', -1, 1], ['3', -3, 1]]);
+    // On the bottom the footprint is mirrored top to bottom, as in KiCad's files: x stays.
+    expect(sizes('R2')).toEqual([['1', -1, 1.4], ['2', 1, 1], ['3', 3, 1]]);
     expect(kids(p, 'R2').map((n) => rule(n, 'layers'))).toEqual(Array(3).fill(['B.Cu', 'B.Paste', 'B.Mask']));
     expect(sizes('R3')).toEqual([['1', -1, 1], ['2', 1, 1]]);
     const pad1 = kids(p, 'R1')[0]!;
@@ -223,7 +224,7 @@ describe('K8: placing, exporting, saving', () => {
     await runTool(p, 'update_pcb', {});
     await runTool(p, 'flip_part', { refs: ['D1'] });
     await runTool(p, 'assign_footprint', { ref: 'D1', footprint: 'sma' });
-    expect(kids(p, 'D1').map((n) => [n.props.number, (rule(n, 'position') as Vec2).x, (rule(n, 'layers') as string[])[0]])).toEqual([['1', 2, 'B.Cu'], ['2', -2, 'B.Cu']]);
+    expect(kids(p, 'D1').map((n) => [n.props.number, (rule(n, 'position') as Vec2).x, (rule(n, 'layers') as string[])[0]])).toEqual([['1', -2, 'B.Cu'], ['2', 2, 'B.Cu']]);
   });
 
   it('a verified part is proposed again when its footprint changes, and only then', async () => {

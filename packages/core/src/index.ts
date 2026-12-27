@@ -64,6 +64,7 @@ export * from './boardEdit.ts';
 export * from './measure.ts';
 export * from './dimensions.ts';
 export * from './groups.ts';
+export * from './libraryUpdate.ts';
 export * from './picture.ts';
 export * from './netColors.ts';
 export * from './drawBend.ts';

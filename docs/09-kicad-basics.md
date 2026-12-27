@@ -406,9 +406,21 @@ all of them pass.
   own, copied parts take unplaced schematic parts first, else free references. Tools `group`, `ungroup`,
   `list_groups`, `move_items`, `array`. Fixed on the way: a drag that began with the inspector closed jumped
   sideways, because the panel opened under the pointer.*
-- [ ] **K16. Update from the library.** Show which placed parts differ from their library part, what changed,
+- [x] **K16. Update from the library.** Show which placed parts differ from their library part, what changed,
   and update the chosen ones. Acceptance: a changed pad size reaches the chosen parts only, traces are
   kept, and the change is one undo step.
+  *Built (2026-12-27): "Compare with library…" in the Parts panel, "Compare…" on a part. The library is the
+  project's own footprint when it was drawn or changed here, else KiCad's as installed, else the generic one.
+  Listed in words: pads (size, place, hole, shape, layers, margins), drawings by layer, keep-out areas, 3D
+  model. An update keeps place, side, lock, group, nets, rules of single pads, traces, where reference and
+  value stand, and a 3D model chosen by hand; verified parts whose pads change are "proposed" again. Tools
+  `compare_library`, `update_from_library`. Checked with KiCad's own library: 92 of the 96 parts of the two
+  sample boards are equal to it, the other four are mounting holes that name no library.*
+  *Fixed on the way: parts flipped here were stored mirrored left to right, KiCad stores them top to bottom
+  with the rotation 180° − r. The copper was right, but the rotation in the placement file and the 3D model
+  of such parts were half a turn off, and a new footprint on a bottom part of a KiCad board turned it round.
+  Now both are alike, checked against `kicad-cli`; projects of older versions are mended when they are
+  opened, without anything moving.*
 
 ## 4. Out of scope
 

@@ -5,6 +5,9 @@
  */
 import {
   arrayTransforms,
+  placedDifference,
+  updateFromLibraryOps,
+  extractNetlist as netlistOf,
   mapFills,
   movablePoints,
   rotationAbout,
@@ -706,6 +709,18 @@ function shapeNodes(shapes: DxfShape[], move: (q: Vec2) => Vec2, parent: string,
     if (s.closed && s.pts.length > 2) return [node('polygon', [{ name: 'points', value: s.pts.map(f) }])];
     return s.pts.slice(1).map((b, i) => node('line', [{ name: 'start', value: f(s.pts[i]!) }, { name: 'end', value: f(b) }]));
   });
+}
+
+/** Placed parts (all, or by reference) and their library footprints. */
+async function libraryParts(p: Project, refs: unknown, ctx: ToolContext) {
+  const want = refs === undefined ? null : (Array.isArray(refs) ? refs : String(refs).split(/[,\s]+/)).map(String).filter(Boolean);
+  const all = [...p.doc.nodes.values()].filter((n) => n.type === 'element' && !n.props.placeholder);
+  const parts = want ? want.map((r) => {
+    const el = all.find((n) => n.name === r || n.uid === r);
+    if (!el) throw new ToolError(`No part ${r} on the board`);
+    return el;
+  }) : all;
+  return { parts, resolve: await libOf(ctx).libraryResolver(p.doc, parts.map((n) => String(n.props.Footprint ?? ''))) };
 }
 
 /** Board items by targets (uids, references, selectors), each with the rest of its group. */
@@ -3761,6 +3776,45 @@ export const TOOLS: ToolDef[] = [
       out.pinPad = check.length ? check : 'every symbol pin has a pad and every pad a pin';
       if (a.update !== false && hasSymbol) out.update = await syncPcb(p, ctx);
       return out;
+    },
+  },
+  {
+    name: 'compare_library',
+    description: 'Placed parts whose footprint or 3D model differs from their library part (the project\'s own footprint of that name, else the generic one, else the installed KiCad library), and what differs: pads, holes, drawings by layer, keep-out areas, 3D model. refs: only these parts. Changes nothing.',
+    mutates: false,
+    input: { type: 'object', properties: { refs: { type: 'array', items: { type: 'string' } } } },
+    run: async (p, a, ctx) => {
+      const { parts, resolve } = await libraryParts(p, a.refs, ctx);
+      const found = parts.map((el) => ({ el, fp: resolve(String(el.props.Footprint ?? '')) }));
+      const differ = found.flatMap(({ el, fp }) => (fp ? [placedDifference(p.doc, p.engine, el.uid, fp, p.copper)!] : [])).filter((d) => d.changes.length);
+      const unknown = found.filter((x) => !x.fp).map(({ el }) => `${el.name} (${String(el.props.Footprint ?? '') || 'no footprint'})`);
+      return { compared: found.length - unknown.length, differ: differ.map((d) => ({ ref: d.ref, footprint: d.footprint, changes: d.changes, ...(d.locked ? { locked: true } : {}) })), ...(unknown.length ? { notInLibrary: unknown } : {}) };
+    },
+  },
+  {
+    name: 'update_from_library',
+    description: 'Give the named placed parts the footprint (and 3D model) their library part has now; compare_library lists what would change. Place, side, lock, group, nets, rules of single pads, traces and where reference and value stand are kept; a 3D model chosen by hand is kept. One undo step; run_drc afterwards, since traces do not follow a pad that changed its place. Verified parts whose pads change go back to "proposed" for a person to look at.',
+    mutates: true,
+    input: { type: 'object', properties: { refs: { type: 'array', items: { type: 'string' }, description: 'The parts to update, e.g. ["R1", "U2"]' } }, required: ['refs'] },
+    run: async (p, a, ctx) => {
+      const { parts, resolve } = await libraryParts(p, a.refs, ctx);
+      const unknown = parts.filter((el) => !resolve(String(el.props.Footprint ?? ''))).map((el) => el.name);
+      const nl = netlistOf(p.doc, p.engine);
+      const nets = new Set([...p.doc.nodes.values()].filter((n) => n.type === 'net').map((n) => n.name));
+      const r = updateFromLibraryOps(p.doc, p.engine, parts.map((el) => el.uid), resolve, {
+        copper: p.copper,
+        netOf: (ref, pad) => {
+          const net = nl.byPin.get(`${ref}.${pad}`);
+          return net && nets.has(net) ? net : null;
+        },
+      });
+      if (r.refs.length) {
+        const key = newUid('lib');
+        apply(p, 'Update from library', r.ops, key);
+        if (poursFilled(p)) apply(p, 'Refill pours', refillOps(p.doc, p.engine, p.copper).ops, key);
+        p.history.seal();
+      }
+      return { updated: r.refs, ...(unknown.length ? { notInLibrary: unknown } : {}), ...(r.proposed.length ? { backToProposed: r.proposed } : {}) };
     },
   },
   {

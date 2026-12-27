@@ -552,7 +552,7 @@ export function footprintFromElement(doc: Doc, engine: StyleEngine, uid: string,
       const get = (name: string): RuleValue | undefined => {
         const own = n.rules.find((r) => r.name === name);
         const v = own ? own.value : engine.get(n.uid, name)?.value;
-        return bottom && v !== undefined ? mirrorRuleToOtherSide(name, v as RuleValue) : (v as RuleValue | undefined);
+        return bottom && v !== undefined ? mirrorRuleToOtherSide(name, v as RuleValue, n.type) : (v as RuleValue | undefined);
       };
       const at = (name: string) => um2(vec(get(name)) ?? { x: 0, y: 0 });
       const num = (name: string, d: number) => (typeof get(name) === 'number' ? um(get(name) as number) : d);
@@ -613,7 +613,7 @@ const FOOTPRINT_RULES = new Set(['position', 'rotation', 'size', 'padShape', 'pa
  * and so do the nets (by pad number), rules set on single pads, and a reference text moved on the board.
  * `before` is the footprint the copy was made from; `netOf` names the net of a pad number the copy lacked.
  */
-export function rebuildPlacedOps(doc: Doc, engine: StyleEngine, uid: string, fp: FootprintSpec, o: { copper: string[]; before?: FootprintSpec | null; netOf?: (ref: string, pad: string) => string | null }): Op[] {
+export function rebuildPlacedOps(doc: Doc, engine: StyleEngine, uid: string, fp: FootprintSpec, o: { copper: string[]; before?: FootprintSpec | null; /** Reference and value stay where and as they are on this board. */ keepTexts?: boolean; netOf?: (ref: string, pad: string) => string | null }): Op[] {
   const el = doc.nodes.get(uid);
   if (el?.type !== 'element' || !el.parent) return [];
   const bottom = String(engine.get(uid, 'side')?.value ?? 'top') === 'bottom';
@@ -626,11 +626,12 @@ export function rebuildPlacedOps(doc: Doc, engine: StyleEngine, uid: string, fp:
   }
   const value = el.props.Value === undefined ? undefined : String(el.props.Value);
   const nodes = footprintNodes(fp, { uid, ref: el.name, ...(value !== undefined ? { value } : {}), copper: o.copper, netOf: (n) => (nets.has(n) ? nets.get(n)! : (o.netOf?.(el.name, n) ?? null)) });
-  if (bottom) for (const n of nodes.slice(1)) n.rules = n.rules.map((r) => ({ ...r, value: mirrorRuleToOtherSide(r.name, r.value) }));
+  if (bottom) for (const n of nodes.slice(1)) n.rules = n.rules.map((r) => ({ ...r, value: mirrorRuleToOtherSide(r.name, r.value, n.type) }));
 
   const posOf = (n: DocNode) => vec(n.rules.find((r) => r.name === 'position')?.value) ?? { x: 0, y: 0 };
   const near = (n: DocNode, list: DocNode[]) => list.map((m) => ({ m, d: Math.hypot(posOf(m).x - posOf(n).x, posOf(m).y - posOf(n).y) })).sort((a, b) => a.d - b.d)[0]?.m;
-  const textOf = (n: DocNode) => String(n.rules.find((r) => r.name === 'text')?.value ?? n.name);
+  // Boards from KiCad keep ${REFERENCE} as it is written there.
+  const textOf = (n: DocNode) => footprintText(String(n.rules.find((r) => r.name === 'text')?.value ?? n.name), el.name, value ?? '');
   const taken = new Set<DocNode>();
   for (const n of nodes.slice(1)) {
     if (n.type !== 'pad' && n.type !== 'text') continue;
@@ -645,6 +646,11 @@ export function rebuildPlacedOps(doc: Doc, engine: StyleEngine, uid: string, fp:
       // A signal class set on the board's pad is not in the footprint it was made from.
       if (_s !== undefined && n.props.signal === undefined && !o.before?.pads.some((p) => p.number === n.props.number && p.signal === _s)) n.props.signal = _s;
     } else {
+      if (o.keepTexts && [el.name, value].includes(textOf(was))) {
+        n.rules = [...was.rules];
+        n.name = was.name;
+        continue;
+      }
       // A text moved on this board stays where it was put.
       const from = o.before?.graphics.find((g) => g.kind === 'text' && footprintText(g.text, el.name, value ?? '') === textOf(was) && g.layer === (bottom ? mirrorRuleToOtherSide('layer', layerOf(was)) : layerOf(was)));
       if (from?.kind === 'text') {

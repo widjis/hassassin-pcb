@@ -109,6 +109,22 @@ export class Library {
     return null;
   }
 
+  /**
+   * Footprints to compare placed parts with (K16): one drawn or changed in this project, else what the
+   * libraries have now, before the copy the project took of them.
+   */
+  async libraryResolver(doc: Doc, names: Iterable<string>): Promise<(name: string) => FootprintSpec | null> {
+    const map = new Map<string, FootprintSpec | null>();
+    for (const n of new Set(names)) {
+      if (!n) continue;
+      const own = doc.meta[`fp:${n}`] as FootprintSpec | undefined;
+      let fp: FootprintSpec | null = own && own.source !== 'team' && !own.source?.startsWith('kicad') ? own : null;
+      if (!fp && own) for (const s of this.sources) if ((fp = await s.getFootprint(n).catch(() => null))) break;
+      map.set(n, fp ?? own ?? (await this.getFootprint(doc, n)));
+    }
+    return (n) => map.get(n) ?? null;
+  }
+
   /** Resolve a set of names up front, for the synchronous schematic → PCB update. */
   async resolver(doc: Doc, names: Iterable<string>): Promise<(name: string) => FootprintSpec | null> {
     const map = new Map<string, FootprintSpec | null>();

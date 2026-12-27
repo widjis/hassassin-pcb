@@ -29,6 +29,7 @@ import type { App } from '../app.ts';
 import { library, serverLibrary } from '../library.ts';
 import { clear, h } from './dom.ts';
 import { openSymbolEditor } from './symbolEditor.ts';
+import { openLibraryUpdate } from './libraryUpdate.ts';
 import { openPartReview } from './partReview.ts';
 import { openFootprintEditor } from './footprintEditor.ts';
 import { openFootprintGenerator } from './footprintGen.ts';
@@ -440,7 +441,7 @@ export function mountParts(app: App, root: HTMLElement, hooks: PartsHooks): void
     boardsIn.addEventListener('change', () => ((boards = Math.max(1, Number(boardsIn.value) || 1)), renderBom()));
     const total = Object.entries(bom.total).map(([c, v]) => `${v.toFixed(2)} ${c}`).join(' + ') || '—';
     bomEl.append(
-      h('div', { class: 'section-title', style: 'margin-top:12px' }, h('span', {}, `Parts in this project (${bom.lines.reduce((n, l) => n + l.qty, 0)})`), h('button', { class: 'btn', title: 'Every part in one table: sort, filter, edit many at once, paste from a spreadsheet', onclick: hooks.table }, 'Open as table…')),
+      h('div', { class: 'section-title', style: 'margin-top:12px' }, h('span', {}, `Parts in this project (${bom.lines.reduce((n, l) => n + l.qty, 0)})`), h('button', { class: 'btn', title: 'Every part in one table: sort, filter, edit many at once, paste from a spreadsheet', onclick: hooks.table }, 'Open as table…'), h('button', { class: 'btn', title: 'Which placed parts differ from their library part, and what; update the ones you choose', onclick: () => void openLibraryUpdate(app) }, 'Compare with library…')),
       h('div', { style: 'display:flex;gap:6px;align-items:center;font-size:12px;flex-wrap:wrap' }, 'Boards', boardsIn, h('span', { class: 'dim' }, `parts cost ${total}`)),
       h(
         'div',

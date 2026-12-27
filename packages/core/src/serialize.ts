@@ -2,7 +2,10 @@
  * Our own file format (.hpcb): versioned JSON of the node tree, project rulesets and
  * metadata. Defaults are not stored; they come from the app version that opens the file.
  */
+import { mendOldFlips } from './boardEdit.ts';
 import { systemDefaults } from './defaults.ts';
+import { genericFootprint, type FootprintSpec } from './footprints.ts';
+import { fpKey } from './parts.ts';
 import type { Doc, DocNode, Ruleset } from './model.ts';
 
 export const FORMAT = 'hassassin-pcb';
@@ -49,7 +52,9 @@ export function fromFile(data: unknown): Doc {
   if (!nodes.has(f.rootId)) throw new Error('The file is damaged (missing root).');
   // Drop dangling child references rather than failing.
   for (const n of nodes.values()) n.children = n.children.filter((c) => nodes.has(c));
-  return { rootId: f.rootId, nodes, rulesets: f.rulesets ?? [], defaults: systemDefaults(), meta: f.meta ?? {} };
+  const doc: Doc = { rootId: f.rootId, nodes, rulesets: f.rulesets ?? [], defaults: systemDefaults(), meta: f.meta ?? {} };
+  mendOldFlips(doc, (name) => (doc.meta[fpKey(name)] as FootprintSpec | undefined) ?? genericFootprint(name));
+  return doc;
 }
 
 export function parseDoc(text: string): Doc {

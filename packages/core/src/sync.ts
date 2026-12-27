@@ -203,7 +203,7 @@ export function footprintSwapOps(doc: Doc, el: DocNode, fp: FootprintSpec, o: { 
 function swapNodes(el: DocNode, fp: FootprintSpec, o: { ref: string; value: string; copper?: string[]; netOf: (pin: string) => string | null }, props: DocNode['props']): DocNode[] {
   const nodes = footprintNodes(fp, { uid: el.uid, ref: o.ref, value: o.value, copper: o.copper, netOf: o.netOf });
   // A part on the bottom keeps its pads there.
-  if (el.rules.some((r) => r.name === 'side' && r.value === 'bottom')) for (const n of nodes.slice(1)) n.rules = n.rules.map((r) => ({ ...r, value: mirrorRuleToOtherSide(r.name, r.value) }));
+  if (el.rules.some((r) => r.name === 'side' && r.value === 'bottom')) for (const n of nodes.slice(1)) n.rules = n.rules.map((r) => ({ ...r, value: mirrorRuleToOtherSide(r.name, r.value, n.type) }));
   const root = nodes[0]!;
   root.rules = el.rules.filter((r) => ['position', 'rotation', 'side'].includes(r.name) || !root.rules.some((x) => x.name === r.name)).concat(root.rules.filter((r) => !el.rules.some((x) => x.name === r.name)));
   root.props = props;
