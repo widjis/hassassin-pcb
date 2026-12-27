@@ -14,7 +14,7 @@ import type { Op } from './commands.ts';
 import type { Doc, DocNode, KeepOut, RuleDecl, Vec2 } from './model.ts';
 import { newUid } from './model.ts';
 import type { StyleEngine } from './style.ts';
-import { boardOutline, clearanceFor, collectCopper, inArea, onBoard } from './copper.ts';
+import { boardOutline, clearanceFor, collectCopper, inArea, onBoard, type PolyWithHoles } from './copper.ts';
 import { computeRatsnest } from './connectivity.ts';
 import { arcPoints, distToSegment, pointInPolygon, route45 } from './geom.ts';
 import { netSignals } from './signal.ts';
@@ -901,11 +901,13 @@ function planAutorouteOnce(doc: Doc, engine: StyleEngine, copper: string[], opts
     const minTrace = netRule(r.net, 'traceWidthMin', 0.15);
     const necks: { box: { minX: number; minY: number; maxX: number; maxY: number }; w: number }[] = [];
     for (const end of [r.a, r.b]) {
+      const endLayers = end === r.a ? r.aLayers : r.bLayers;
       for (const sh of shapes) {
-        if (sh.kind !== 'pad' || sh.net !== r.net || !sh.areas[0] || !inArea(end, sh.areas[0])) continue;
+        if (sh.kind !== 'pad' || sh.net !== r.net || !sh.areas[0] || !inArea(end, sh.areas[0]) || (endLayers && !endLayers.includes(sh.layer))) continue;
         // The box of the pad's outline polygon: a 0.2 mm pad measures 0.19999…, so round to the micrometre
         // (rounding down made it 0.199 and refused every connection of a 0.2 mm pad under a 0.2 mm minimum).
-        const w = Math.round(Math.min(sh.box.maxX - sh.box.minX, sh.box.maxY - sh.box.minY) * 1000) / 1000;
+        // The box of an L-shaped pad says nothing about its arms: the pad is as wide as it is where the trace starts.
+        const w = Math.round(Math.min(sh.box.maxX - sh.box.minX, sh.box.maxY - sh.box.minY, widthAt(sh.areas[0], end)) * 1000) / 1000;
         if (w >= width - 1e-9) continue;
         const m = width / 2 + cn;
         // A pad narrower than the minimum trace width (a tiny pad, or a custom pad read as its anchor only) is
@@ -1249,13 +1251,17 @@ function planAutorouteOnce(doc: Doc, engine: StyleEngine, copper: string[], opts
      * The island of a ratsnest end q. The ratsnest is made before the run, so q is on fixed copper (often
      * on a pad's edge): only fixed copper at q counts, never a run-route that happens to pass there.
      */
-    const islandOf = (q: Vec2): Set<number> => {
+    const islandOf = (q: Vec2, on?: string[]): Set<number> => {
+      // Only the layers the ratsnest end is on: a chip's pad on top and a capacitor's pad under it lie on the same
+      // spot, and taking both for the end made the connection between them look made (solar: BTST, SYS, PMID).
+      const at = on ? new Set(on.map((l) => layerIdx.get(l))) : undefined;
+      const layersFor = (k: number) => (at ? [...memLayers[k]!].filter((li) => at.has(li)) : [...memLayers[k]!]);
       const roots = new Set<number>();
       // A ratsnest end on a pad belongs to that pad's island only: an SMD pad over a pour of its net on the
       // other layer is not joined to it (fixture mcu: every SMD GND pad over the B.Cu pour counted as done).
-      for (let k = 0; k < mems.length; k++) if (mems[k]!.kind === 'pad') for (const li of memLayers[k]!) if (onMem(mems[k]!, li, q, 1e-6)) roots.add(findSet(k));
-      if (!roots.size) for (let k = 0; k < mems.length; k++) if (!mems[k]!.route) for (const li of memLayers[k]!) if (onMem(mems[k]!, li, q, 1e-6)) roots.add(findSet(k));
-      if (!roots.size) for (let k = 0; k < mems.length; k++) for (const li of memLayers[k]!) if (onMem(mems[k]!, li, q, 1e-6)) roots.add(findSet(k));
+      for (let k = 0; k < mems.length; k++) if (mems[k]!.kind === 'pad') for (const li of layersFor(k)) if (onMem(mems[k]!, li, q, 1e-6)) roots.add(findSet(k));
+      if (!roots.size) for (let k = 0; k < mems.length; k++) if (!mems[k]!.route) for (const li of layersFor(k)) if (onMem(mems[k]!, li, q, 1e-6)) roots.add(findSet(k));
+      if (!roots.size) for (let k = 0; k < mems.length; k++) for (const li of layersFor(k)) if (onMem(mems[k]!, li, q, 1e-6)) roots.add(findSet(k));
       const out = new Set<number>();
       for (let k = 0; k < mems.length; k++) if (roots.has(findSet(k))) out.add(k);
       return out;
@@ -1282,8 +1288,8 @@ function planAutorouteOnce(doc: Doc, engine: StyleEngine, copper: string[], opts
       }
       return seen;
     };
-    const islA = islandOf(r.a);
-    const islB = islandOf(r.b);
+    const islA = islandOf(r.a, r.aLayers);
+    const islB = islandOf(r.b, r.bLayers);
     if ([...islB].some((k) => islA.has(k))) return { ok: false, reason: '', joined: true };
     const groupA = islandCells(islA);
     const groupB = islandCells(islB);
@@ -2439,8 +2445,13 @@ function planAutorouteOnce(doc: Doc, engine: StyleEngine, copper: string[], opts
         rt.segs.some((sg) => sg.li === f.li && [sg.a, sg.b].some((q) => Math.hypot(q.x - f.a.x, q.y - f.a.y) < 1e-6) && [sg.a, sg.b].some((q) => distToSegment(q, f.a, f.e) <= 1e-6 && Math.hypot(q.x - f.a.x, q.y - f.a.y) > 1e-6)) &&
         rt.segs.some((sg) => sg.li === f.li && distToSegment(f.e, sg.a, sg.b) <= 1e-6),
     );
+    // A stub that runs right into other copper of its net makes that connection by itself: no route was laid
+    // for it, so nothing else writes the stub (solar: a charger pin 0.5 mm from its capacitor, left open).
+    const onBox = (q: Vec2) => q.x >= f.pad.box.minX - 1e-6 && q.x <= f.pad.box.maxX + 1e-6 && q.y >= f.pad.box.minY - 1e-6 && q.y <= f.pad.box.maxY + 1e-6;
+    const lands = shapes.some((sh) => sh !== f.pad && sh.net === f.pad.net && sh.layer === f.pad.layer && !sh.uid.startsWith('fan:') && (sh.kind === 'pad' ? !!sh.areas[0] && (inArea(f.e, sh.areas[0]) || distToSegment({ x: (sh.box.minX + sh.box.maxX) / 2, y: (sh.box.minY + sh.box.maxY) / 2 }, f.a, f.e) <= f.half) : sh.edges.some(([p, q, rr]) => distToSegment(f.e, p, q) <= rr)));
+    const bare = lands ? report.routed.filter((r) => r.net === f.pad.net && !r.uids && (onBox(r.from) || onBox(r.to))) : [];
     const node = netNode.get(f.pad.net!);
-    if (!touched || has || !node) continue;
+    if ((!touched && !bare.length) || has || !node) continue;
     const width = netRule(f.pad.net!, 'traceWidth', 0.25);
     let idx = nextIndex.get(node.uid) ?? node.children.length;
     const rules: RuleDecl[] = [{ name: 'start', value: f.a }, { name: 'end', value: f.e }, { name: 'layer', value: layers[f.li]! }];
@@ -2451,6 +2462,7 @@ function planAutorouteOnce(doc: Doc, engine: StyleEngine, copper: string[], opts
     emitted.forEach((rt, k) => {
       if (rt.net === f.pad.net && (rt.segs.some((sg) => sg.li === f.li && (onStub(sg.a) || onStub(sg.b))) || rt.vias.some(onStub))) report.routed[emittedAt[k]!]!.uids!.push(uid);
     });
+    for (const r of bare) r.uids = [uid];
     nextIndex.set(node.uid, idx);
   }
   report.ms = Math.round(performance.now() - t0);
@@ -2458,6 +2470,30 @@ function planAutorouteOnce(doc: Doc, engine: StyleEngine, copper: string[], opts
 }
 
 /** Does segment a–b touch the axis-aligned box (Liang–Barsky clipping)? */
+/** The width of an area at a point in it: its shortest chord there, over the axes and the diagonals. */
+function widthAt(area: PolyWithHoles, q: Vec2): number {
+  let best = Infinity;
+  for (const [dx, dy] of [[1, 0], [0, 1], [Math.SQRT1_2, Math.SQRT1_2], [Math.SQRT1_2, -Math.SQRT1_2]] as const) {
+    let ahead = Infinity;
+    let behind = Infinity;
+    for (const ring of area)
+      for (let i = 0; i < ring.length; i++) {
+        const a = ring[i]!;
+        const b = ring[(i + 1) % ring.length]!;
+        // Signed distances of the edge's ends from the line through q; the line crosses where the sign changes.
+        const sa = (a.x - q.x) * dy - (a.y - q.y) * dx;
+        const sb = (b.x - q.x) * dy - (b.y - q.y) * dx;
+        if (sa > 0 === sb > 0) continue;
+        const t = sa / (sa - sb);
+        const along = (a.x + (b.x - a.x) * t - q.x) * dx + (a.y + (b.y - a.y) * t - q.y) * dy;
+        if (along >= 0) ahead = Math.min(ahead, along);
+        else behind = Math.min(behind, -along);
+      }
+    best = Math.min(best, ahead + behind);
+  }
+  return best;
+}
+
 function segmentHitsBox(a: Vec2, b: Vec2, box: { minX: number; minY: number; maxX: number; maxY: number }): boolean {
   let t0 = 0;
   let t1 = 1;

@@ -15,6 +15,9 @@ export interface RatLine {
   net: string;
   a: Vec2;
   b: Vec2;
+  /** The copper layers of the object at each end: pads on opposite sides can lie on the same spot. */
+  aLayers?: string[];
+  bLayers?: string[];
 }
 
 export interface NetStatus {
@@ -81,12 +84,15 @@ export interface NetIslands {
   pads: number;
   /** The island of the probe, -1 without one. */
   probe: number;
+  /** The copper layers of the object each anchor point belongs to. */
+  layersAt: Map<Vec2, string[]>;
 }
 
 /** The islands of one net; a probe (a point on a layer) joins whatever copper it touches. */
 function islandsOf(doc: Doc, engine: StyleEngine, copper: string[], copperSet: Set<string>, padsOfNet: DocNode[], netNode: DocNode | undefined, probe?: { p: Vec2; layer: string }): NetIslands {
   const dsu = new DSU();
   const anchors: { id: number; p: Vec2 }[] = [];
+  const layersOf = new Map<number, string[]>();
   const pads: PadItem[] = [];
   const traces: TraceItem[] = [];
   const vias: ViaItem[] = [];
@@ -100,6 +106,7 @@ function islandsOf(doc: Doc, engine: StyleEngine, copper: string[], copperSet: S
     if (!layers.size) continue;
     const id = dsu.add();
     pads.push({ id, g, layers });
+    layersOf.set(id, [...layers]);
     anchors.push({ id, p: g.center });
   }
       for (const c of netNode?.children ?? []) {
@@ -114,6 +121,7 @@ function islandsOf(doc: Doc, engine: StyleEngine, copper: string[], copperSet: S
       const w = Number(engine.get(n.uid, 'traceWidth')?.value ?? 0.25);
       traces.push({ id, layer: String(engine.get(n.uid, 'layer')?.value ?? 'F.Cu'), path: m ? arcPoints(s, m, e) : [s, e], half: w / 2 });
       anchors.push({ id, p: s }, { id, p: e });
+      layersOf.set(id, [traces[traces.length - 1]!.layer]);
     } else if (n.type === 'via') {
       const c0 = vec(engine.get(n.uid, 'position')?.value);
       if (!c0) continue;
@@ -125,6 +133,7 @@ function islandsOf(doc: Doc, engine: StyleEngine, copper: string[], copperSet: S
       const span = idx.length >= 2 ? copper.slice(Math.min(...idx), Math.max(...idx) + 1) : copper;
       vias.push({ id, c: c0, r: Number(engine.get(n.uid, 'viaDiameter')?.value ?? 0.6) / 2, layers: new Set(span) });
       anchors.push({ id, p: c0 });
+      layersOf.set(id, [...span]);
     } else if (n.type === 'fill') {
       const polys = (n.data?.fills ?? {}) as Record<string, PolyWithHoles[]>;
       for (const [layer, list] of Object.entries(polys)) {
@@ -183,6 +192,7 @@ function islandsOf(doc: Doc, engine: StyleEngine, copper: string[], copperSet: S
 
   // Group anchors by island; only islands that contain a pad matter for "unrouted".
   const islands = new Map<number, Vec2[]>();
+  const layersAt = new Map<Vec2, string[]>();
   const islandHasPad = new Set<number>();
   for (const p of pads) islandHasPad.add(dsu.find(p.id));
   if (probeId >= 0) islandHasPad.add(dsu.find(probeId));
@@ -191,10 +201,12 @@ function islandsOf(doc: Doc, engine: StyleEngine, copper: string[], copperSet: S
     if (!islandHasPad.has(r)) continue;
     const list = islands.get(r) ?? [];
     list.push(a.p);
+    const ls = layersOf.get(a.id);
+    if (ls) layersAt.set(a.p, ls);
     islands.set(r, list);
   }
   const roots = [...islands.keys()];
-  return { groups: [...islands.values()], pads: pads.length, probe: probeId >= 0 ? roots.indexOf(dsu.find(probeId)) : -1 };
+  return { groups: [...islands.values()], pads: pads.length, probe: probeId >= 0 ? roots.indexOf(dsu.find(probeId)) : -1, layersAt };
 }
 
 /**
@@ -225,7 +237,7 @@ export function computeRatsnest(doc: Doc, engine: StyleEngine, copper: string[])
 
   for (const net of names) {
     if (net === '(no net)') continue;
-    const { groups, pads: padCount } = islandsOf(doc, engine, copper, copperSet, padsByNet.get(net) ?? [], netNodes.get(net));
+    const { groups, pads: padCount, layersAt } = islandsOf(doc, engine, copper, copperSet, padsByNet.get(net) ?? [], netNodes.get(net));
     nets.push({ net, islands: groups.length, pads: padCount });
     if (groups.length < 2) continue;
 
@@ -255,7 +267,8 @@ export function computeRatsnest(doc: Doc, engine: StyleEngine, copper: string[])
       if (pick < 0) break;
       inTree[pick] = true;
       const pair = bestPair[pick]!;
-      lines.push({ net, a: pair[0], b: pair[1] });
+      const [aLayers, bLayers] = [layersAt.get(pair[0]), layersAt.get(pair[1])];
+      lines.push({ net, a: pair[0], b: pair[1], ...(aLayers ? { aLayers } : {}), ...(bLayers ? { bLayers } : {}) });
       for (let k = 0; k < groups.length; k++) {
         if (inTree[k]) continue;
         const [d, a, b] = nearest(groups[pick]!, groups[k]!);

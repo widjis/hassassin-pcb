@@ -6,7 +6,7 @@
  * touched the editor's board until the result is applied there.
  */
 import { loadNativeClipperLibInstanceAsync, NativeClipperLibRequestedFormat } from 'js-angusj-clipper/web';
-import { autorouteSummary, checkAutoroute, parseDoc, planAutoroute, setClipper, StyleEngine, type AutorouteOptions, type RouteSnapshot } from '@hassassin/core';
+import { autorouteSummary, parseDoc, planCheckedRoute, setClipper, StyleEngine, type AutorouteOptions, type RouteSnapshot } from '@hassassin/core';
 
 export type RouteRequest = { doc: string; copper: string[]; opts?: AutorouteOptions };
 export type RouteMessage =
@@ -23,9 +23,7 @@ self.onmessage = async (e: MessageEvent<RouteRequest>) => {
     await clipper;
     const doc = parseDoc(e.data.doc);
     const engine = new StyleEngine(doc);
-    const plan = planAutoroute(doc, engine, e.data.copper, { ...e.data.opts, onProgress: (p) => post({ type: 'progress', stage: 'route', ...p }), onSnapshot: (snap) => post({ type: 'snapshot', snap }) });
-    post({ type: 'progress', stage: 'check' });
-    const checked = checkAutoroute(doc, engine, e.data.copper, plan);
+    const checked = planCheckedRoute(doc, engine, e.data.copper, { ...e.data.opts, onProgress: (p) => post({ type: 'progress', stage: 'route', ...p }), onSnapshot: (snap) => post({ type: 'snapshot', snap }) }, { onCheck: () => post({ type: 'progress', stage: 'check' }) });
     post({ type: 'done', ops: checked.ops, summary: autorouteSummary(checked.report), removed: checked.removed, checkMs: checked.checkMs });
   } catch (err) {
     post({ type: 'error', message: (err as Error).message });

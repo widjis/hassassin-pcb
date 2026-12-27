@@ -5,6 +5,7 @@
  *
  *   node apps/cli/bench/placement.ts run <board> --setup without|with|pictures [--runs 3] [--first 1] --out <dir> [--agent codex|auto]
  *   node apps/cli/bench/placement.ts reference <board> --out <dir>      the placement of the board as it came
+ *   node apps/cli/bench/placement.ts again <dir> --out <dir2> [--only <text>]        route and measure the placements of earlier runs again (no agent)
  *   node apps/cli/bench/placement.ts table <dir> [--json]               all runs, also the bad ones
  *
  * `--agent codex` uses the subscription Codex is signed in to: agree the number of runs with its owner first.
@@ -207,6 +208,21 @@ async function main(): Promise<void> {
     return;
   }
   const out = opt('out');
+  if (what === 'again' && target && out) {
+    await loadGeometry();
+    await mkdir(out, { recursive: true });
+    for (const f of (await readdir(target)).filter((x) => x.endsWith('.result.json') && x.includes(opt('only', '')!)).sort()) {
+      const was = JSON.parse(await readFile(join(target, f), 'utf8'));
+      if (!was.run) continue; // the board as it came: `reference`
+      const base = f.replace(/\.result\.json$/, '');
+      const placed = await load(join(target, `${base}.work`, 'board.hpcb'));
+      const figures = await measure(placed);
+      await writeFile(join(out, `${base}.routed.hpcb`), saveProject(placed));
+      await writeFile(join(out, f), JSON.stringify({ ...was, figures }, null, 1));
+      console.log(base, JSON.stringify({ ...figures, measures: undefined }));
+    }
+    return;
+  }
   if (!target || !out || !['run', 'reference'].includes(what ?? '')) throw new Error('See the head of apps/cli/bench/placement.ts.');
   await loadGeometry();
   await mkdir(out, { recursive: true });

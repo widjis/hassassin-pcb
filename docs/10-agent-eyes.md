@@ -275,6 +275,32 @@ all of them pass.
 
     So the eyes make the agent keep the rules, and do not make the board route better. By the acceptance above the item stays open
     and the owner decides. The third board has not been run.
+  - *Router mended, the same placements routed again, 2026-12-27* (`placement.ts again`, no new agent runs; the owner's choice).
+    Most of what stayed open on solar was the router's doing, not the placement's:
+    - It saw the pours as they were before its own traces cut them, so pads ended on cut-off pieces of ground. It now refills,
+      looks what is open, and routes that too, up to three passes (`planCheckedRoute`).
+    - A chip's pad on top and a capacitor's pad under it on the bottom were taken for one connected piece. A ratsnest end now
+      says on which layers it is.
+    - A fan-out stub that ran right into the next pad of its net counted as the connection but was never written.
+    - The width of an L-shaped pad was taken from its box, so the trace was not narrowed and could not leave (U1 pin 16, open in every run).
+
+    Solar (the lamp gives the same figures as before):
+
+    | Setup, run | Open before | Open now | Vias | Copper mm | DRC errors |
+    | --- | --- | --- | --- | --- | --- |
+    | as it came | 4 | 1 | 37 | 486 | 0 |
+    | `pictures` 1 | 6 | 3 | 41 | 446 | 0 |
+    | `with` 1 | 10 | 3 | 32 | 460 | 0 |
+    | `with` 2 | 15 | 5 | 37 | 451 | 0 |
+    | `with` 3 | 7 | 6 | 35 | 458 | 0 |
+    | `without` 1 | 4 | 3 | 36 | 465 | 0 |
+    | `without` 2 | 10 | 7 | 42 | 509 | 0 |
+    | `without` 3 | 5 | 2 | 33 | 468 | 0 |
+
+    On average 4.7 connections stay open with the eyes and 4.0 without (10.7 and 6.3 before), with 35 vias and 456 mm against
+    37 and 481. So on solar the board routes about as well either way, and on the lamp the eyes cost 4 vias and 10 % copper. What
+    is still open is mostly ground, and pins of the charger U1; the router reports no free path for them. That the parts there
+    are packed too close is likely but not checked.
 
 ### Milestone EM3 — eyes that look
 
