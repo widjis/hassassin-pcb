@@ -77,6 +77,32 @@ describe('panel', { timeout: 30_000 }, () => {
     expect(again.get('b-Edge_Cuts.gbr')).toBe(one.get('b-Edge_Cuts.gbr'));
   });
 
+  it('slots end round, or square when asked; tabs and bites by hand', async () => {
+    const o = { cols: 2, rows: 1, rails: 'none', gap: 2 } as const;
+    const near = (q: PanelPlan) => {
+      // Just outside a tab, beside the edge of the board: a round end leaves the corner solid.
+      const xs = q.box.minX + 50;
+      const rows = q.bites.filter((b) => Math.abs(b.c.x - xs) < 0.01).map((b) => b.c.y).sort((a, b) => a - b);
+      const top = rows[0]!;
+      return { rows, at: (dx: number, dy: number) => inside(q, { x: xs + dx, y: top + dy }) };
+    };
+    const round = near(plan({ ...o, tabWidth: 3, tabCount: 1 })), square = near(plan({ ...o, tabWidth: 3, tabCount: 1, slots: 'square' }));
+    expect(round.rows).toHaveLength(Math.floor((3 + 2 - 0.5) / 0.8) + 1);
+    expect(square.rows).toHaveLength(Math.floor((3 - 0.5) / 0.8) + 1);
+    // At the board the tab is wide, in the middle of the slot narrow.
+    expect([round.at(0.05, 0.2), round.at(1, 0.2), round.at(1, 1)]).toEqual([true, false, true]);
+    expect([square.at(0.05, 0), square.at(1, 0)]).toEqual([true, true]);
+    expect(plan({ ...o, tabCount: 3, tabWidth: 2 }).tabs).toBe(3);
+    expect(plan({ ...o, tabCount: 12 }).notes.join()).toMatch(/Only \d+ of 12 tabs between right and left edge/);
+    const b = plan({ ...o, biteSize: 0.6, bitePitch: 1 }).bites;
+    expect(b[0]!.size.x).toBe(0.6);
+    expect(Math.hypot(b[1]!.c.x - b[0]!.c.x, b[1]!.c.y - b[0]!.c.y)).toBeCloseTo(1, 6);
+    expect(() => plan({ biteSize: 0.8, bitePitch: 0.8 })).toThrow(/at least 1 mm/);
+    const r = (await runTool(p, 'set_panel', { slots: 'square', tab_width: 4, tab_count: 1 })) as { panel: object };
+    expect(r.panel).toMatchObject({ slots: 'square', tabWidth: 4, tabCount: 1, biteSize: 0.5 });
+    expect(((await runTool(p, 'set_panel', { tab_width: 0 })) as { panel: object }).panel).toMatchObject({ tabWidth: 0, tabCount: 1 });
+  });
+
   it('is kept with the project, can be changed in part, undone and switched off', async () => {
     const r = (await runTool(p, 'set_panel', { cols: 4, rows: 1 })) as { boards: number; panel: { rails: string } };
     expect(r.boards).toBe(4);

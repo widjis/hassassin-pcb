@@ -107,7 +107,9 @@ Notes and known limitations:
   drawing) or with `set_panel`, kept with the project (`meta.panel`); *Export fab* then writes the whole panel. V-cut for
   rectangles with square corners (own Gerber, file function Vcut), or slots and tabs with mouse bites for any shape: the
   tabs look for straight edge without copper, holes or parts, and a panel that would fall apart is refused with the side
-  that has no room. Rails with three fiducials and four tooling holes. The placement file comes for one board and for
+  that has no room. Slots end round, as the cutter leaves
+  them. Slot ends, tabs per side, tab width and mouse bites can be set by hand; left alone, the panel takes what fits.
+  Rails with three fiducials and four tooling holes. The placement file comes for one board and for
   every board of the panel. Notes: copper or capacitors close to a V-cut, parts over the edge. Files read back and drawn
   with a separate small Gerber reader; not sent to a maker yet. Not built: boards turned or different boards in one panel, cross-hatched
   copper on the rails, the panel in 3D.

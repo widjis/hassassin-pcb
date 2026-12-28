@@ -192,6 +192,7 @@ import {
   planPanel,
   PANEL_METHODS,
   PANEL_RAILS,
+  PANEL_SLOTS,
   type PanelSettings,
   arrangeRows,
   tidyRoutedRows,
@@ -3645,17 +3646,18 @@ export const TOOLS: ToolDef[] = [
   },
   {
     name: 'set_panel',
-    description: 'Panel for fabrication: the board cols x rows times in one piece. The project keeps it, and export_fab then writes the whole panel; the drawn board does not change. method vcut: straight cuts through the panel, boards touch, only for a rectangle with square corners; tabs: 2 mm slots and tabs with mouse bites, for any shape (tabs avoid copper, holes and parts). rails (none, topBottom, leftRight, all) are strips for the placement machine, with fiducials and tooling holes. Answers with the size, number of tabs or cuts and what to look out for. off=true: single boards again. Makers have smallest and largest panel sizes: check theirs.',
+    description: 'Panel for fabrication: the board cols x rows times in one piece. The project keeps it, and export_fab then writes the whole panel; the drawn board does not change. method vcut: straight cuts through the panel, boards touch, only for a rectangle with square corners; tabs: 2 mm slots and tabs with mouse bites, for any shape (tabs avoid copper, holes and parts); slots, tab_width, tab_count, bite_size and bite_pitch set them by hand. rails (none, topBottom, leftRight, all) are strips for the placement machine, with fiducials and tooling holes. Answers with the size, number of tabs or cuts and what to look out for. off=true: single boards again. Makers have smallest and largest panel sizes: check theirs.',
     mutates: true,
-    input: { type: 'object', properties: { cols: { type: 'number' }, rows: { type: 'number' }, method: { type: 'string', enum: [...PANEL_METHODS] }, gap: { type: 'number', description: 'mm between boards with tabs (default 2, the router bit)' }, rails: { type: 'string', enum: [...PANEL_RAILS], description: 'Default: what holds the board, topBottom first' }, rail_width: { type: 'number', description: 'mm (default 7)' }, fiducials: { type: 'boolean' }, tooling: { type: 'boolean' }, off: { type: 'boolean' } } },
+    input: { type: 'object', properties: { cols: { type: 'number' }, rows: { type: 'number' }, method: { type: 'string', enum: [...PANEL_METHODS] }, gap: { type: 'number', description: 'mm between boards with tabs (default 2, the router bit)' }, rails: { type: 'string', enum: [...PANEL_RAILS], description: 'Default: what holds the board, topBottom first' }, rail_width: { type: 'number', description: 'mm (default 7)' }, fiducials: { type: 'boolean' }, tooling: { type: 'boolean' }, slots: { type: 'string', enum: [...PANEL_SLOTS], description: 'Ends of the slots between tabs (default round, as a cutter leaves them)' }, tab_width: { type: 'number', description: 'mm at the narrowest; 0 = what fits (default)' }, tab_count: { type: 'number', description: 'Tabs on each side of a board; 0 = by length (default)' }, bite_size: { type: 'number', description: 'Mouse bite hole, mm (default 0.5)' }, bite_pitch: { type: 'number', description: 'mm from hole to hole (default 0.8)' }, off: { type: 'boolean' } } },
     run: (p, a) => {
       if (a.off === true) {
         if (p.doc.meta.panel) apply(p, 'Panel', [{ op: 'setMeta', key: 'panel', value: null }]);
         return { panel: null };
       }
-      const given = Object.fromEntries((['cols', 'rows', 'method', 'gap', 'rails', 'fiducials', 'tooling'] as const).flatMap((k) => (a[k] === undefined ? [] : [[k, a[k]]])));
+      const given = Object.fromEntries((['cols', 'rows', 'method', 'gap', 'rails', 'fiducials', 'tooling', 'slots'] as const).flatMap((k) => (a[k] === undefined ? [] : [[k, a[k]]])));
+      const sizes = Object.fromEntries(([['rail_width', 'railWidth'], ['tab_width', 'tabWidth'], ['tab_count', 'tabCount'], ['bite_size', 'biteSize'], ['bite_pitch', 'bitePitch']] as const).flatMap(([k, to]) => (a[k] === undefined ? [] : [[to, num(a[k], k)]])));
       try {
-        const s = fitPanel(p.doc, p.engine, p.copper, { ...(panelOf(p.doc) ?? {}), ...given, ...(a.rail_width === undefined ? {} : { railWidth: num(a.rail_width, 'rail_width') }) } as Partial<PanelSettings>);
+        const s = fitPanel(p.doc, p.engine, p.copper, { ...(panelOf(p.doc) ?? {}), ...given, ...sizes } as Partial<PanelSettings>);
         const q = planPanel(p.doc, p.engine, p.copper, s);
         apply(p, 'Panel', [{ op: 'setMeta', key: 'panel', value: s }]);
         const r2 = (v: number) => Math.round(v * 100) / 100;

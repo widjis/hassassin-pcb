@@ -14,6 +14,7 @@ import type { StyleEngine } from './style.ts';
 
 export const PANEL_METHODS = ['vcut', 'tabs'] as const;
 export const PANEL_RAILS = ['none', 'topBottom', 'leftRight', 'all'] as const;
+export const PANEL_SLOTS = ['round', 'square'] as const;
 export interface PanelSettings {
   cols: number;
   rows: number;
@@ -26,8 +27,16 @@ export interface PanelSettings {
   fiducials: boolean;
   /** Four bare holes in the rails to hold the panel. */
   tooling: boolean;
+  /** Ends of the slots between tabs: round, as the cutter leaves them, or drawn square. */
+  slots: (typeof PANEL_SLOTS)[number];
+  /** Width (mm) of a tab at its narrowest, and tabs on each side of a board; 0: what fits. */
+  tabWidth: number;
+  tabCount: number;
+  /** Mouse bites: hole and distance from hole to hole (mm). */
+  biteSize: number;
+  bitePitch: number;
 }
-export const PANEL_DEFAULT: PanelSettings = { cols: 2, rows: 2, method: 'tabs', gap: 2, rails: 'topBottom', railWidth: 7, fiducials: true, tooling: true };
+export const PANEL_DEFAULT: PanelSettings = { cols: 2, rows: 2, method: 'tabs', gap: 2, rails: 'topBottom', railWidth: 7, fiducials: true, tooling: true, slots: 'round', tabWidth: 0, tabCount: 0, biteSize: 0.5, bitePitch: 0.8 };
 
 export interface PanelPlan {
   settings: PanelSettings;
@@ -52,7 +61,10 @@ export class PanelProblem extends Error {}
 /** Copper disc and mask opening of a fiducial (mm). */
 export const FIDUCIAL = { copper: 1, mask: 2 };
 const TOOLING = 2;
-const TAB = { widths: [5, 3], bite: 0.5, pitch: 0.8 };
+/** A tab is `necks` wide in the middle and wider where it meets the board, as the slots on both sides end round. */
+const TAB_NECKS = [5, 4, 3, 2.5];
+/** Widest rounding of a slot (mm); wider slots end flat with round corners. */
+const SLOT_ROUND = 2;
 /** Copper keeps this far from a V-cut, whose groove is wider at the surface. */
 const VCUT_COPPER = 0.4;
 
@@ -76,11 +88,23 @@ export function cleanPanel(m: Partial<PanelSettings>): PanelSettings {
   };
   if (!PANEL_METHODS.includes(s.method)) throw new PanelProblem(`method must be one of ${PANEL_METHODS.join(', ')}.`);
   if (!PANEL_RAILS.includes(s.rails)) throw new PanelProblem(`rails must be one of ${PANEL_RAILS.join(', ')}.`);
-  return { cols: whole(s.cols, 'cols'), rows: whole(s.rows, 'rows'), method: s.method, gap: mm(s.gap, 1.6, 10, 'gap'), rails: s.rails, railWidth: mm(s.railWidth, 4, 20, 'railWidth'), fiducials: s.fiducials === true, tooling: s.tooling === true };
+  if (!PANEL_SLOTS.includes(s.slots)) throw new PanelProblem(`slots must be one of ${PANEL_SLOTS.join(', ')}.`);
+  const auto = (v: unknown, f: () => number) => (Number(v) === 0 ? 0 : f());
+  const biteSize = mm(s.biteSize, 0.3, 1.5, 'biteSize'), bitePitch = mm(s.bitePitch, 0.5, 3, 'bitePitch');
+  if (bitePitch < biteSize + 0.2 - 1e-9) throw new PanelProblem(`Mouse bites of ${biteSize} mm need a pitch of at least ${+(biteSize + 0.2).toFixed(2)} mm, or the holes run into each other.`);
+  const tabWidth = auto(s.tabWidth, () => mm(s.tabWidth, 1.5, 20, 'tabWidth'));
+  const tabCount = auto(s.tabCount, () => whole(s.tabCount, 'tabCount'));
+  return { cols: whole(s.cols, 'cols'), rows: whole(s.rows, 'rows'), method: s.method, gap: mm(s.gap, 1.6, 10, 'gap'), rails: s.rails, railWidth: mm(s.railWidth, 4, 20, 'railWidth'), fiducials: s.fiducials === true, tooling: s.tooling === true, slots: s.slots, tabWidth, tabCount, biteSize, bitePitch };
 }
 
 const area2 = (l: Vec2[]) => l.reduce((a, p, i) => a + p.x * l[(i + 1) % l.length]!.y - l[(i + 1) % l.length]!.x * p.y, 0);
 const rect = (x0: number, y0: number, x1: number, y1: number): Vec2[] => [{ x: x0, y: y0 }, { x: x1, y: y0 }, { x: x1, y: y1 }, { x: x0, y: y1 }];
+/** The solid corner a round cutter leaves at `c`: `u` and `v` point along the two sides, away from the corner. */
+const corner = (c: Vec2, u: Vec2, v: Vec2, r: number): Vec2[] => {
+  const o = 0.01, at = (a: number, b: number): Vec2 => ({ x: c.x + u.x * a + v.x * b, y: c.y + u.y * a + v.y * b });
+  const arc = Array.from({ length: 9 }, (_, i) => (i / 8) * (Math.PI / 2)).map((k) => at(r - r * Math.sin(k), r - r * Math.cos(k)));
+  return [at(-o, -o), at(r, -o), ...arc, at(-o, r)];
+};
 const moved = (l: Vec2[], d: Vec2) => l.map((p) => ({ x: p.x + d.x, y: p.y + d.y }));
 
 export function planPanel(doc: Doc, engine: StyleEngine, copper: string[], settings: PanelSettings): PanelPlan {
@@ -94,6 +118,9 @@ export function planPanel(doc: Doc, engine: StyleEngine, copper: string[], setti
   const vcut = s.method === 'vcut';
   if (vcut && Math.abs(area2(board)) / 2 < w * h - 0.02) throw new PanelProblem('A V-cut runs straight through the whole panel, so the board has to be a rectangle with square corners. This one is not: use tabs.');
   const gap = vcut ? 0 : s.gap;
+  /** Slots end round, as the cutter leaves them. */
+  const round = s.slots === 'round' ? Math.min(gap / 2, SLOT_ROUND) : 0;
+  const widths = (s.tabWidth ? [s.tabWidth] : TAB_NECKS).map((n) => n + 2 * round);
   const step = { x: w + gap, y: h + gap };
   const places: Vec2[] = [];
   for (let r = 0; r < s.rows; r++) for (let c = 0; c < s.cols; c++) places.push({ x: c * step.x, y: r * step.y });
@@ -114,7 +141,7 @@ export function planPanel(doc: Doc, engine: StyleEngine, copper: string[], setti
   const solid: Vec2[][] = [...rails];
   let tabs = 0;
   /** Sides without room for a tab. */
-  const none: string[] = [];
+  const none: string[] = [], few: string[] = [];
   if (vcut) {
     solid.push(rect(box.minX, box.minY, box.maxX, box.maxY));
     const inX = (x: number) => x > box.minX + 1e-6 && x < box.maxX - 1e-6, inY = (y: number) => y > box.minY + 1e-6 && y < box.maxY - 1e-6;
@@ -125,6 +152,7 @@ export function planPanel(doc: Doc, engine: StyleEngine, copper: string[], setti
     if (near < VCUT_COPPER - 1e-6) notes.push(`Copper comes within ${Math.max(0, near).toFixed(2)} mm of a V-cut; most makers ask for ${VCUT_COPPER} mm. Pull it back (edgeClearance) or use tabs.`);
   } else {
     for (const p of places) solid.push(moved(board, p));
+    if (tb && lr && round) for (const e of [1, -1]) for (const q of [1, -1]) solid.push(corner({ x: e > 0 ? box.minX + s.railWidth : box.maxX - s.railWidth, y: q > 0 ? box.minY + s.railWidth : box.maxY - s.railWidth }, { x: e, y: 0 }, { x: 0, y: q }, round));
     // Tabs: the same places on every copy, where the edge is straight and no copper or part is near.
     const sides = [
       { name: 'left', len: h, at: (t: number, d: number): Vec2 => ({ x: b.minX - d, y: b.minY + t }) },
@@ -149,11 +177,20 @@ export function planPanel(doc: Doc, engine: StyleEngine, copper: string[], setti
       return best;
     };
     const holesOf = (side: (typeof sides)[number], t: number, d: number, tw: number): Vec2[] => {
-      const n = Math.floor(tw / TAB.pitch);
-      return Array.from({ length: n }, (_, i) => side.at(t + (i - (n - 1) / 2) * TAB.pitch, -d));
+      const n = Math.floor((tw - s.biteSize) / s.bitePitch + 1e-9) + 1;
+      return Array.from({ length: n }, (_, i) => side.at(t + (i - (n - 1) / 2) * s.bitePitch, -d));
     };
     /** Tabs of a side: where on it, and how far in. Its opposite has to agree when boards stand next to each other. */
-    const spots = (side: (typeof sides)[number], other: (typeof sides)[number] | null, tw: number = TAB.widths[0]!): Spot[] => {
+    const spots = (side: (typeof sides)[number], other: (typeof sides)[number] | null): Spot[] => {
+      const n = s.tabCount || (side.len >= 25 ? Math.max(2, Math.round(side.len / 40)) : 1);
+      const where = other ? `between ${side.name} and ${other.name} edge` : `${side.name} edge`;
+      // As many as wanted come before wide ones.
+      const best = widths.map((tw) => fit(side, other, tw, n)).reduce((a, b) => (b.length > a.length ? b : a));
+      if (!best.length) none.push(where);
+      else if (s.tabCount && best.length < n) few.push(`${best.length} of ${n} tabs ${where}`);
+      return best;
+    };
+    const fit = (side: (typeof sides)[number], other: (typeof sides)[number] | null, tw: number, n: number): Spot[] => {
       const good = (t: number) => {
         const over = (q: (typeof sides)[number]) => {
           const ds = [-0.5, -0.25, 0, 0.25, 0.5].map((k) => depth(q, t + k * (tw + 1)));
@@ -161,7 +198,7 @@ export function planPanel(doc: Doc, engine: StyleEngine, copper: string[], setti
           const d = ds[0]!, holes = holesOf(q, t, d, tw);
           const m = { minX: Math.min(...holes.map((p) => p.x)), minY: Math.min(...holes.map((p) => p.y)), maxX: Math.max(...holes.map((p) => p.x)), maxY: Math.max(...holes.map((p) => p.y)) };
           const near = (o: { minX: number; minY: number; maxX: number; maxY: number }, g: number) => o.minX < m.maxX + g && o.maxX > m.minX - g && o.minY < m.maxY + g && o.maxY > m.minY - g;
-          const thick = TAB.bite / 2 + 0.25;
+          const thick = s.biteSize / 2 + 0.25;
           if (parts.some((p) => near(p.box, 0.5))) return null;
           for (const c of shapes) {
             if (!near(c.box, thick)) continue;
@@ -173,7 +210,6 @@ export function planPanel(doc: Doc, engine: StyleEngine, copper: string[], setti
         const d = over(side), od = other ? over(other) : 0;
         return d === null || od === null ? null : { t, d, od, tw };
       };
-      const n = side.len >= 25 ? Math.max(2, Math.round(side.len / 40)) : 1;
       const found: Spot[] = [];
       for (let i = 0; i < n; i++) {
         const want = n === 1 ? side.len / 2 : side.len * (0.2 + (0.6 * i) / (n - 1));
@@ -185,22 +221,24 @@ export function planPanel(doc: Doc, engine: StyleEngine, copper: string[], setti
           break;
         }
       }
-      if (found.length) return found;
-      const less = TAB.widths[TAB.widths.indexOf(tw) + 1];
-      if (less) return spots(side, other, less);
-      none.push(other ? `between ${side.name} and ${other.name} edge` : `${side.name} edge`);
       return found;
     };
     const [left, right, top, bottom] = sides;
     const add = (side: (typeof sides)[number], spot: Spot, p: Vec2, rail: boolean) => {
-      const a = side.at(spot.t - spot.tw / 2, -spot.d - 0.01), z = side.at(spot.t + spot.tw / 2, gap + (rail ? 0.01 : spot.od + 0.01));
-      solid.push(moved(rect(Math.min(a.x, z.x), Math.min(a.y, z.y), Math.max(a.x, z.x), Math.max(a.y, z.y)), p));
-      for (const c of holesOf(side, spot.t, spot.d, spot.tw)) bites.push({ c: { x: c.x + p.x, y: c.y + p.y }, size: { x: TAB.bite, y: TAB.bite }, rot: 0 });
+      // From this board (0) to the next one or the rail (1); each side of the tab is the round end of a slot.
+      const from = -spot.d, to = gap + (rail ? 0 : spot.od), o = 0.01;
+      const flank = (e: 1 | -1): Vec2[] => {
+        const edge = (k: number, d: number) => side.at(spot.t + e * (spot.tw / 2 - round + round * (1 - Math.sin(k))), d);
+        const ks = Array.from({ length: 9 }, (_, i) => (i / 8) * (Math.PI / 2));
+        return [side.at(spot.t + (e * spot.tw) / 2, from - o), ...ks.map((k) => edge(k, from + round * (1 - Math.cos(k)))), ...ks.toReversed().map((k) => edge(k, to - round * (1 - Math.cos(k)))), side.at(spot.t + (e * spot.tw) / 2, to + o)];
+      };
+      solid.push(moved([...flank(1), ...flank(-1).toReversed()], p));
+      for (const c of holesOf(side, spot.t, spot.d, spot.tw)) bites.push({ c: { x: c.x + p.x, y: c.y + p.y }, size: { x: s.biteSize, y: s.biteSize }, rot: 0 });
       tabs++;
     };
     const across = s.cols > 1 ? spots(right, left) : [], down = s.rows > 1 ? spots(bottom, top) : [];
     const far = (side: (typeof sides)[number], spot: Spot, p: Vec2) => {
-      for (const c of holesOf(side, spot.t, spot.od, spot.tw)) bites.push({ c: { x: c.x + p.x, y: c.y + p.y }, size: { x: TAB.bite, y: TAB.bite }, rot: 0 });
+      for (const c of holesOf(side, spot.t, spot.od, spot.tw)) bites.push({ c: { x: c.x + p.x, y: c.y + p.y }, size: { x: s.biteSize, y: s.biteSize }, rot: 0 });
     };
     places.forEach((p, i) => {
       const c = i % s.cols, r = Math.floor(i / s.cols);
@@ -220,11 +258,12 @@ export function planPanel(doc: Doc, engine: StyleEngine, copper: string[], setti
 
   const joined = union(toIAreas(solid));
   const outer = joined.filter(isOuter);
-  if (outer.length !== 1) throw new PanelProblem(`The panel would fall into ${outer.length} pieces: no room for a tab ${none.join(', ') || 'on some side'} (it needs ${TAB.widths.at(-1)! + 1} mm of straight edge without copper, holes or parts${s.cols > 1 && s.rows > 1 ? ', at the same place on both boards' : ''}). Try rails all round, a single row or column, or keep copper and connectors off that edge.`);
+  if (outer.length !== 1) throw new PanelProblem(`The panel would fall into ${outer.length} pieces: no room for a tab ${none.join(', ') || 'on some side'} (it needs ${+(widths.at(-1)! + 1).toFixed(1)} mm of straight edge without copper, holes or parts${s.cols > 1 && s.rows > 1 ? ', at the same place on both boards' : ''}). Try rails all round, a single row or column, or keep copper and connectors off that edge.`);
   const rings = [...outer, ...joined.filter((p) => !isOuter(p))].map(fromIPath);
   for (const p of places) for (const l of loops.slice(1)) rings.push(moved(l, p));
 
   if (none.length) notes.push(`No tab ${none.join(', ')}: no straight edge there without copper, holes or parts. The panel still holds together.`);
+  if (few.length) notes.push(`Only ${few.join(', ')}: no more straight edge there without copper, holes or parts.`);
 
   // ---- On the rails
   const fiducials: Vec2[] = [], tooling: DrillHit[] = [];

@@ -67,6 +67,12 @@ export function panelSection(app: App): HTMLElement {
     e.addEventListener('change', () => on(e.checked));
     return h('label', { style: 'display:flex;gap:4px;align-items:center', title }, e, label);
   };
+  const orAuto = (value: number, title: string, on: (v: number) => void) => {
+    const e = number(value, `${title}. Empty: what fits`, on);
+    if (!value) e.value = '';
+    e.placeholder = 'auto';
+    return e;
+  };
   const row = (...c: (Node | string)[]) => h('div', { style: 'display:flex;gap:8px;align-items:center;font-size:12px;margin-bottom:6px;flex-wrap:wrap' }, ...c);
   const method = pick(now ? now.method : 'off', { off: 'Single boards', tabs: 'Panel: tabs with mouse bites', vcut: 'Panel: V-cut' }, 'How the boards are ordered. A panel changes only the exported files, not the board', (v) =>
     v === 'off' ? app.apply('Panel', [{ op: 'setMeta', key: 'panel', value: null }]) : now ? set({ method: v }) : void app.apply('Panel', [{ op: 'setMeta', key: 'panel', value: fitPanel(doc, engine, app.copper, { method: v }) }]));
@@ -77,6 +83,13 @@ export function panelSection(app: App): HTMLElement {
     row('Boards', number(s.cols, 'Boards side by side', (cols) => set({ cols })), '×', number(s.rows, 'Boards above each other', (rows) => set({ rows })), ...(s.method === 'tabs' ? ['Gap', number(s.gap, 'Room between boards for the router bit (mm)', (gap) => set({ gap })), 'mm'] : [])),
     row('Rails', pick(s.rails, { none: 'None', topBottom: 'Top and bottom', leftRight: 'Left and right', all: 'All round' }, 'Strips at the edge that the placement machine holds; they are broken off afterwards', (rails) => set({ rails })), ...(s.rails === 'none' ? [] : [number(s.railWidth, 'Width of the rails (mm)', (railWidth) => set({ railWidth })), 'mm'])),
   );
+  if (s.method === 'tabs') {
+    box.append(
+      row('Slots', pick(s.slots, { round: 'Round ends', square: 'Square ends' }, 'Ends of the slots between the tabs. A cutter is round: square ones come out with round corners anyway', (slots) => set({ slots }))),
+      row('Tabs', orAuto(s.tabCount, 'Tabs on each side of a board', (tabCount) => set({ tabCount })), 'per side, width', orAuto(s.tabWidth, 'Width of a tab at its narrowest (mm)', (tabWidth) => set({ tabWidth })), 'mm'),
+      row('Mouse bites', number(s.biteSize, 'Diameter of the holes (mm)', (biteSize) => set({ biteSize })), 'mm, every', number(s.bitePitch, 'From hole to hole (mm)', (bitePitch) => set({ bitePitch })), 'mm'),
+    );
+  }
   if (s.rails !== 'none') box.append(row(tick(s.fiducials, 'Fiducials', 'Three copper marks for the camera of the placement machine', (fiducials) => set({ fiducials })), tick(s.tooling, 'Tooling holes', 'Four 2 mm holes to hold the panel', (tooling) => set({ tooling }))));
   try {
     const q = planPanel(doc, engine, app.copper, now);
